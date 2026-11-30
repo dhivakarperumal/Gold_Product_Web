@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
   getTackOrder,
+  getTackOrders,
   normalizeTackOrder,
   patchTackOrderStatus
 } = require('../src/controllers/tackOrderController');
@@ -9,6 +10,7 @@ const {
   createTackOrder,
   getTackOrderProductsByIds,
   listTackOrders,
+  updateTackOrder,
   updateTackOrderStatus
 } = require('../src/modules/tackOrderModule');
 const { pool } = require('../src/config/db');
@@ -310,6 +312,42 @@ test('returns detailed tack-order items with catalog metal data for the authenti
   assert.deepEqual(queries[1].values, [12, 'shop-user-1']);
 });
 
+test('includes product image snapshots in the tack-order list for card thumbnails', async () => {
+  const originalExecute = pool.execute;
+  const queries = [];
+  pool.execute = async (query, values) => {
+    queries.push({ query, values });
+    if (query.includes('FROM tack_orders t')) {
+      return [[{
+        id: 42,
+        order_no: 'TACK-20261125-AB12CD34',
+        customer: JSON.stringify({ name: 'A Customer' }),
+        items: JSON.stringify([{ product_id: 12, product_name: 'Gold chain', quantity: 1 }])
+      }], []];
+    }
+    return [[{
+      ...product,
+      images: JSON.stringify(['/uploads/products/gold-chain.jpg']),
+      variants: JSON.stringify([])
+    }], []];
+  };
+  const response = {
+    body: null,
+    json(body) {
+      this.body = body;
+      return this;
+    }
+  };
+  try {
+    await getTackOrders({ adminUser: { user_id: 'shop-user-1' } }, response, assert.ifError);
+  } finally {
+    pool.execute = originalExecute;
+  }
+  assert.equal(response.body[0].items[0].image, '/uploads/products/gold-chain.jpg');
+  assert.match(queries[1].query, /images, variants/);
+  assert.deepEqual(queries[1].values, [12, 'shop-user-1']);
+});
+
 test('creates tack orders with a persisted Order Placed status', async () => {
   const originalExecute = pool.execute;
   let capturedQuery;
@@ -369,6 +407,48 @@ test('lists only tack orders owned by the authenticated shop', async () => {
   assert.match(capturedQuery.query, /COALESCE\(b\.paid_amount, GREATEST\(t\.total_amount - t\.balance_due, 0\)\) AS paid_amount/);
   assert.match(capturedQuery.query, /ORDER BY t\.created_at DESC, t\.id DESC/);
   assert.deepEqual(capturedQuery.values, ['shop-user-1']);
+});
+
+test('updates only unbilled tack orders and preserves the recorded advance', async () => {
+  const originalExecute = pool.execute;
+  const executions = [];
+  pool.execute = async (query, values) => {
+    executions.push({ query, values });
+    if (query.startsWith('UPDATE tack_orders')) return [{ affectedRows: 1 }, []];
+    return [[{
+      id: 42,
+      order_no: 'TACK-20261125-AB12CD34',
+      customer: JSON.stringify({ name: 'Updated Customer' }),
+      items: JSON.stringify([{ product_id: 12, quantity: 1 }]),
+      total_amount: 100,
+      advance_amount: 50,
+      balance_due: 50,
+      order_status: 'Order Placed'
+    }], []];
+  };
+  try {
+    const updated = await updateTackOrder(42, {
+      customer: { name: 'Updated Customer' },
+      items: [{ product_id: 12, quantity: 1 }],
+      sub_total: 100,
+      gst_included: false,
+      gst_rate: 0,
+      gst_amount: 0,
+      discount_type: 'Fixed',
+      discount_value: 0,
+      discount_amount: 0,
+      total_amount: 100
+    }, 'shop-user-1');
+    assert.equal(updated.id, 42);
+  } finally {
+    pool.execute = originalExecute;
+  }
+  assert.match(executions[0].query, /t\.user_id = \?/);
+  assert.match(executions[0].query, /NOT EXISTS\s*\(\s*SELECT 1 FROM billings/);
+  assert.match(executions[0].query, /balance_due = \? - t\.advance_amount/);
+  assert.doesNotMatch(executions[0].query, /SET[^]*advance_amount\s*=/);
+  assert.equal(executions[0].values[13], 'shop-user-1');
+  assert.equal(executions[0].values[14], 100);
 });
 
 test('updates a tack-order status only for an order owned by the authenticated shop', async () => {

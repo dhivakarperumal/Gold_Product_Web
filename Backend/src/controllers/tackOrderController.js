@@ -5,6 +5,7 @@ const {
   getTackOrderById,
   listTackOrders,
   MANUAL_ORDER_STATUSES,
+  updateTackOrder,
   updateTackOrderStatus
 } = require('../modules/tackOrderModule');
 const { calculateProductPricing } = require('../services/productPricing');
@@ -246,10 +247,53 @@ async function postTackOrder(req, res, next) {
   }
 }
 
+async function putTackOrder(req, res, next) {
+  const id = validTackOrderId(req.params.id);
+  if (!id) return res.status(400).json({ message: 'Tack order ID is invalid' });
+  const items = req.body?.items;
+  if (!Array.isArray(items) || items.length < 1 || items.length > MAX_ITEMS) {
+    return res.status(400).json({ message: `Add between 1 and ${MAX_ITEMS} products` });
+  }
+  const productIds = items.map((item) => Number(item?.product_id));
+  if (productIds.some((productId) => !Number.isSafeInteger(productId) || productId < 1)) {
+    return res.status(400).json({ message: 'Select valid products from the catalog' });
+  }
+
+  try {
+    const existingOrder = await getTackOrderById(id, req.adminUser.user_id);
+    if (!existingOrder) return res.status(404).json({ message: 'Tack order not found' });
+    if (existingOrder.order_status === 'Completed' || existingOrder.order_status === 'Bill Completed') {
+      return res.status(409).json({ message: 'Completed or billed tack orders cannot be edited' });
+    }
+
+    const catalogProducts = await getTackOrderProductsByIds(
+      [...new Set(productIds)],
+      req.adminUser.user_id,
+      { includeMedia: true }
+    );
+    const { tackOrder, error } = normalizeTackOrder({
+      ...req.body,
+      advance_amount: existingOrder.advance_amount
+    }, catalogProducts);
+    if (error) return res.status(400).json({ message: error });
+    const updatedOrder = await updateTackOrder(id, tackOrder, req.adminUser.user_id);
+    if (!updatedOrder) return res.status(404).json({ message: 'Tack order not found' });
+    return res.json(updatedOrder);
+  } catch (error) {
+    if (error.code === 'TACK_ORDER_ALREADY_COMPLETED') {
+      return res.status(409).json({ message: error.message });
+    }
+    if (error.code === 'TACK_ORDER_TOTAL_BELOW_ADVANCE') {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+}
+
 async function getTackOrders(req, res, next) {
   try {
     const orders = await listTackOrders(req.adminUser.user_id);
-    return res.json(await addCatalogMetalTypes(orders, req.adminUser.user_id));
+    return res.json(await addCatalogMetalTypes(orders, req.adminUser.user_id, { includeImages: true }));
   } catch (error) {
     return next(error);
   }
@@ -299,5 +343,6 @@ module.exports = {
   getTackOrder,
   normalizeTackOrder,
   patchTackOrderStatus,
-  postTackOrder
+  postTackOrder,
+  putTackOrder
 };

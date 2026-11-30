@@ -1,11 +1,13 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FiBox, FiCalendar, FiCheckCircle, FiClock, FiEye, FiFileText, FiGrid, FiList, FiMapPin, FiPhone, FiPlus, FiSearch, FiUser } from "react-icons/fi";
+import { FiBox, FiCalendar, FiCheckCircle, FiClock, FiEdit2, FiEye, FiFileText, FiGrid, FiList, FiMapPin, FiPhone, FiPlus, FiPrinter, FiSearch, FiUser } from "react-icons/fi";
 import { FaRupeeSign } from "react-icons/fa";
 import { toast } from "react-hot-toast";
 import api from "../../api";
+import { getProductImageUrl } from "../../Components/Home/productDisplay";
 import { formatCurrency } from "../../utils/currency";
+import { getReceiptSettings } from "../Pages/receiptSettings";
 import DateRangeFilter from "../Components/DateRangeFilter";
 import { resolveDatePreset } from "../Components/dateRange";
 
@@ -39,6 +41,11 @@ function formatOrderDate(value) {
     : date.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 }
 
+function formatShortOrderDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString("en-IN");
+}
+
 function formatWeight(value) {
   const weight = Number(value);
   return value == null || value === "" || !Number.isFinite(weight)
@@ -64,6 +71,184 @@ function getPaymentStatus(order) {
   const total = Number(order.total_amount);
   if (Number.isFinite(balance) && Number.isFinite(total) && balance < total) return "PARTIAL";
   return Number(order.advance_amount) > 0 ? "PARTIAL" : "UNPAID";
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[character]);
+}
+
+async function printTackOrder(order) {
+  const printWindow = window.open("", "_blank", "width=900,height=700");
+  if (!printWindow) {
+    toast.error("Allow pop-ups to print this tack order.");
+    return;
+  }
+  printWindow.opener = null;
+  let receiptSettings;
+  try {
+    receiptSettings = await getReceiptSettings();
+  } catch (error) {
+    printWindow.close();
+    console.error("Failed to load receipt settings for printing:", error);
+    toast.error(error.response?.data?.message || "Could not load receipt settings.");
+    return;
+  }
+  let logoUrl = "";
+  if (receiptSettings.logoUrl) {
+    try {
+      if (/^data:image\/(?:png|jpeg|webp);base64,/i.test(receiptSettings.logoUrl)) {
+        logoUrl = receiptSettings.logoUrl;
+      } else {
+        const parsedLogoUrl = new URL(receiptSettings.logoUrl, window.location.origin);
+        if (!["http:", "https:"].includes(parsedLogoUrl.protocol)) {
+          throw new Error("Logo URL must use HTTP or HTTPS.");
+        }
+        logoUrl = parsedLogoUrl.href;
+      }
+    } catch (error) {
+      printWindow.close();
+      console.error("Invalid receipt logo URL:", error);
+      toast.error("Receipt logo URL is invalid.");
+      return;
+    }
+  }
+  const customer = order.customer;
+  const address = [
+    customer.address,
+    [customer.city, customer.district, customer.state, customer.pincode].filter(Boolean).join(", ")
+  ].filter(Boolean).join(", ");
+  const rows = order.items.map((item, index) => {
+    const quantity = Number(item.quantity) || 1;
+    const unitPrice = item.price == null || item.price === ""
+      ? Number(item.total_price || 0) / quantity
+      : Number(item.price);
+    return `
+      <tr>
+        <td>${index + 1}</td>
+        <td>${escapeHtml(item.product_name || "Unnamed product")}</td>
+        <td>${escapeHtml(quantity)}</td>
+        <td>${escapeHtml(item.category || "—")}</td>
+        <td>${escapeHtml(item.purity || "—")}</td>
+        <td>${escapeHtml(item.making_charge ?? "—")}</td>
+        <td>${escapeHtml(item.gross_weight == null ? "—" : formatWeight(item.gross_weight))}</td>
+        <td>${escapeHtml(item.wastage_weight == null ? "—" : formatWeight(item.wastage_weight))}</td>
+        <td>${escapeHtml(item.net_gold_weight == null ? "—" : formatWeight(item.net_gold_weight))}</td>
+        <td class="amount">${Number.isFinite(unitPrice) ? `${escapeHtml(formatCurrency(unitPrice))} / item` : "—"}</td>
+        <td class="amount">${escapeHtml(formatCurrency(item.total_price ?? 0))}</td>
+      </tr>`;
+  }).join("");
+  const shopName = escapeHtml(receiptSettings.shopName);
+  const shopAddress = escapeHtml(receiptSettings.address);
+  const shopGstNumber = escapeHtml(receiptSettings.gstNumber);
+  const footerMessage = escapeHtml(receiptSettings.footerMessage);
+  const shopPhone = escapeHtml(receiptSettings.phone);
+  const shopEmail = escapeHtml(receiptSettings.email);
+  const date = order.created_at ? new Date(order.created_at).toLocaleDateString("en-IN") : "—";
+
+  try {
+    printWindow.document.open();
+    printWindow.document.write(`<!doctype html>
+      <html lang="en">
+        <head>
+          <meta charset="utf-8" />
+          <title>Tack order ${escapeHtml(order.order_no)}</title>
+          <style>
+            * { box-sizing: border-box; }
+            body { margin: 0; padding: 36px; color: #1e293b; font: 14px Arial, sans-serif; }
+            header { display: flex; flex-direction: column; align-items: center; gap: 12px; padding-bottom: 12px; text-align: center; }
+            .brand { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+            .logo { display: block; width: 96px; height: 76px; object-fit: contain; }
+            h1 { margin: 0 0 6px; color: #00695c; font-size: 26px; }
+            .address { max-width: 620px; color: #475569; line-height: 1.5; }
+            .invoice-meta { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 12px 0; border-top: 1px solid #cbd5e1; border-bottom: 2px solid #00695c; }
+            .invoice-meta-right { text-align: right; }
+            h2 { margin: 24px 0 10px; font-size: 16px; }
+            p { margin: 4px 0; }
+            .customer { min-width: 200px; line-height: 1.6; }
+            table { width: 100%; margin-top: 12px; border-collapse: collapse; }
+            th, td { padding: 10px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+            th { background: #f1f5f9; font-size: 11px; text-transform: uppercase; }
+            .amount { text-align: right; white-space: nowrap; }
+            th.amount { text-align: right; }
+            .totals { width: min(100%, 340px); margin: 20px 0 0 auto; }
+            .total-row { display: flex; justify-content: space-between; gap: 20px; padding: 6px 0; }
+            .grand-total { margin-top: 6px; padding-top: 12px; border-top: 2px solid #cbd5e1; font-size: 18px; font-weight: 700; }
+            footer { margin-top: 36px; padding-top: 16px; border-top: 1px solid #cbd5e1; color: #475569; text-align: center; line-height: 1.6; }
+            footer .thanks { color: #1e293b; font-weight: 600; }
+            @page { margin: 0; }
+            @media print { body { padding: 12mm; } }
+          </style>
+        </head>
+        <body>
+          <header>
+            <div class="brand">
+              ${logoUrl ? `<img id="shop-logo" class="logo" src="${escapeHtml(logoUrl)}" alt="${shopName} logo" />` : ""}
+              <div>
+                <h1>${shopName}</h1>
+                ${shopAddress ? `<p class="address">${shopAddress}</p>` : ""}
+                ${shopGstNumber ? `<p class="address"><strong>GSTIN:</strong> ${shopGstNumber}</p>` : ""}
+                ${shopPhone || shopEmail ? `<p class="address">${shopPhone ? `Phone: ${shopPhone}` : ""}${shopPhone && shopEmail ? " · " : ""}${shopEmail ? `Email: ${shopEmail}` : ""}</p>` : ""}
+              </div>
+            </div>
+          </header>
+          <div class="invoice-meta">
+            <p>Order No: <strong>${escapeHtml(order.order_no || "—")}</strong></p>
+            <div class="invoice-meta-right">
+              <p>Date: ${escapeHtml(date)}</p>
+              <p>Payment: ${escapeHtml(order.payment_status || "Pending")}</p>
+              <p>Status: ${escapeHtml(getOrderStatus(order))}</p>
+            </div>
+          </div>
+          <h2>Customer</h2>
+          <div class="customer">
+            <strong>${escapeHtml(customer.name || "Customer")}</strong>
+            ${customer.phone ? `<div>${escapeHtml(customer.phone)}</div>` : ""}
+            ${customer.email ? `<div>${escapeHtml(customer.email)}</div>` : ""}
+            ${address ? `<div>${escapeHtml(address)}</div>` : ""}
+          </div>
+          <h2>Items</h2>
+          <table>
+            <thead><tr><th>S.No.</th><th>Item</th><th>Qty</th><th>Category</th><th>Purity</th><th>Making Charge</th><th>Weight</th><th>Wastage</th><th>Net Weight</th><th class="amount">Rate</th><th class="amount">Amount</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="11">No items</td></tr>'}</tbody>
+          </table>
+          <div class="totals">
+            <div class="total-row"><span>Sub-Total</span><span>${formatCurrency(order.sub_total ?? 0)}</span></div>
+            <div class="total-row"><span>GST (${escapeHtml(Number(order.gst_rate || 0))}%, ${order.gst_included ? "Applied" : "Not applied"})</span><span>${formatCurrency(order.gst_amount ?? 0)}</span></div>
+            ${Number(order.discount_amount) > 0 ? `<div class="total-row"><span>Discount</span><span>−${formatCurrency(order.discount_amount)}</span></div>` : ""}
+            <div class="total-row"><span>Advance Received</span><span>−${formatCurrency(order.advance_amount ?? 0)}</span></div>
+            <div class="total-row"><span>Balance Due</span><span>${formatCurrency(order.balance_due ?? 0)}</span></div>
+            <div class="total-row grand-total"><span>Total</span><span>${formatCurrency(order.total_amount ?? 0)}</span></div>
+          </div>
+          <footer>${footerMessage ? `<div class="thanks">${footerMessage}</div>` : ""}</footer>
+        </body>
+      </html>`);
+    printWindow.document.close();
+    printWindow.focus();
+    let printStarted = false;
+    const startPrint = () => {
+      if (printStarted || printWindow.closed) return;
+      printStarted = true;
+      printWindow.focus();
+      printWindow.print();
+    };
+    const logo = printWindow.document.getElementById("shop-logo");
+    if (!logo || logo.complete) startPrint();
+    else {
+      logo.addEventListener("load", startPrint, { once: true });
+      logo.addEventListener("error", startPrint, { once: true });
+      printWindow.setTimeout(startPrint, 1000);
+    }
+  } catch (error) {
+    printWindow.close();
+    console.error("Failed to open tack-order print dialog:", error);
+    toast.error("Could not open the print dialog. Please try again.");
+  }
 }
 
 export default function AllTackOrders() {
@@ -348,9 +533,9 @@ export default function AllTackOrders() {
           </div>
         ) : (
           <div
-            className={viewMode === "list" ? "space-y-4" : "grid gap-3"}
+            className={viewMode === "list" ? "space-y-4" : "grid items-start gap-3"}
             style={viewMode === "grid"
-              ? { gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 230px), 1fr))" }
+              ? { gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))" }
               : undefined}
           >
             {filteredOrders.map((order) => {
@@ -367,19 +552,19 @@ export default function AllTackOrders() {
 
               if (viewMode === "grid") {
                 return (
-                  <article key={order.id} className="@container flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
-                    <header className="space-y-2 border-b border-emerald-100 bg-gradient-to-r from-emerald-50 via-white to-amber-50 p-3">
-                      <div className="flex min-w-0 items-center justify-between gap-2">
-                        <div className="min-w-0">
+                  <article key={order.id} className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+                    <header className="space-y-3 border-b border-emerald-100 bg-gradient-to-r from-emerald-50 via-white to-amber-50 p-3">
+                      <div className="flex min-w-0 items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
                           <p className="text-[9px] font-bold uppercase tracking-wider text-orange-600">Tack order</p>
-                          <h2 className="truncate text-sm font-black text-slate-800">{order.order_no}</h2>
+                          <h2 className="truncate text-sm font-black leading-snug text-slate-800" title={order.order_no}>{order.order_no}</h2>
                         </div>
                         <CustomSelect
                           aria-label={`Order status for ${order.order_no}`}
                           value={orderStatus}
                           onChange={(event) => void updateOrderStatus(order.id, event.target.value)}
                           disabled={orderStatus === "Completed" || orderStatus === "Bill Completed" || updatingOrderId === order.id}
-                          className={`max-w-[116px] rounded-full border px-2 py-1 text-[10px] font-bold outline-none focus:ring-2 focus:ring-emerald-200 disabled:cursor-not-allowed disabled:opacity-70 ${
+                          className={`w-[112px] shrink-0 rounded-full border px-2 py-1.5 text-[10px] font-bold outline-none focus:ring-2 focus:ring-emerald-200 disabled:cursor-not-allowed disabled:opacity-70 ${
                             orderStatus === "Completed" || orderStatus === "Bill Completed"
                               ? "border-emerald-100 bg-emerald-50 text-emerald-700"
                               : "border-slate-200 bg-white text-slate-700"
@@ -396,26 +581,49 @@ export default function AllTackOrders() {
                           </option>
                         </CustomSelect>
                       </div>
-                      <div className="flex min-w-0 items-center justify-between gap-2">
-                        <p className="flex min-w-0 items-center gap-1 truncate text-[11px] font-semibold text-slate-700" title={customer.name}>
+                      <div className="flex min-w-0 items-center justify-between gap-2 text-[11px]">
+                        <p className="flex min-w-0 items-center gap-1.5 font-semibold text-slate-700" title={customer.name}>
                           <FiUser className="shrink-0 text-orange-500" aria-hidden="true" />
-                          <span className="shrink-0 text-slate-400">Name:</span>
-                          <span className="truncate">{customer.name}</span>
+                          <span className="truncate">{customer.name || "Customer"}</span>
                         </p>
+                        <p className="flex shrink-0 items-center gap-1 text-[10px] font-medium text-slate-500">
+                          <FiCalendar aria-hidden="true" />
+                          {formatShortOrderDate(order.created_at)}
+                        </p>
+                      </div>
+                      <div role="group" aria-label={`Actions for tack order ${order.order_no}`} className="grid grid-cols-2 gap-1.5">
                         <button
                           type="button"
                           onClick={() => navigate(`/admin/tackAllOrders/${order.id}`)}
                           aria-label={`View details for tack order ${order.order_no}`}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px] font-bold text-slate-700 transition hover:border-emerald-200 hover:text-emerald-800"
+                          className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px] font-bold text-slate-700 transition hover:border-emerald-200 hover:text-emerald-800"
                         >
                           <FiEye aria-hidden="true" /> Details
+                        </button>
+                        {orderStatus !== "Completed" && orderStatus !== "Bill Completed" && (
+                          <button
+                            type="button"
+                            onClick={() => navigate("/admin/tack-orders", { state: { editTackOrder: order } })}
+                            aria-label={`Edit tack order ${order.order_no}`}
+                            className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px] font-bold text-slate-700 transition hover:border-emerald-200 hover:text-emerald-800"
+                          >
+                            <FiEdit2 aria-hidden="true" /> Edit
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => printTackOrder(order)}
+                          aria-label={`Print tack order ${order.order_no}`}
+                          className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px] font-bold text-slate-700 transition hover:border-emerald-200 hover:text-emerald-800"
+                        >
+                          <FiPrinter aria-hidden="true" /> Print
                         </button>
                         {orderStatus === "Ready" && (
                           <button
                             type="button"
                             onClick={() => navigate("/admin/billings", { state: { tackOrderToBill: order } })}
                             aria-label={`Create a bill from tack order ${order.order_no}`}
-                            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#00695C] px-2 py-1.5 text-[10px] font-bold text-white transition hover:bg-[#008577]"
+                            className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg bg-[#00695C] px-2 py-1.5 text-[10px] font-bold text-white transition hover:bg-[#008577]"
                           >
                             <FiFileText aria-hidden="true" />
                             Bill
@@ -424,12 +632,10 @@ export default function AllTackOrders() {
                       </div>
                     </header>
 
-                    <section
-                      className="grid flex-1 gap-2 p-3"
-                      style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 210px), 1fr))" }}
-                    >
+                    <section className="grid gap-2 p-3">
                       {order.items.map((item, index) => {
                         const quantity = Number(item.quantity);
+                        const imageUrl = getProductImageUrl({ images: item.image ? [item.image] : [] });
                         const hasUnitPrice = item.price !== null
                           && item.price !== undefined
                           && item.price !== ""
@@ -439,36 +645,70 @@ export default function AllTackOrders() {
                           : Number(item.total_price) / (Number.isFinite(quantity) && quantity > 0 ? quantity : 1);
 
                         return (
-                          <div key={`${item.product_id}-${index}`} className="@container rounded-xl border border-slate-100 bg-slate-50/70 p-3">
-                            <div className="grid gap-2 @lg:grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))]">
-                              <div className="min-w-0">
-                                <p className="text-[10px] font-medium text-slate-400">Product</p>
-                                <p className="mt-0.5 truncate text-sm font-bold text-slate-800" title={item.product_name}>
-                                  {item.product_name || "Unnamed product"}
-                                </p>
-                                <p className="mt-0.5 truncate text-[10px] text-slate-500">
-                                  ID: <span className="font-semibold text-slate-700">{item.product_id || "—"}</span>
-                                </p>
+                          <div key={`${item.product_id}-${index}`} className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+                            <div className="flex min-w-0 items-start justify-between gap-2">
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <div className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white text-slate-300">
+                                  <FiBox aria-hidden="true" size={20} />
+                                  {imageUrl && (
+                                    <img
+                                      src={imageUrl}
+                                      alt={item.product_name || "Product"}
+                                      loading="lazy"
+                                      onError={(event) => { event.currentTarget.style.display = "none"; }}
+                                      className="absolute inset-0 h-full w-full object-cover"
+                                    />
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="truncate text-sm font-bold text-slate-800" title={item.product_name}>
+                                    {item.product_name || "Unnamed product"}
+                                  </p>
+                                  <p className="mt-0.5 text-[10px] text-slate-500">
+                                    ID: <span className="font-semibold text-slate-700">{item.product_id || "—"}</span>
+                                    {" · "}Qty {quantity || 0}
+                                  </p>
+                                </div>
                               </div>
-                              <div className="min-w-0">
-                                <p className="text-[10px] font-medium text-slate-400">Price</p>
-                                <p className="mt-0.5 truncate text-xs font-bold text-slate-700">
+                              <div className="shrink-0 text-right">
+                                <p className="text-[9px] font-medium uppercase tracking-wide text-slate-400">Unit price</p>
+                                <p className="mt-0.5 text-xs font-bold text-slate-800">
                                   {Number.isFinite(unitPrice) ? formatCurrency(unitPrice) : "—"}
                                 </p>
                               </div>
-                              <div className="min-w-0">
-                                <p className="text-[10px] font-medium text-slate-400">Metal</p>
-                                <p className="mt-0.5 truncate text-xs font-bold text-slate-700">{item.metal_type || "—"}</p>
-                              </div>
-                              <div className="min-w-0">
-                                <p className="text-[10px] font-medium text-slate-400">Purity</p>
-                                <p className="mt-0.5 truncate text-xs font-bold text-slate-700">{item.purity || "—"}</p>
-                              </div>
+                            </div>
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {item.metal_type && (
+                                <span className="rounded-md bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">{item.metal_type}</span>
+                              )}
+                              {item.purity && (
+                                <span className="rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-800">{item.purity}</span>
+                              )}
+                              {[item.variant_color, item.variant_size].filter(Boolean).length > 0 && (
+                                <span className="rounded-md bg-white px-2 py-1 text-[10px] font-medium text-slate-600">
+                                  {[item.variant_color, item.variant_size].filter(Boolean).join(" / ")}
+                                </span>
+                              )}
+                              {formatWeight(item.net_gold_weight) && (
+                                <span className="rounded-md bg-white px-2 py-1 text-[10px] font-medium text-slate-600">
+                                  Net {formatWeight(item.net_gold_weight)}
+                                </span>
+                              )}
                             </div>
                           </div>
                         );
                       })}
                     </section>
+                    <footer className="mt-auto border-t border-slate-100 bg-slate-50/70 px-3 py-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-xs font-semibold text-slate-500">Order total</span>
+                        <span className="text-sm font-black text-slate-900">{formatCurrency(order.total_amount ?? 0)}</span>
+                      </div>
+                      <div className="mt-1.5 flex items-center justify-between gap-3 text-[10px]">
+                        <span className="font-medium text-emerald-700">Paid {formatCurrency(paidAmount)}</span>
+                        <span className="font-bold text-rose-700">Due {formatCurrency(order.balance_due ?? 0)}</span>
+                      </div>
+                    </footer>
                   </article>
                 );
               }
@@ -519,6 +759,24 @@ export default function AllTackOrders() {
                       >
                         <FiEye aria-hidden="true" /> Details
                       </button>
+                      {orderStatus !== "Completed" && orderStatus !== "Bill Completed" && (
+                        <button
+                          type="button"
+                          onClick={() => navigate("/admin/tack-orders", { state: { editTackOrder: order } })}
+                          aria-label={`Edit tack order ${order.order_no}`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-emerald-200 hover:text-emerald-800"
+                        >
+                          <FiEdit2 aria-hidden="true" /> Edit
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => printTackOrder(order)}
+                        aria-label={`Print tack order ${order.order_no}`}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-emerald-200 hover:text-emerald-800"
+                      >
+                        <FiPrinter aria-hidden="true" /> Print
+                      </button>
                       {orderStatus === "Ready" && (
                         <button
                           type="button"
@@ -558,25 +816,42 @@ export default function AllTackOrders() {
                         Products · {itemCount} item{itemCount === 1 ? "" : "s"}
                       </h3>
                       <div className="space-y-2">
-                        {order.items.map((item, index) => (
-                          <div key={`${item.product_id}-${index}`} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2.5">
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-bold text-slate-700">{item.product_name}</p>
-                              <p className="mt-0.5 text-xs text-slate-500">
-                                Qty {item.quantity}
-                                {[item.variant_color, item.variant_size].filter(Boolean).length > 0
-                                  ? ` · ${[item.variant_color, item.variant_size].filter(Boolean).join(" / ")}`
-                                  : ""}
-                              </p>
-                              {formatWeight(item.net_gold_weight) && (
-                                <p className="mt-1 text-xs font-medium text-emerald-700">
-                                  Net weight: {formatWeight(item.net_gold_weight)}
-                                </p>
-                              )}
+                        {order.items.map((item, index) => {
+                          const imageUrl = getProductImageUrl({ images: item.image ? [item.image] : [] });
+                          return (
+                            <div key={`${item.product_id}-${index}`} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2.5">
+                              <div className="flex min-w-0 items-center gap-3">
+                                <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white text-slate-300">
+                                  <FiBox aria-hidden="true" size={18} />
+                                  {imageUrl && (
+                                    <img
+                                      src={imageUrl}
+                                      alt={item.product_name || "Product"}
+                                      loading="lazy"
+                                      onError={(event) => { event.currentTarget.style.display = "none"; }}
+                                      className="absolute inset-0 h-full w-full object-cover"
+                                    />
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="truncate text-sm font-bold text-slate-700">{item.product_name}</p>
+                                  <p className="mt-0.5 text-xs text-slate-500">
+                                    Qty {item.quantity}
+                                    {[item.variant_color, item.variant_size].filter(Boolean).length > 0
+                                      ? ` · ${[item.variant_color, item.variant_size].filter(Boolean).join(" / ")}`
+                                      : ""}
+                                  </p>
+                                  {formatWeight(item.net_gold_weight) && (
+                                    <p className="mt-1 text-xs font-medium text-emerald-700">
+                                      Net weight: {formatWeight(item.net_gold_weight)}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                              <p className="shrink-0 text-sm font-bold text-slate-700">{formatCurrency(item.total_price)}</p>
                             </div>
-                            <p className="shrink-0 text-sm font-bold text-slate-700">{formatCurrency(item.total_price)}</p>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </section>
 

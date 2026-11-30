@@ -126,6 +126,57 @@ async function createTackOrder(tackOrder, userId) {
   };
 }
 
+async function updateTackOrder(id, tackOrder, userId) {
+  const [result] = await pool.execute(
+    `UPDATE tack_orders t
+     SET customer = ?, items = ?, sub_total = ?, gst_included = ?, gst_rate = ?, gst_amount = ?,
+         discount_type = ?, discount_value = ?, discount_amount = ?, total_amount = ?,
+         balance_due = ? - t.advance_amount,
+         payment_status = CASE
+           WHEN ? - t.advance_amount <= 0 THEN 'Paid'
+           WHEN t.advance_amount > 0 THEN 'Partial'
+           ELSE 'Pending'
+         END
+     WHERE t.id = ? AND t.user_id = ? AND t.order_status NOT IN ('Completed', 'Bill Completed')
+       AND ? >= t.advance_amount
+       AND NOT EXISTS (
+         SELECT 1 FROM billings b
+         WHERE b.source_tack_order_id = t.id AND b.user_id = t.user_id
+       )`,
+    [
+      JSON.stringify(tackOrder.customer),
+      JSON.stringify(tackOrder.items),
+      tackOrder.sub_total,
+      tackOrder.gst_included,
+      tackOrder.gst_rate,
+      tackOrder.gst_amount,
+      tackOrder.discount_type,
+      tackOrder.discount_value,
+      tackOrder.discount_amount,
+      tackOrder.total_amount,
+      tackOrder.total_amount,
+      tackOrder.total_amount,
+      id,
+      userId,
+      tackOrder.total_amount
+    ]
+  );
+  if (result.affectedRows === 1) return getTackOrderById(id, userId);
+
+  const existingOrder = await getTackOrderById(id, userId);
+  if (!existingOrder) return null;
+  const totalBelowAdvance = Number(tackOrder.total_amount) < Number(existingOrder.advance_amount);
+  const error = new Error(
+    totalBelowAdvance
+      ? 'Order total cannot be less than the advance already received'
+      : 'Completed or billed tack orders cannot be edited'
+  );
+  error.code = totalBelowAdvance
+    ? 'TACK_ORDER_TOTAL_BELOW_ADVANCE'
+    : 'TACK_ORDER_ALREADY_COMPLETED';
+  throw error;
+}
+
 async function listTackOrders(userId) {
   const [rows] = await pool.execute(
     `SELECT t.id, t.order_no, t.customer, t.items, t.sub_total, t.gst_included, t.gst_rate, t.gst_amount,
@@ -205,5 +256,6 @@ module.exports = {
   initializeTackOrderModule,
   listTackOrders,
   MANUAL_ORDER_STATUSES,
+  updateTackOrder,
   updateTackOrderStatus
 };

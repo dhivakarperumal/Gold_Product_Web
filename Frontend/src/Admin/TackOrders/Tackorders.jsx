@@ -1,6 +1,6 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useEffect, useMemo, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import { toast } from "react-hot-toast";
 import api from "../../api";
 import { formatCurrency } from "../../utils/currency";
@@ -32,6 +32,28 @@ function isValidGstRate(value) {
   const rawRate = String(value).trim();
   const rate = rawRate === "" ? NaN : Number(rawRate);
   return Number.isFinite(rate) && rate >= 0 && rate <= 100;
+}
+
+function getInitialCart(order) {
+  if (!Array.isArray(order?.items)) return [];
+  return order.items.map((item, index) => {
+    const colorName = item.variant_color || "Default";
+    const size = item.variant_size || "Free Size";
+    return {
+      id: `${item.product_id}:${encodeURIComponent(colorName)}:${encodeURIComponent(size)}:${index}`,
+      product_id: Number(item.product_id),
+      name: item.product_name || "Product",
+      image: item.image || "",
+      price: Number(item.price || 0),
+      total_price: Number(item.total_price || 0),
+      quantity: Number(item.quantity || 1),
+      colorName,
+      size,
+      variant_color: item.variant_color || "",
+      variant_size: item.variant_size || "",
+      net_gold_weight: item.net_gold_weight
+    };
+  });
 }
 
 const INDIAN_STATES_AND_UTS = [
@@ -88,6 +110,7 @@ function OrderSummary({
   setDiscountValue,
   advanceAmount,
   setAdvanceAmount,
+  allowAdvanceEdit = true,
   submitting = false,
   onNext,
   orderStep
@@ -301,6 +324,7 @@ function OrderSummary({
                 max={total}
                 step="0.01"
                 value={advanceAmount === "" ? "" : advance}
+                disabled={!allowAdvanceEdit}
                 onChange={(event) => {
                   const value = event.target.value;
                   setAdvanceAmount(
@@ -308,9 +332,12 @@ function OrderSummary({
                   );
                 }}
                 aria-label="Advance amount"
-                className="min-w-0 flex-1 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-right font-bold text-white outline-none focus:border-orange-400"
+                className="min-w-0 flex-1 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-right font-bold text-white outline-none focus:border-orange-400 disabled:cursor-not-allowed disabled:opacity-70"
               />
             </label>
+            {!allowAdvanceEdit && (
+              <p className="text-[11px] text-white/55">Advance received is preserved when editing this order.</p>
+            )}
 
             <div className="flex items-center justify-between border-t border-white/15 pt-3 text-sm">
               <span className="font-bold text-orange-200">Balance due</span>
@@ -336,7 +363,9 @@ function OrderSummary({
             disabled={submitting || cart.length === 0 || hasInvalidNetWeight || !validGstRate}
             className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#087768] to-[#064a40] px-4 py-3 text-sm font-extrabold text-white shadow-lg shadow-emerald-950/20 transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {submitting ? "Adding Tack Order..." : "Add Tack Order"}
+            {submitting
+              ? (allowAdvanceEdit ? "Adding Tack Order..." : "Updating Tack Order...")
+              : (allowAdvanceEdit ? "Add Tack Order" : "Update Tack Order")}
             {!submitting && <FiPlus aria-hidden="true" />}
           </button>
         )}
@@ -347,31 +376,35 @@ function OrderSummary({
 
 const TackOrders = () => {
   const { tackOrdersSearch: search, setTackOrdersSearch } = useOutletContext();
-  const [cart, setCart] = useState([]);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const editTackOrder = location.state?.editTackOrder;
+  const [cart, setCart] = useState(() => getInitialCart(editTackOrder));
   const [products, setProducts] = useState([]);
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [metalFilter, setMetalFilter] = useState("ALL");
   const [retryCount, setRetryCount] = useState(0);
   const [orderStep, setOrderStep] = useState("products");
-  const [customer, setCustomer] = useState({
-    name: "",
-    phone: "",
-    email: "",
-    city: "",
-    district: "",
-    state: "",
-    pincode: "",
-    address: ""
-  });
-  const [gstIncluded, setGstIncluded] = useState(false);
-  const [gstRate, setGstRate] = useState("0");
-  const [discountType, setDiscountType] = useState("Percent");
-  const [discountValue, setDiscountValue] = useState("0");
+  const [customer, setCustomer] = useState(() => ({
+    name: editTackOrder?.customer?.name || "",
+    phone: editTackOrder?.customer?.phone || "",
+    email: editTackOrder?.customer?.email || "",
+    city: editTackOrder?.customer?.city || "",
+    district: editTackOrder?.customer?.district || "",
+    state: editTackOrder?.customer?.state || "",
+    pincode: editTackOrder?.customer?.pincode || "",
+    address: editTackOrder?.customer?.address || ""
+  }));
+  const [gstIncluded, setGstIncluded] = useState(() => Boolean(editTackOrder?.gst_included));
+  const [gstRate, setGstRate] = useState(() => String(editTackOrder?.gst_rate ?? 0));
+  const [discountType, setDiscountType] = useState(() => editTackOrder?.discount_type || "Percent");
+  const [discountValue, setDiscountValue] = useState(() => String(editTackOrder?.discount_value ?? 0));
   const [netWeightEdits, setNetWeightEdits] = useState({});
-  const [advanceAmount, setAdvanceAmount] = useState("");
+  const [advanceAmount, setAdvanceAmount] = useState(() => String(editTackOrder?.advance_amount ?? ""));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [editingOrderId] = useState(() => editTackOrder?.id || null);
 
   useEffect(() => {
     let active = true;
@@ -423,6 +456,11 @@ const TackOrders = () => {
       active = false;
     };
   }, [retryCount]);
+
+  useEffect(() => {
+    if (!editTackOrder) return;
+    navigate(location.pathname, { replace: true, state: null });
+  }, [editTackOrder, location.pathname, navigate]);
 
   const availableCategories = useMemo(
     () => [...new Set(products.map((product) => product.category).filter(Boolean))]
@@ -554,7 +592,7 @@ const TackOrders = () => {
     ? "Loading your catalog..."
     : `${filteredProducts.length}${filteredProducts.length === products.length ? "" : ` of ${products.length}`} products · Pre-order without stock limits`;
 
-  const handleCreateTackOrder = async (event) => {
+  const handleSubmitTackOrder = async (event) => {
     event.preventDefault();
     if (submitting) return;
     if (!isValidGstRate(gstRate)) {
@@ -569,7 +607,7 @@ const TackOrders = () => {
     setSubmitting(true);
     try {
       const { total } = calculateOrderTotals(pricedCart, gstIncluded, gstRate, discountType, discountValue);
-      const { data } = await api.post("/tack-orders", {
+      const payload = {
         customer,
         items: pricedCart.map((item) => ({
           product_id: Number(item.product_id),
@@ -583,9 +621,18 @@ const TackOrders = () => {
         discount_type: discountType,
         discount_value: Number(discountValue) || 0,
         advance_amount: Math.min(total, Math.max(0, Number(advanceAmount) || 0))
-      });
+      };
+      const { data } = editingOrderId
+        ? await api.put(`/tack-orders/${editingOrderId}`, payload)
+        : await api.post("/tack-orders", payload);
 
-      toast.success(`Tack order ${data.order_no} added. Status: ${data.order_status || "Order Placed"}.`);
+      toast.success(editingOrderId
+        ? `Tack order ${data.order_no} updated.`
+        : `Tack order ${data.order_no} added. Status: ${data.order_status || "Order Placed"}.`);
+      if (editingOrderId) {
+        navigate("/admin/tackAllOrders");
+        return;
+      }
       setCart([]);
       setCustomer({
         name: "",
@@ -626,7 +673,7 @@ const TackOrders = () => {
               </span>
               <div className="min-w-0">
                 <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#087768]">Step 1 · Build order</p>
-                <h1 className="truncate text-lg font-black tracking-tight text-slate-900">Select products</h1>
+                <h1 className="truncate text-lg font-black tracking-tight text-slate-900">{editingOrderId ? "Edit tack order" : "Select products"}</h1>
                 <p className="truncate text-xs text-slate-500">{productCountLabel}</p>
               </div>
             </div>
@@ -832,6 +879,7 @@ const TackOrders = () => {
           setDiscountValue={setDiscountValue}
           advanceAmount={advanceAmount}
           setAdvanceAmount={setAdvanceAmount}
+          allowAdvanceEdit={!editingOrderId}
           orderStep={orderStep}
           onNext={() => setOrderStep("details")}
         />
@@ -840,7 +888,7 @@ const TackOrders = () => {
         <div className="grid gap-4 xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
           <form
             id="tack-order-form"
-            onSubmit={handleCreateTackOrder}
+            onSubmit={handleSubmitTackOrder}
             className="mx-auto w-full max-w-4xl self-start rounded-3xl border border-emerald-900/10 bg-gradient-to-br from-white via-white to-[#fffaf1] p-5 shadow-[0_20px_60px_rgba(18,54,45,0.08)] ring-1 ring-white/80 sm:p-8"
           >
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-5">
@@ -850,7 +898,7 @@ const TackOrders = () => {
                 </span>
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#087768]">Step 2 · Customer</p>
-                  <h2 className="mt-0.5 text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">Customer &amp; delivery details</h2>
+                  <h2 className="mt-0.5 text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">{editingOrderId ? "Edit customer & delivery details" : "Customer & delivery details"}</h2>
                   <p className="mt-1 text-sm text-slate-500">Add the customer information to complete this shop order.</p>
                 </div>
               </div>
@@ -984,6 +1032,7 @@ const TackOrders = () => {
             setDiscountValue={setDiscountValue}
             advanceAmount={advanceAmount}
             setAdvanceAmount={setAdvanceAmount}
+            allowAdvanceEdit={!editingOrderId}
             submitting={submitting}
             orderStep={orderStep}
             onNext={() => setOrderStep("details")}
