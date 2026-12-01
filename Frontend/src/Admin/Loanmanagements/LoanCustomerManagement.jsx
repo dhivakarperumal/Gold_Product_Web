@@ -158,13 +158,8 @@ export default function LoanCustomerManagement() {
   const [form, setForm] = useState(EMPTY_CUSTOMER);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
-  const [existingCustomerMatches, setExistingCustomerMatches] = useState([]);
-  const [linkingCustomerId, setLinkingCustomerId] = useState(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [uploadingGuarantorPhoto, setUploadingGuarantorPhoto] = useState(false);
   const [photoPreview, setPhotoPreview] = useState({ reference: "", url: "" });
-  const [guarantorPhotoPreview, setGuarantorPhotoPreview] = useState({ reference: "", url: "" });
-  const guarantorPhotoPreviewUrl = useRef("");
   const [customerPhotoPreviews, setCustomerPhotoPreviews] = useState({});
   const [documents, setDocuments] = useState([]);
   const [pendingDocuments, setPendingDocuments] = useState([]);
@@ -193,35 +188,6 @@ export default function LoanCustomerManagement() {
   }, [dateRange.startDate, dateRange.endDate]);
 
   useEffect(() => { loadCustomers(); }, [loadCustomers]);
-
-  useEffect(() => {
-    if (editingCustomer) return undefined;
-    setExistingCustomerMatches([]);
-    const mobile = form.mobile.trim();
-    const email = form.email.trim();
-    const hasSearchableMobile = mobile.replace(/\D/g, "").length >= 6;
-    const hasSearchableEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-    if (!hasSearchableMobile && !hasSearchableEmail) {
-      setExistingCustomerMatches([]);
-      return undefined;
-    }
-
-    let active = true;
-    const timeout = window.setTimeout(async () => {
-      try {
-        const response = await api.get("/loan-customers/matches", { params: { mobile, email } });
-        if (active) setExistingCustomerMatches(response.data);
-      } catch (error) {
-        console.error("Failed to search existing customers:", error);
-        if (active) toast.error(error.response?.data?.message || "Could not search existing customers.");
-      }
-    }, 450);
-
-    return () => {
-      active = false;
-      window.clearTimeout(timeout);
-    };
-  }, [editingCustomer, form.email, form.mobile]);
 
   useEffect(() => {
     let active = true;
@@ -266,37 +232,9 @@ export default function LoanCustomerManagement() {
     };
   }, [form.photo_url]);
 
-  useEffect(() => {
-    if (!form.guarantor_photo_url) return undefined;
-    let active = true;
-    let previewUrl = "";
-    getPrivateFile(form.guarantor_photo_url, { responseType: "blob" })
-      .then(({ data }) => {
-        if (!active) return;
-        previewUrl = URL.createObjectURL(data);
-        if (guarantorPhotoPreviewUrl.current) {
-          URL.revokeObjectURL(guarantorPhotoPreviewUrl.current);
-          guarantorPhotoPreviewUrl.current = "";
-        }
-        setGuarantorPhotoPreview({ reference: form.guarantor_photo_url, url: previewUrl });
-      })
-      .catch((error) => {
-        console.error("Failed to load guarantor photo preview:", error);
-        if (active) toast.error(error.response?.data?.message || "Could not load guarantor photo.");
-      });
-    return () => {
-      active = false;
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-    };
-  }, [form.guarantor_photo_url]);
-
   useEffect(() => () => {
     pendingPreviewUrls.current.forEach((url) => URL.revokeObjectURL(url));
     pendingPreviewUrls.current.clear();
-    if (guarantorPhotoPreviewUrl.current) {
-      URL.revokeObjectURL(guarantorPhotoPreviewUrl.current);
-      guarantorPhotoPreviewUrl.current = "";
-    }
   }, []);
 
   const filteredCustomers = useMemo(() => {
@@ -314,7 +252,6 @@ export default function LoanCustomerManagement() {
     setEditingCustomer(null);
     setForm(EMPTY_CUSTOMER);
     setSaveError("");
-    setExistingCustomerMatches([]);
     setDocuments([]);
     setPendingDocuments([]);
     setDocumentType("");
@@ -324,7 +261,6 @@ export default function LoanCustomerManagement() {
   const openEditCustomer = async (customer) => {
     setEditingCustomer(customer);
     setSaveError("");
-    setExistingCustomerMatches([]);
     setDocuments([]);
     setPendingDocuments([]);
     setDocumentType("");
@@ -358,11 +294,10 @@ export default function LoanCustomerManagement() {
   }, [loading, customers, location, navigate]);
 
   const closeForm = () => {
-    if (saving || uploadingPhoto || uploadingGuarantorPhoto) return;
+    if (saving || uploadingPhoto) return;
     setIsFormOpen(false);
     setEditingCustomer(null);
     setSaveError("");
-    setExistingCustomerMatches([]);
     pendingDocuments.forEach(({ previewUrl }) => {
       URL.revokeObjectURL(previewUrl);
       pendingPreviewUrls.current.delete(previewUrl);
@@ -375,10 +310,8 @@ export default function LoanCustomerManagement() {
     setForm((current) => ({ ...current, [name]: value }));
   };
 
-  const handlePhotoUpload = async (event, field = "photo_url") => {
-    const isGuarantorPhoto = field === "guarantor_photo_url";
-    const photoLabel = isGuarantorPhoto ? "Guarantor photo" : "Customer photo";
-    const setUploading = isGuarantorPhoto ? setUploadingGuarantorPhoto : setUploadingPhoto;
+  const handlePhotoUpload = async (event) => {
+    const photoLabel = "Customer photo";
     const input = event.currentTarget;
     const file = input.files?.[0];
     input.value = "";
@@ -394,25 +327,15 @@ export default function LoanCustomerManagement() {
     const data = new FormData();
     data.append("photo", file);
     try {
-      setUploading(true);
+      setUploadingPhoto(true);
       const response = await api.post("/loan-customers/photos", data);
-      setForm((current) => ({ ...current, [field]: response.data.photo_url }));
-      if (isGuarantorPhoto) {
-        if (guarantorPhotoPreviewUrl.current) {
-          URL.revokeObjectURL(guarantorPhotoPreviewUrl.current);
-        }
-        guarantorPhotoPreviewUrl.current = URL.createObjectURL(file);
-        setGuarantorPhotoPreview({
-          reference: response.data.photo_url,
-          url: guarantorPhotoPreviewUrl.current
-        });
-      }
+      setForm((current) => ({ ...current, photo_url: response.data.photo_url }));
       toast.success(`${photoLabel} uploaded.`);
     } catch (error) {
       console.error(`Failed to upload ${photoLabel.toLowerCase()}:`, error);
       toast.error(error.response?.data?.message || `Could not upload ${photoLabel.toLowerCase()}.`);
     } finally {
-      setUploading(false);
+      setUploadingPhoto(false);
     }
   };
 
@@ -523,37 +446,6 @@ export default function LoanCustomerManagement() {
     toast.error(message);
   };
 
-  const handleLinkExistingCustomer = async (match) => {
-    setLinkingCustomerId(String(match.id));
-    setSaveError("");
-    try {
-      const response = await api.post("/loan-customers/link-existing", {
-        customer_id: match.id,
-        full_name: form.full_name.trim(),
-        mobile: form.mobile.trim(),
-        email: form.email.trim()
-      });
-      await loadCustomers();
-      pendingDocuments.forEach(({ previewUrl }) => {
-        URL.revokeObjectURL(previewUrl);
-        pendingPreviewUrls.current.delete(previewUrl);
-      });
-      setPendingDocuments([]);
-      setForm(EMPTY_CUSTOMER);
-      setIsFormOpen(false);
-      setEditingCustomer(null);
-      setExistingCustomerMatches([]);
-      toast.success(response.data.already_linked
-        ? "This customer is already linked to your shop."
-        : "Existing customer linked to your shop.");
-    } catch (error) {
-      console.error("Failed to link existing customer:", error);
-      reportSaveError(error.response?.data?.message || "Could not link the existing customer.");
-    } finally {
-      setLinkingCustomerId(null);
-    }
-  };
-
   const handleSave = async (event) => {
     event.preventDefault();
     setSaveError("");
@@ -619,10 +511,6 @@ export default function LoanCustomerManagement() {
       setIsFormOpen(false);
     } catch (error) {
       console.error("Failed to save loan customer:", error);
-      if (error.response?.data?.code === "EXISTING_CUSTOMER_FOUND"
-        && error.response.data.existing_customer) {
-        setExistingCustomerMatches([error.response.data.existing_customer]);
-      }
       const message = error.response?.data?.message || error.message;
       const errorMessage = customerPersisted
         ? `Customer saved, but a KYC document could not be uploaded${message ? `: ${message}` : ". Try saving again to retry."}`
@@ -967,27 +855,6 @@ export default function LoanCustomerManagement() {
                       {form.photo_url && <p className="mt-2 break-all text-[11px] text-slate-400">Secure reference saved</p>}
                     </div>
                   </div>
-                  {!editingCustomer && existingCustomerMatches.length > 0 && (
-                    <div className="mt-4 space-y-2" role="status" aria-live="polite">
-                      {existingCustomerMatches.map((match) => (
-                        <div key={match.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3">
-                          <div>
-                            <p className="text-sm font-bold text-slate-800">Existing Customer Found: {match.full_name}</p>
-                            <p className="mt-1 text-xs text-slate-500">Mobile: {match.mobile || "—"}{match.email ? ` · Email: ${match.email}` : ""}</p>
-                            <p className="mt-1 text-xs text-slate-500">Confirm the customer's identity before linking. Contact details must match the existing profile.</p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleLinkExistingCustomer(match)}
-                            disabled={saving || linkingCustomerId !== null}
-                            className="min-h-10 rounded-lg bg-[#00695C] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#00574D] disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            {linkingCustomerId === String(match.id) ? "Linking..." : "Link Customer to This Shop"}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </section>
 
                 <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
@@ -1019,40 +886,6 @@ export default function LoanCustomerManagement() {
                     <label className={`${labelClass} sm:col-span-2`} htmlFor="guarantor-address">Guarantor Address
                       <textarea id="guarantor-address" className={`${inputClass} min-h-24`} name="guarantor_address" value={form.guarantor_address || ""} onChange={handleChange} rows="3" placeholder="Enter guarantor's full address" />
                     </label>
-                  </div>
-                  <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50/60 p-4">
-                    <p className={labelClass}>Guarantor Profile Photo</p>
-                    <p className="mt-1 text-xs text-slate-500">Optional. Upload a JPG, PNG, or WEBP image (up to 2 MB). Photos are stored privately.</p>
-                    {guarantorPhotoPreview.reference === form.guarantor_photo_url && guarantorPhotoPreview.url && (
-                      <div className="mt-3 flex items-center gap-3">
-                        <img src={guarantorPhotoPreview.url} alt="Guarantor profile photo preview" className="h-20 w-20 rounded-lg border border-slate-200 object-cover" />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setForm((current) => ({ ...current, guarantor_photo_url: "" }));
-                            if (guarantorPhotoPreviewUrl.current) {
-                              URL.revokeObjectURL(guarantorPhotoPreviewUrl.current);
-                              guarantorPhotoPreviewUrl.current = "";
-                            }
-                            setGuarantorPhotoPreview({ reference: "", url: "" });
-                          }}
-                          className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                        >
-                          Remove photo
-                        </button>
-                      </div>
-                    )}
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#008577]/30 px-3 py-2 text-sm font-semibold text-[#00695C] transition hover:bg-emerald-50">
-                        <FiPlus /> {uploadingGuarantorPhoto ? "Uploading..." : form.guarantor_photo_url ? "Choose Replacement" : "Choose Photo"}
-                        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => handlePhotoUpload(event, "guarantor_photo_url")} disabled={uploadingGuarantorPhoto} className="sr-only" />
-                      </label>
-                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#008577]/30 px-3 py-2 text-sm font-semibold text-[#00695C] transition hover:bg-emerald-50">
-                        <FiCamera /> Take Photo
-                        <input type="file" accept="image/png,image/jpeg,image/webp" capture="environment" onChange={(event) => handlePhotoUpload(event, "guarantor_photo_url")} disabled={uploadingGuarantorPhoto} className="sr-only" />
-                      </label>
-                    </div>
-                    {form.guarantor_photo_url && <p className="mt-2 break-all text-[11px] text-slate-400">Secure reference saved</p>}
                   </div>
                 </section>
                 <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
@@ -1165,8 +998,8 @@ export default function LoanCustomerManagement() {
                 </section>
               </div>
               <footer className="flex shrink-0 justify-end gap-2 border-t border-slate-100 bg-white px-4 py-3 shadow-[0_-4px_12px_rgba(15,23,42,0.04)] sm:px-6">
-                <button type="button" onClick={closeForm} disabled={saving || uploadingPhoto || uploadingGuarantorPhoto} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Close</button>
-                <button type="submit" disabled={saving || uploadingPhoto || uploadingGuarantorPhoto} className="rounded-lg bg-[#003B3B] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#008577] disabled:opacity-60">
+                <button type="button" onClick={closeForm} disabled={saving || uploadingPhoto} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Close</button>
+                <button type="submit" disabled={saving || uploadingPhoto} className="rounded-lg bg-[#003B3B] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#008577] disabled:opacity-60">
                   {saving ? "Saving..." : editingCustomer ? "Save Changes" : "Add Customer"}
                 </button>
               </footer>
