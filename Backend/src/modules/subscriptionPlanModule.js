@@ -149,7 +149,10 @@ function normalizePlan(input) {
   ];
   const prices = {};
   for (const [camel, snake] of fields) {
-    const raw = input[camel] ?? input[snake] ?? 0;
+    const raw = input[camel] ?? input[snake] ?? (snake === 'setup_fee' ? 0 : undefined);
+    if (snake !== 'setup_fee' && (raw == null || (typeof raw === 'string' && raw.trim() === ''))) {
+      throw new SubscriptionPlanError(400, 'Monthly, quarterly, half-yearly, and yearly prices are required');
+    }
     const value = Number(raw);
     if (!Number.isFinite(value) || value < 0 || value > 99999999.99) {
       throw new SubscriptionPlanError(400, 'Plan prices and setup fee must be valid non-negative amounts');
