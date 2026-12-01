@@ -16,6 +16,17 @@ const PAGE_MARGIN = 15;
 const CONTENT_TOP = 31;
 const CONTENT_BOTTOM = 279;
 const CONTENT_WIDTH = PAGE_WIDTH - PAGE_MARGIN * 2;
+const PDF_COLORS = {
+  green: [0, 59, 59],
+  greenAccent: [0, 105, 92],
+  gold: [190, 151, 67],
+  paper: [248, 246, 239],
+  paleGreen: [235, 245, 240],
+  ink: [31, 41, 55],
+  muted: [107, 114, 128],
+  border: [226, 220, 207],
+  white: [255, 255, 255]
+};
 
 async function fetchCatalogProducts({ search, category, signal }) {
   const params = {
@@ -165,59 +176,203 @@ function addContainedImage(doc, image, x, y, maxWidth, maxHeight) {
   doc.addImage(image.data, "JPEG", x + (maxWidth - width) / 2, y + (maxHeight - height) / 2, width, height, undefined, "FAST");
 }
 
+function createCatalogBackground() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 840;
+  canvas.height = 1188;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("The browser could not prepare the catalog background.");
+
+  context.fillStyle = "#fbfaf7";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.strokeStyle = "rgba(190, 151, 67, 0.12)";
+  context.lineWidth = 1.5;
+
+  const drawCornerPattern = (originX, originY, directionX, directionY) => {
+    for (let index = 0; index < 6; index += 1) {
+      const offset = index * 15;
+      const radius = 30 + index * 11;
+      context.beginPath();
+      context.arc(
+        originX + directionX * offset,
+        originY + directionY * offset,
+        radius,
+        directionX > 0 ? Math.PI : 0,
+        directionY > 0 ? Math.PI * 1.5 : Math.PI * 0.5
+      );
+      context.stroke();
+    }
+    for (let index = 0; index < 4; index += 1) {
+      const offset = index * 19;
+      const x = originX + directionX * (20 + offset);
+      const y = originY + directionY * (20 + offset);
+      context.beginPath();
+      context.moveTo(x, y - 6);
+      context.lineTo(x + 6, y);
+      context.lineTo(x, y + 6);
+      context.lineTo(x - 6, y);
+      context.closePath();
+      context.stroke();
+    }
+  };
+
+  drawCornerPattern(12, 12, 1, 1);
+  drawCornerPattern(canvas.width - 12, canvas.height - 12, -1, -1);
+  return {
+    data: canvas.toDataURL("image/jpeg", 0.78),
+    width: canvas.width,
+    height: canvas.height
+  };
+}
+
+function addCatalogPageBackground(doc, backgroundImage) {
+  doc.addImage(
+    backgroundImage.data,
+    "JPEG",
+    0,
+    0,
+    PAGE_WIDTH,
+    PAGE_HEIGHT,
+    "catalog-page-background",
+    "FAST"
+  );
+}
+
+function fitPdfLines(doc, text, maxWidth, maxLines) {
+  const lines = doc.splitTextToSize(String(text || ""), maxWidth);
+  if (lines.length <= maxLines) return lines;
+  const visibleLines = lines.slice(0, maxLines);
+  let finalLine = visibleLines[maxLines - 1];
+  while (finalLine && doc.getTextWidth(`${finalLine}...`) > maxWidth) {
+    finalLine = finalLine.slice(0, -1).trimEnd();
+  }
+  visibleLines[maxLines - 1] = `${finalLine}...`;
+  return visibleLines;
+}
+
 function drawCatalogCover(doc, settings, productCount, filters, logoData) {
-  doc.setFillColor(0, 59, 59);
-  doc.rect(0, 0, PAGE_WIDTH, 124, "F");
-  doc.setTextColor(255, 255, 255);
-  if (logoData) addContainedImage(doc, logoData, PAGE_MARGIN, 18, 30, 30);
+  doc.setFillColor(...PDF_COLORS.green);
+  doc.rect(0, 0, PAGE_WIDTH, 145, "F");
+  doc.setFillColor(...PDF_COLORS.gold);
+  doc.rect(0, 0, 4, 145, "F");
+  doc.setFillColor(...PDF_COLORS.white);
+  doc.roundedRect(18, 19, 40, 40, 4, 4, "F");
+  if (logoData) addContainedImage(doc, logoData, 21, 22, 34, 34);
+  else {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(14);
+    doc.setTextColor(...PDF_COLORS.green);
+    doc.text((settings.shopName || "Shop").slice(0, 2).toUpperCase(), 38, 42, { align: "center" });
+  }
+
+  const shopNameX = 68;
+  const shopNameWidth = PAGE_WIDTH - shopNameX - PAGE_MARGIN;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(15);
-  const shopNameX = logoData ? 52 : PAGE_MARGIN;
-  const shopNameLines = doc.splitTextToSize(
+  doc.setTextColor(...PDF_COLORS.white);
+  const shopNameLines = fitPdfLines(
+    doc,
     settings.shopName || DEFAULT_RECEIPT_SETTINGS.shopName,
-    PAGE_WIDTH - shopNameX - PAGE_MARGIN
+    shopNameWidth,
+    2
   );
-  doc.text(shopNameLines, shopNameX, 31);
-  doc.setFontSize(11);
-  doc.setTextColor(190, 235, 220);
-  doc.text("PRODUCT CATALOG", PAGE_MARGIN, 77);
-  doc.setFontSize(27);
-  doc.setTextColor(255, 255, 255);
-  doc.text("Product Catalog", PAGE_MARGIN, 94);
+  doc.text(shopNameLines, shopNameX, 34);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(207, 226, 218);
+  doc.text("FINE JEWELLERY COLLECTION", shopNameX, 48);
 
-  doc.setTextColor(31, 41, 55);
+  doc.setDrawColor(...PDF_COLORS.gold);
+  doc.setLineWidth(0.7);
+  doc.line(18, 81, 52, 81);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(14);
-  doc.text(`${productCount.toLocaleString("en-IN")} products`, PAGE_MARGIN, 154);
+  doc.setFontSize(9);
+  doc.setTextColor(221, 193, 128);
+  doc.text("CURATED FOR YOU", 18, 94);
+  doc.setFontSize(29);
+  doc.setTextColor(...PDF_COLORS.white);
+  doc.text("Product Catalog", 18, 114);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
-  doc.setTextColor(75, 85, 99);
-  doc.text(`Generated: ${new Date().toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}`, PAGE_MARGIN, 164);
+  doc.setTextColor(222, 235, 229);
+  doc.text("A complete collection of our available products", 18, 126);
+
+  doc.setFillColor(...PDF_COLORS.white);
+  doc.setDrawColor(...PDF_COLORS.border);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(16, 164, 178, 62, 4, 4, "FD");
+  doc.setDrawColor(...PDF_COLORS.border);
+  doc.line(105, 176, 105, 214);
+  doc.setTextColor(...PDF_COLORS.muted);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  doc.text("CATALOG SIZE", 25, 180);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(23);
+  doc.setTextColor(...PDF_COLORS.green);
+  doc.text(productCount.toLocaleString("en-IN"), 25, 197);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(...PDF_COLORS.muted);
+  doc.text(`product${productCount === 1 ? "" : "s"}`, 25, 207);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  doc.text("GENERATED", 117, 180);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(...PDF_COLORS.ink);
+  doc.text(new Date().toLocaleDateString("en-IN", { dateStyle: "long" }), 117, 193);
+  doc.setFontSize(8.5);
+  doc.setTextColor(...PDF_COLORS.muted);
+  doc.text(new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }), 117, 204);
+
   const appliedFilters = [
     filters.category ? `Category: ${filters.category}` : "",
     filters.search ? `Search: ${filters.search}` : ""
   ].filter(Boolean);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  doc.setTextColor(...PDF_COLORS.greenAccent);
   if (appliedFilters.length) {
-    doc.text(doc.splitTextToSize(`Filters: ${appliedFilters.join(" | ")}`, CONTENT_WIDTH), PAGE_MARGIN, 176);
+    doc.text("APPLIED FILTERS", 18, 245);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(...PDF_COLORS.ink);
+    doc.text(fitPdfLines(doc, appliedFilters.join("  |  "), CONTENT_WIDTH, 2), 18, 253);
   } else {
-    doc.text("Complete product listing", PAGE_MARGIN, 176);
+    doc.text("COMPLETE PRODUCT LISTING", 18, 245);
   }
-  doc.setDrawColor(16, 185, 129);
-  doc.setLineWidth(0.7);
-  doc.line(PAGE_MARGIN, 188, PAGE_WIDTH - PAGE_MARGIN, 188);
-  doc.setFontSize(9);
-  doc.text(settings.address || "", PAGE_MARGIN, 198, { maxWidth: CONTENT_WIDTH });
+  if (settings.footerMessage) {
+    doc.setFont("helvetica", "italic");
+    doc.setFontSize(7.5);
+    doc.setTextColor(...PDF_COLORS.greenAccent);
+    doc.text(fitPdfLines(doc, settings.footerMessage, CONTENT_WIDTH, 1), 18, 263);
+  }
+  const receiptDetails = [
+    settings.address,
+    settings.phone,
+    settings.email,
+    settings.gstNumber ? `GSTIN: ${settings.gstNumber}` : ""
+  ].filter(Boolean);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  doc.setTextColor(...PDF_COLORS.muted);
+  if (receiptDetails.length) {
+    doc.text(fitPdfLines(doc, receiptDetails.join("  |  "), CONTENT_WIDTH, 2), 18, 272);
+  }
 }
 
-function drawProductCatalogEntry(doc, product, imageData, startY) {
+function drawProductCatalogEntry(doc, product, imageData, backgroundImage, startY) {
   let y = startY + 70 > CONTENT_BOTTOM ? CONTENT_TOP : startY;
-  if (y !== startY) doc.addPage();
+  if (y !== startY) {
+    doc.addPage();
+    addCatalogPageBackground(doc, backgroundImage);
+  }
   const left = PAGE_MARGIN;
   const right = PAGE_WIDTH - PAGE_MARGIN;
-  const imageSize = 36;
-  const imageX = left + 4;
+  const imageSize = 80;
+  const imageX = left + 5;
   const textX = imageX + imageSize + 8;
-  const textWidth = right - textX - 4;
+  const textWidth = right - textX - 6;
   const title = product.name || "Unnamed product";
   const code = product.product_code || product.sku_barcode || "Not set";
   const category = product.category || "Uncategorized";
@@ -230,102 +385,127 @@ function drawProductCatalogEntry(doc, product, imageData, startY) {
   doc.setFontSize(8.5);
   const metaLines = doc.splitTextToSize(`Code: ${code}  |  Category: ${category}  |  Stock: ${stock}  |  Status: ${status}`, textWidth);
   const headerTextHeight = titleLines.length * 6 + metaLines.length * 4.5;
-  const headerHeight = Math.max(imageSize, headerTextHeight) + 8;
+  const headerHeight = Math.max(imageSize, headerTextHeight) + 10;
   if (y + headerHeight + 20 > CONTENT_BOTTOM && y > CONTENT_TOP) {
     doc.addPage();
     y = CONTENT_TOP;
   }
   const imageY = y + 4;
 
-  doc.setDrawColor(209, 213, 219);
+  doc.setFillColor(...PDF_COLORS.white);
+  doc.setDrawColor(...PDF_COLORS.border);
   doc.setLineWidth(0.35);
-  doc.line(left, y, right, y);
+  doc.roundedRect(left, y, CONTENT_WIDTH, headerHeight, 3, 3, "FD");
+  doc.setFillColor(...PDF_COLORS.gold);
+  doc.roundedRect(left, y + 3, 2, headerHeight - 6, 1, 1, "F");
+  doc.setFillColor(...PDF_COLORS.paper);
+  doc.roundedRect(imageX, imageY, imageSize, imageSize, 2, 2, "F");
   if (imageData) {
-    addContainedImage(doc, imageData, imageX, imageY, imageSize, imageSize);
+    addContainedImage(doc, imageData, imageX + 1, imageY + 1, imageSize - 2, imageSize - 2);
   } else {
-    doc.setFillColor(243, 244, 246);
-    doc.roundedRect(imageX, imageY, imageSize, imageSize, 2, 2, "F");
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(7);
-    doc.setTextColor(107, 114, 128);
-    doc.text("Image unavailable", imageX + imageSize / 2, imageY + imageSize / 2, { align: "center", maxWidth: imageSize - 4 });
+    doc.setFontSize(6.5);
+    doc.setTextColor(...PDF_COLORS.muted);
+    doc.text("IMAGE UNAVAILABLE", imageX + imageSize / 2, imageY + imageSize / 2, { align: "center", maxWidth: imageSize - 4 });
   }
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(12);
-  doc.setTextColor(17, 24, 39);
-  doc.text(titleLines, textX, y + 9);
+  doc.setFontSize(13);
+  doc.setTextColor(...PDF_COLORS.ink);
+  doc.text(titleLines, textX, y + 10);
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.5);
-  doc.setTextColor(75, 85, 99);
-  doc.text(metaLines, textX, y + 9 + titleLines.length * 6);
-  y += headerHeight + 2;
+  doc.setFontSize(8);
+  doc.setTextColor(...PDF_COLORS.muted);
+  doc.text(metaLines, textX, y + 10 + titleLines.length * 6);
+  y += headerHeight + 7;
 
   const addPageIfNeeded = (lineHeight) => {
     if (y + lineHeight <= CONTENT_BOTTOM) return;
     doc.addPage();
+    addCatalogPageBackground(doc, backgroundImage);
     y = CONTENT_TOP;
+    doc.setFillColor(...PDF_COLORS.paper);
+    doc.roundedRect(left, y, CONTENT_WIDTH, 10, 2, 2, "F");
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8);
-    doc.setTextColor(107, 114, 128);
-    doc.text(doc.splitTextToSize(`${title} (${code}) - continued`, CONTENT_WIDTH), left, y);
-    y += 8;
+    doc.setTextColor(...PDF_COLORS.greenAccent);
+    doc.text(doc.splitTextToSize(`${title} (${code}) - continued`, CONTENT_WIDTH - 8), left + 4, y + 6.5);
+    y += 13;
   };
   const drawLabel = (label) => {
     addPageIfNeeded(6);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(8.5);
-    doc.setTextColor(0, 105, 92);
-    doc.text(label.toUpperCase(), left + 2, y);
-    y += 5;
+    doc.setFontSize(8);
+    doc.setTextColor(...PDF_COLORS.greenAccent);
+    doc.text(label.toUpperCase(), left + 2, y + 3);
+    doc.setDrawColor(...PDF_COLORS.gold);
+    doc.setLineWidth(0.45);
+    doc.line(left + 30, y, right, y);
+    y += 7;
   };
-  const drawParagraph = (text, fontSize = 8.5, color = [55, 65, 81]) => {
+  const drawParagraph = (text, fontSize = 8.5, color = PDF_COLORS.ink, indent = 2) => {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(fontSize);
-    const lines = doc.splitTextToSize(text || "Not provided", CONTENT_WIDTH - 4);
+    const lines = doc.splitTextToSize(text || "Not provided", CONTENT_WIDTH - indent - 2);
     lines.forEach((line) => {
-      addPageIfNeeded(4.5);
+      addPageIfNeeded(4.8);
       doc.setFont("helvetica", "normal");
       doc.setFontSize(fontSize);
       doc.setTextColor(...color);
-      doc.text(line, left + 2, y);
-      y += 4.5;
+      doc.text(line, left + indent, y);
+      y += 4.8;
     });
   };
 
   drawLabel("Description");
   drawParagraph(product.full_description || product.description || "No description provided.");
-  addPageIfNeeded(7);
+  addPageIfNeeded(20);
+  const priceCardY = y;
+  const priceCardWidth = (CONTENT_WIDTH - 4) / 2;
+  doc.setFillColor(...PDF_COLORS.paper);
+  doc.roundedRect(left, priceCardY, priceCardWidth, 18, 2, 2, "F");
+  doc.setFillColor(...PDF_COLORS.paleGreen);
+  doc.roundedRect(left + priceCardWidth + 4, priceCardY, priceCardWidth, 18, 2, 2, "F");
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
-  doc.setTextColor(17, 24, 39);
-  const priceLines = doc.splitTextToSize(
-    `MRP: ${formatPdfPrice(product.mrp)}  |  Offer price: ${Number(product.offer_price) > 0 ? formatPdfPrice(product.offer_price) : "Not set"}`,
-    CONTENT_WIDTH - 4
+  doc.setFontSize(7);
+  doc.setTextColor(...PDF_COLORS.muted);
+  doc.text("MRP", left + 4, priceCardY + 6);
+  doc.text("OFFER PRICE", left + priceCardWidth + 8, priceCardY + 6);
+  doc.setFontSize(10);
+  doc.setTextColor(...PDF_COLORS.ink);
+  doc.text(formatPdfPrice(product.mrp), left + 4, priceCardY + 13);
+  doc.setFontSize(11);
+  doc.setTextColor(...PDF_COLORS.greenAccent);
+  doc.text(
+    Number(product.offer_price) > 0 ? formatPdfPrice(product.offer_price) : "Not set",
+    left + priceCardWidth + 8,
+    priceCardY + 13
   );
-  priceLines.forEach((line) => {
-    addPageIfNeeded(5);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
-    doc.setTextColor(17, 24, 39);
-    doc.text(line, left + 2, y);
-    y += 5;
-  });
+  y += 24;
 
   drawLabel("Specifications");
   const specifications = getProductSpecifications(product);
   if (specifications.length) {
-    specifications.forEach((specification) => drawParagraph(`- ${specification}`, 8, [55, 65, 81]));
+    specifications.forEach((specification) => {
+      doc.setFillColor(...PDF_COLORS.gold);
+      addPageIfNeeded(5);
+      doc.circle(left + 4, y - 1, 0.8, "F");
+      drawParagraph(specification, 8, PDF_COLORS.ink, 8);
+    });
   } else {
-    drawParagraph("No additional specifications provided.", 8, [107, 114, 128]);
+    drawParagraph("No additional specifications provided.", 8, PDF_COLORS.muted);
   }
   addPageIfNeeded(8);
-  y += 5;
+  doc.setDrawColor(...PDF_COLORS.gold);
+  doc.setLineWidth(0.35);
+  doc.line(left, y, right, y);
+  y += 7;
   return y;
 }
 
 async function createCatalogPdf(products, settings, filters, onProgress) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+  const backgroundImage = createCatalogBackground();
   let logoData = null;
   let logoFailed = false;
   if (settings.logoUrl) {
@@ -336,12 +516,15 @@ async function createCatalogPdf(products, settings, filters, onProgress) {
       logoFailed = true;
     }
   }
+  addCatalogPageBackground(doc, backgroundImage);
   drawCatalogCover(doc, settings, products.length, filters, logoData);
-  doc.addPage();
   let y = CONTENT_TOP;
   const failedProductImages = [];
 
   for (const [index, product] of products.entries()) {
+    doc.addPage();
+    addCatalogPageBackground(doc, backgroundImage);
+    y = CONTENT_TOP;
     let imageData = null;
     const imageUrl = getProductImageUrl(product);
     if (imageUrl) {
@@ -352,7 +535,7 @@ async function createCatalogPdf(products, settings, filters, onProgress) {
         failedProductImages.push(product.product_code || product.name || `Product ${index + 1}`);
       }
     }
-    y = drawProductCatalogEntry(doc, product, imageData, y);
+    y = drawProductCatalogEntry(doc, product, imageData, backgroundImage, y);
     onProgress(index + 1);
   }
 
@@ -360,26 +543,50 @@ async function createCatalogPdf(products, settings, filters, onProgress) {
   for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
     doc.setPage(pageNumber);
     if (pageNumber > 1) {
+      if (logoData) addContainedImage(doc, logoData, PAGE_MARGIN, 5, 10, 10);
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(8);
-      doc.setTextColor(0, 59, 59);
-      doc.text(settings.shopName || DEFAULT_RECEIPT_SETTINGS.shopName, PAGE_MARGIN, 15);
+      doc.setFontSize(8.5);
+      doc.setTextColor(...PDF_COLORS.green);
+      doc.text(
+        fitPdfLines(doc, settings.shopName || DEFAULT_RECEIPT_SETTINGS.shopName, 95, 1),
+        PAGE_MARGIN + 13,
+        11
+      );
       doc.setFont("helvetica", "normal");
-      doc.setTextColor(107, 114, 128);
-      doc.text("PRODUCT CATALOG", PAGE_WIDTH - PAGE_MARGIN, 15, { align: "right" });
-      doc.setDrawColor(209, 213, 219);
-      doc.setLineWidth(0.3);
-      doc.line(PAGE_MARGIN, 20, PAGE_WIDTH - PAGE_MARGIN, 20);
+      doc.setFontSize(8);
+      doc.setTextColor(...PDF_COLORS.muted);
+      doc.text("PRODUCT CATALOG", PAGE_WIDTH - PAGE_MARGIN, 11, { align: "right" });
+      const receiptContact = [
+        settings.phone,
+        settings.email,
+        settings.gstNumber ? `GSTIN: ${settings.gstNumber}` : ""
+      ].filter(Boolean).join("  |  ");
+      if (receiptContact) {
+        doc.setFontSize(6.5);
+        doc.text(fitPdfLines(doc, receiptContact, 150, 1), PAGE_MARGIN + 13, 18);
+      }
+      doc.setDrawColor(...PDF_COLORS.gold);
+      doc.setLineWidth(0.5);
+      doc.line(PAGE_MARGIN, 23, PAGE_WIDTH - PAGE_MARGIN, 23);
     }
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
-    doc.setTextColor(107, 114, 128);
+    doc.setTextColor(...PDF_COLORS.muted);
+    doc.setDrawColor(...PDF_COLORS.gold);
+    doc.setLineWidth(0.35);
+    doc.line(PAGE_MARGIN, PAGE_HEIGHT - 14, PAGE_WIDTH - PAGE_MARGIN, PAGE_HEIGHT - 14);
     doc.text(
-      `Generated ${new Date().toLocaleDateString("en-IN")}  |  Page ${pageNumber} of ${pageCount}`,
-      PAGE_WIDTH / 2,
+      fitPdfLines(
+        doc,
+        `${settings.shopName || DEFAULT_RECEIPT_SETTINGS.shopName}  |  Product Catalog`,
+        120,
+        1
+      ),
+      PAGE_MARGIN,
       PAGE_HEIGHT - 8,
-      { align: "center" }
+      { maxWidth: 120 }
     );
+    doc.text(`Page ${pageNumber} of ${pageCount}`, PAGE_WIDTH - PAGE_MARGIN, PAGE_HEIGHT - 8, { align: "right" });
   }
 
   const filenameShop = (settings.shopName || "shop").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
