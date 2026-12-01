@@ -49,6 +49,7 @@ const VideoManagement = React.lazy(() => import("./Admin/Marketing/VideoManageme
 const Reviews = React.lazy(() => import("./Admin/Pages/Reviews.jsx"));
 const Enquiries = React.lazy(() => import("./Admin/Pages/Enquiries.jsx"));
 const Settings = React.lazy(() => import("./Admin/Pages/Settings.jsx"));
+const Catalog = React.lazy(() => import("./Admin/Catalog/Catalog.jsx"));
 const FundManagement = React.lazy(() => import("./Admin/Pages/FundManagement.jsx"));
 const DailyGoldRate = React.lazy(() => import("./Admin/Pages/DailyGoldRate.jsx"));
 const ReceiptSettings = React.lazy(() => import("./Admin/Pages/ReceiptSettings.jsx"));
@@ -141,6 +142,7 @@ const router = createHashRouter([
       { path: "dealers", element: <Dealers /> },
       { path: "dealers/*", element: <Dealers /> },
       { path: "settings", element: <Settings /> },
+      { path: "catalog", element: <Catalog /> },
       {
         path: "funds",
         element: (

@@ -1,4 +1,4 @@
-import { FiArrowRight, FiPrinter, FiSettings, FiUsers, FiLayout, FiDollarSign } from "react-icons/fi";
+import { FiArrowRight, FiPrinter, FiSettings, FiDollarSign, FiBookOpen } from "react-icons/fi";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../PrivateRouter/AuthContext";
 
@@ -29,6 +29,13 @@ const settingsLinks = [
         path: "/admin/settings/receipt",
         label: "Configure receipt",
         icon: <FiPrinter />
+    },
+    {
+        title: "Product Catalog",
+        description: "Browse your complete product list and download a filtered, print-ready PDF catalog.",
+        path: "/admin/catalog",
+        label: "Open product catalog",
+        icon: <FiBookOpen />
     },
     // {
     //     title: "User Management",
