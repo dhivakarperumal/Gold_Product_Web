@@ -25,23 +25,62 @@ test('normalizes plan values and preserves independent prices', () => {
   assert.equal(plan.quarterly_price, 2700);
   assert.equal(plan.half_yearly_price, 5200);
   assert.equal(plan.yearly_price, 9999);
+  assert.equal(plan.setup_fee, 0);
   assert.equal(plan.features.salesBilling, true);
 });
 
 test('rejects negative prices', () => {
   assert.throws(
-    () => normalizePlan({ planName: 'Bad Plan', monthlyPrice: -1 }),
+    () => normalizePlan({
+      planName: 'Bad Plan',
+      monthlyPrice: -1,
+      quarterlyPrice: 3,
+      halfYearlyPrice: 6,
+      yearlyPrice: 12
+    }),
     SubscriptionPlanError
   );
 });
 
 test('rejects invalid plan status and unsafe limits', () => {
   assert.throws(
-    () => normalizePlan({ planName: 'Plan', status: 'disabled' }),
+    () => normalizePlan({
+      planName: 'Plan',
+      monthlyPrice: 1,
+      quarterlyPrice: 3,
+      halfYearlyPrice: 6,
+      yearlyPrice: 12,
+      status: 'disabled'
+    }),
     /status is invalid/
   );
   assert.throws(
-    () => normalizePlan({ planName: 'Plan', maxBranches: 1.5 }),
+    () => normalizePlan({
+      planName: 'Plan',
+      monthlyPrice: 1,
+      quarterlyPrice: 3,
+      halfYearlyPrice: 6,
+      yearlyPrice: 12,
+      maxBranches: 1.5
+    }),
     /max branches is invalid/
   );
+});
+
+test('requires a value for every billing period price', () => {
+  for (const missingPrice of ['monthlyPrice', 'quarterlyPrice', 'halfYearlyPrice', 'yearlyPrice']) {
+    for (const emptyValue of ['', '  ']) {
+      const prices = {
+        monthlyPrice: 1,
+        quarterlyPrice: 3,
+        halfYearlyPrice: 6,
+        yearlyPrice: 12,
+        [missingPrice]: emptyValue
+      };
+      assert.throws(
+        () => normalizePlan({ planName: 'Plan', ...prices }),
+        /prices are required/
+      );
+    }
+  }
 });

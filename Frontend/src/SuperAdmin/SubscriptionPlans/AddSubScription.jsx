@@ -44,11 +44,11 @@ const EMPTY = {
 const inputClass = "mt-1.5 min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-sm font-medium text-slate-800 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-[#008577] focus:bg-white focus:ring-4 focus:ring-emerald-100/70";
 const labelClass = "block min-w-0 text-[11px] font-bold text-slate-600";
 
-function numberField(label, name, value, onChange, min = 0, placeholder = "0") {
+function numberField(label, name, value, onChange, min = 0, placeholder = "0", required = false) {
   return (
     <label className={labelClass}>
-      {label}
-      <input type="number" min={min} step={name.includes("Price") || name === "setupFee" ? "0.01" : "1"} name={name} value={value} placeholder={placeholder} onChange={onChange} className={inputClass} />
+      {label}{required && <span className="text-rose-600"> *</span>}
+      <input type="number" min={min} step={name.includes("Price") || name === "setupFee" ? "0.01" : "1"} name={name} value={value} placeholder={placeholder} required={required} onChange={onChange} className={inputClass} />
     </label>
   );
 }
@@ -75,9 +75,38 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
       displayOrder: initialPlan.display_order ?? 0,
       features: { ...EMPTY_FEATURES, ...(initialPlan.features || {}) }
     } : EMPTY);
+  const [manuallyEnteredPrices, setManuallyEnteredPrices] = useState({
+    quarterlyPrice: false,
+    halfYearlyPrice: false,
+    yearlyPrice: false
+  });
 
   const handleChange = (event) => {
     const { name, value, type, checked } = event.target;
+    if (name === "monthlyPrice") {
+      const monthlyPrice = value === "" ? null : Number(value);
+      const calculatedPrices = monthlyPrice === null ? {
+        quarterlyPrice: "",
+        halfYearlyPrice: "",
+        yearlyPrice: ""
+      } : {
+        quarterlyPrice: (monthlyPrice * 3).toFixed(2),
+        halfYearlyPrice: (monthlyPrice * 6).toFixed(2),
+        yearlyPrice: (monthlyPrice * 12).toFixed(2)
+      };
+      setForm((current) => ({
+        ...current,
+        monthlyPrice: value,
+        ...Object.fromEntries(
+          Object.entries(calculatedPrices).filter(([priceName]) => !manuallyEnteredPrices[priceName])
+        )
+      }));
+      return;
+    }
+
+    if (name in manuallyEnteredPrices) {
+      setManuallyEnteredPrices((current) => ({ ...current, [name]: true }));
+    }
     setForm((current) => ({ ...current, [name]: type === "checkbox" ? checked : value }));
   };
 
@@ -170,14 +199,14 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-800"><CircleDollarSign size={18} /></span>
                   <div>
                     <h3 className="text-sm font-extrabold text-slate-900">Plan pricing</h3>
-                    <p className="mt-0.5 text-[10px] text-slate-500">Set the billing amount for each renewal period.</p>
+                    <p className="mt-0.5 text-[10px] text-slate-500">Enter a monthly price to calculate the other periods, or set each price manually.</p>
                   </div>
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
-                  {numberField("Monthly Price (₹)", "monthlyPrice", form.monthlyPrice, handleChange)}
-                  {numberField("Quarterly Price (₹)", "quarterlyPrice", form.quarterlyPrice, handleChange)}
-                  {numberField("Half-Yearly Price (₹)", "halfYearlyPrice", form.halfYearlyPrice, handleChange)}
-                  {numberField("Yearly Price (₹)", "yearlyPrice", form.yearlyPrice, handleChange)}
+                  {numberField("Monthly Price (₹)", "monthlyPrice", form.monthlyPrice, handleChange, 0, "0", true)}
+                  {numberField("Quarterly Price (₹)", "quarterlyPrice", form.quarterlyPrice, handleChange, 0, "0", true)}
+                  {numberField("Half-Yearly Price (₹)", "halfYearlyPrice", form.halfYearlyPrice, handleChange, 0, "0", true)}
+                  {numberField("Yearly Price (₹)", "yearlyPrice", form.yearlyPrice, handleChange, 0, "0", true)}
                   {numberField("Setup Fee (₹)", "setupFee", form.setupFee, handleChange)}
                   {numberField("Free Trial Days", "freeTrialDays", form.freeTrialDays, handleChange)}
                 </div>
