@@ -6,7 +6,7 @@ const CUSTOMER_COLUMNS = `
   id, customer_code, user_id, customer_type, full_name, mobile, alternate_mobile,
   email, date_of_birth, gender, occupation, address, city, district, state, pincode,
   guarantor_name, guarantor_mobile, guarantor_email, guarantor_relationship, guarantor_address,
-  kyc_status, photo_url, notes, created_by, updated_by, created_at, updated_at
+  guarantor_photo_url, kyc_status, photo_url, notes, created_by, updated_by, created_at, updated_at
 `;
 
 async function linkExistingCustomerAccounts() {
@@ -104,6 +104,7 @@ async function initializeLoanCustomerModule() {
       guarantor_email VARCHAR(254) NULL,
       guarantor_relationship VARCHAR(100) NULL,
       guarantor_address TEXT NULL,
+      guarantor_photo_url TEXT NULL,
       kyc_status VARCHAR(20) NOT NULL DEFAULT 'Pending',
       photo_url TEXT NULL,
       notes TEXT NULL,
@@ -132,7 +133,8 @@ async function initializeLoanCustomerModule() {
     guarantor_mobile: 'VARCHAR(15) NULL AFTER guarantor_name',
     guarantor_email: 'VARCHAR(254) NULL AFTER guarantor_mobile',
     guarantor_relationship: 'VARCHAR(100) NULL AFTER guarantor_email',
-    guarantor_address: 'TEXT NULL AFTER guarantor_relationship'
+    guarantor_address: 'TEXT NULL AFTER guarantor_relationship',
+    guarantor_photo_url: 'TEXT NULL AFTER guarantor_address'
   };
   for (const [column, definition] of Object.entries(customerColumnMigrations)) {
     if (!existingCustomerColumns.has(column)) {
@@ -284,10 +286,12 @@ async function createLoanCustomer(customer, username, password = customer.mobile
       error.code = 'ER_DUP_ENTRY';
       throw error;
     }
+    const accountEmail = customer.email?.toLowerCase()
+      || `loan-customer-${String(customer.mobile).replace(/\D/g, '')}@customers.invalid`;
     const userId = await insertUser(connection, {
       username,
       name: customer.full_name,
-      email: customer.email?.toLowerCase() || null,
+      email: accountEmail,
       phone: customer.mobile,
       password,
       status: 'Active',

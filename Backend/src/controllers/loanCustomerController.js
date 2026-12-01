@@ -31,7 +31,7 @@ const FIELDS = [
   'customer_type', 'full_name', 'mobile', 'alternate_mobile', 'email', 'date_of_birth',
   'gender', 'occupation', 'address', 'city', 'district', 'state', 'pincode',
   'guarantor_name', 'guarantor_mobile', 'guarantor_email', 'guarantor_relationship', 'guarantor_address',
-  'kyc_status', 'photo_url', 'notes'
+  'kyc_status', 'photo_url', 'guarantor_photo_url', 'notes'
 ];
 const MAX_LENGTHS = {
   customer_type: 20,
@@ -63,6 +63,7 @@ function normalizeCustomer(body) {
   customer.full_name = customer.full_name || '';
   customer.mobile = customer.mobile || '';
   customer.photo_url = customer.photo_url || null;
+  customer.guarantor_photo_url = customer.guarantor_photo_url || null;
 
   for (const [field, maxLength] of Object.entries(MAX_LENGTHS)) {
     if (customer[field] && customer[field].length > maxLength) {
@@ -71,17 +72,6 @@ function normalizeCustomer(body) {
   }
   if (!customer.full_name || !customer.mobile) {
     return { error: 'Customer name and primary mobile are required' };
-  }
-  if (!customer.photo_url) {
-    return { error: 'Customer photo is required' };
-  }
-  const requiredFields = [
-    'gender', 'address', 'city', 'district', 'state', 'pincode',
-    'guarantor_name', 'guarantor_mobile', 'guarantor_relationship'
-  ];
-  const missingField = requiredFields.find((field) => !customer[field]);
-  if (missingField) {
-    return { error: `${missingField.replaceAll('_', ' ')} is required` };
   }
   if (customer.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) {
     return { error: 'Enter a valid email address' };
@@ -106,6 +96,9 @@ function normalizeCustomer(body) {
   }
   if (customer.photo_url && !getLoanCustomerPhotoPath(customer.photo_url)) {
     return { error: 'Photo reference is invalid' };
+  }
+  if (customer.guarantor_photo_url && !getLoanCustomerPhotoPath(customer.guarantor_photo_url)) {
+    return { error: 'Guarantor photo reference is invalid' };
   }
   return { customer };
 }
@@ -161,7 +154,6 @@ async function getCustomerById(req, res, next) {
 async function postCustomer(req, res, next) {
   const { customer, error } = normalizeCustomer(req.body || {});
   if (error) return res.status(400).json({ message: error });
-  if (!customer.email) return res.status(400).json({ message: 'Email is required to create a customer account' });
   const { username, error: usernameError } = normalizeCustomerUsername(customer.full_name);
   if (usernameError) return res.status(400).json({ message: usernameError });
   const password = typeof req.body.password === 'string' ? req.body.password : customer.mobile;
@@ -315,7 +307,8 @@ async function removeCustomerDocument(req, res, next) {
 
 async function putCustomer(req, res, next) {
   if (!validId(req.params.id)) return res.status(400).json({ message: 'Customer ID is invalid' });
-  const { customer, error } = normalizeCustomer(req.body || {});
+  const body = req.body || {};
+  const { customer, error } = normalizeCustomer(body);
   if (error) return res.status(400).json({ message: error });
   try {
     const ownerUserId = getCustomerOwnerUserId(req);
@@ -323,14 +316,25 @@ async function putCustomer(req, res, next) {
     if (!existing) {
       return res.status(404).json({ message: 'Customer not found' });
     }
+    if (!Object.prototype.hasOwnProperty.call(body, 'guarantor_photo_url')) {
+      customer.guarantor_photo_url = existing.guarantor_photo_url || null;
+    }
     const updated = await updateLoanCustomer(
       req.params.id,
       customer,
       req.adminUser.user_id,
       ownerUserId
     );
-    if (existing.photo_url && existing.photo_url !== updated.photo_url) {
-      await removeLoanCustomerPhoto(existing.photo_url);
+    const retainedPhotoReferences = new Set(
+      [updated.photo_url, updated.guarantor_photo_url].filter(Boolean)
+    );
+    const oldPhotoReferences = new Set(
+      [existing.photo_url, existing.guarantor_photo_url].filter(Boolean)
+    );
+    for (const reference of oldPhotoReferences) {
+      if (!retainedPhotoReferences.has(reference)) {
+        await removeLoanCustomerPhoto(reference);
+      }
     }
     return res.json(updated);
   } catch (updateError) {
@@ -366,7 +370,11 @@ async function removeCustomer(req, res, next) {
     if (!await deleteLoanCustomer(req.params.id, ownerUserId)) {
       return res.status(404).json({ message: 'Customer not found' });
     }
-    await removeLoanCustomerPhoto(customer.photo_url);
+    for (const reference of new Set(
+      [customer.photo_url, customer.guarantor_photo_url].filter(Boolean)
+    )) {
+      await removeLoanCustomerPhoto(reference);
+    }
     await removeLoanCustomerDocuments(documents);
     return res.json({ message: 'Customer deleted successfully' });
   } catch (error) {
