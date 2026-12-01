@@ -176,7 +176,6 @@ export default function LoanCustomerDetails() {
         </h2>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <Detail label="Full Name" value={customer.full_name} />
-          <Detail label="Customer Type" value={customer.customer_type} />
           <Detail label="Primary Mobile" value={customer.mobile} />
           <Detail label="Alternate Mobile" value={customer.alternate_mobile} />
           <Detail label="Email" value={customer.email} />

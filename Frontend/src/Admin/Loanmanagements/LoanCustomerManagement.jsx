@@ -23,7 +23,6 @@ import api, { getPrivateFile } from "../../api";
 import DateRangeFilter from "../Components/DateRangeFilter";
 
 const EMPTY_CUSTOMER = {
-  customer_type: "Individual",
   full_name: "",
   mobile: "",
   alternate_mobile: "",
@@ -156,7 +155,6 @@ export default function LoanCustomerManagement() {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [form, setForm] = useState(EMPTY_CUSTOMER);
-  const [accountPassword, setAccountPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -253,7 +251,6 @@ export default function LoanCustomerManagement() {
     setEditingCustomer(null);
     setForm(EMPTY_CUSTOMER);
     setSaveError("");
-    setAccountPassword("");
     setDocuments([]);
     setPendingDocuments([]);
     setDocumentType("");
@@ -273,7 +270,6 @@ export default function LoanCustomerManagement() {
       date_of_birth: customer.date_of_birth ? String(customer.date_of_birth).slice(0, 10) : "",
       photo_url: customer.photo_url || ""
     });
-    setAccountPassword("");
     setIsFormOpen(true);
     try {
       const response = await api.get(`/loan-customers/${customer.id}/documents`);
@@ -311,9 +307,6 @@ export default function LoanCustomerManagement() {
   const handleChange = (event) => {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
-    if (name === "mobile") {
-      setAccountPassword((current) => !current || current === form.mobile ? value : current);
-    }
   };
 
   const handlePhotoUpload = async (event) => {
@@ -482,10 +475,7 @@ export default function LoanCustomerManagement() {
         const response = await api.put(`/loan-customers/${editingCustomer.id}`, payload);
         savedCustomer = response.data;
       } else {
-        const response = await api.post("/loan-customers", {
-          ...payload,
-          password: accountPassword
-        });
+        const response = await api.post("/loan-customers", payload);
         savedCustomer = response.data;
       }
       customerPersisted = true;
@@ -654,7 +644,6 @@ export default function LoanCustomerManagement() {
                   <th className="w-16 px-4 py-4">S No</th>
                   <th className="px-4 py-4">Customer</th>
                   <th className="px-4 py-4">Mobile</th>
-                  <th className="px-4 py-4">Type</th>
                   <th className="px-4 py-4">Location</th>
                   <th className="px-4 py-4">KYC Status</th>
                   <th className="px-4 py-4">Added</th>
@@ -663,9 +652,9 @@ export default function LoanCustomerManagement() {
               </thead>
               <tbody className="divide-y divide-emerald-100/80">
                 {loading ? (
-                  <tr><td colSpan="8" className="px-4 py-16 text-center text-sm font-medium text-slate-400">Loading customers...</td></tr>
+                  <tr><td colSpan="7" className="px-4 py-16 text-center text-sm font-medium text-slate-400">Loading customers...</td></tr>
                 ) : filteredCustomers.length === 0 ? (
-                  <tr><td colSpan="8" className="px-4 py-16 text-center text-sm font-medium text-slate-400">No customers found.</td></tr>
+                  <tr><td colSpan="7" className="px-4 py-16 text-center text-sm font-medium text-slate-400">No customers found.</td></tr>
                 ) : filteredCustomers.map((customer, index) => (
                   <tr key={customer.id} className="group bg-[#F3FBF8] transition-colors hover:bg-[#EAF7F2]">
                     <td className="px-4 py-4 align-middle text-sm font-semibold tabular-nums text-slate-500">{index + 1}</td>
@@ -691,7 +680,6 @@ export default function LoanCustomerManagement() {
                         {customer.email && <p className="mt-0.5 max-w-[190px] truncate text-xs text-slate-500" title={customer.email}>{customer.email}</p>}
                       </div>
                     </td>
-                    <td className="px-4 py-4 align-middle text-sm text-slate-700">{customer.customer_type}</td>
                     <td className="px-4 py-4 align-middle">
                       <span className="inline-flex max-w-[190px] items-center gap-1.5 text-sm text-slate-600">
                         <FiMapPin className="shrink-0 text-slate-500" />
@@ -757,7 +745,6 @@ export default function LoanCustomerManagement() {
                       <p><span className="text-slate-500">Mobile:</span> <span className="font-medium text-slate-800">{customer.mobile}</span></p>
                       {customer.alternate_mobile && <p><span className="text-slate-500">Alternate:</span> <span className="text-slate-700">{customer.alternate_mobile}</span></p>}
                       {customer.email && <p className="break-all"><span className="text-slate-500">Email:</span> <span className="text-slate-700">{customer.email}</span></p>}
-                      <p><span className="text-slate-500">Type:</span> <span className="text-slate-700">{customer.customer_type}</span></p>
                       <p className="flex items-center gap-1 text-slate-600">
                         <FiMapPin className="shrink-0" />
                         {[customer.city, customer.district].filter(Boolean).join(", ") || "Location not provided"}
@@ -816,25 +803,10 @@ export default function LoanCustomerManagement() {
                     <p className="mt-1 text-xs text-slate-500">Basic identity and account information.</p>
                   </div>
                   <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                    <CustomerSelect label="Customer Type" name="customer_type" value={form.customer_type} onChange={handleChange} options={["Individual", "Business"]} />
                     <CustomerField label="Full Name" name="full_name" value={form.full_name} onChange={handleChange} required placeholder="Enter full name" />
                     <CustomerField label="Mobile" name="mobile" value={form.mobile} onChange={handleChange} required placeholder="Enter phone number" />
                     <CustomerField label="Alternate Mobile" name="alternate_mobile" value={form.alternate_mobile} onChange={handleChange} placeholder="Enter alternate phone number" />
                     <CustomerField label="Email" name="email" type="email" value={form.email} onChange={handleChange} placeholder="name@example.com" />
-                    {!editingCustomer ? (
-                      <label className={labelClass}>
-                        Account Password
-                        <input
-                          className={inputClass}
-                          type="password"
-                          name="account_password"
-                          value={accountPassword}
-                          onChange={(event) => setAccountPassword(event.target.value)}
-                          placeholder="Defaults to primary mobile number"
-                          autoComplete="new-password"
-                        />
-                      </label>
-                    ) : null}
                     <CustomerField label="Occupation" name="occupation" value={form.occupation} onChange={handleChange} placeholder="Enter occupation" />
                     <CustomerField label="Date of Birth" name="date_of_birth" type="date" value={form.date_of_birth} onChange={handleChange} />
                     <fieldset className="min-w-0">

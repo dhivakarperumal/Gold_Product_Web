@@ -1,3 +1,4 @@
+const crypto = require('node:crypto');
 const { pool } = require('../config/db');
 const { insertUser } = require('./authModule');
 const { addDateRangeCondition } = require('../utils/dateRange');
@@ -281,15 +282,13 @@ async function createLoanCustomer(customer, username, password = customer.mobile
       'SELECT id FROM users WHERE username = ? LIMIT 1 FOR UPDATE',
       [username]
     );
-    if (existingUsers.length > 0) {
-      const error = new Error('Username is already registered');
-      error.code = 'ER_DUP_ENTRY';
-      throw error;
-    }
+    const accountUsername = existingUsers.length > 0
+      ? `customer-${crypto.randomUUID()}`
+      : username;
     const accountEmail = customer.email?.toLowerCase()
       || `loan-customer-${String(customer.mobile).replace(/\D/g, '')}@customers.invalid`;
     const userId = await insertUser(connection, {
-      username,
+      username: accountUsername,
       name: customer.full_name,
       email: accountEmail,
       phone: customer.mobile,

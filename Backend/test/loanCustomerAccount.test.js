@@ -29,6 +29,10 @@ test('describes duplicate customer account fields clearly', () => {
     duplicateCustomerAccountMessage(new Error('Duplicate account')),
     'This customer account name, email, or mobile number is already registered.'
   );
+  assert.equal(
+    duplicateCustomerAccountMessage(new Error("Duplicate entry 'Gold Customer' for key 'users.username'")),
+    'Could not create a customer login username. Please try again.'
+  );
 });
 
 test('stores the creating admin UUID in both customer audit fields', async () => {
@@ -75,6 +79,51 @@ test('stores the creating admin UUID in both customer audit fields', async () =>
     assert.equal(customer.updated_by, adminUserId);
     assert.equal(assignedCustomerCode, 'CUS-000001');
     assert.equal(insertedUserValues[3], 'loan-customer-9876543210@customers.invalid');
+  } finally {
+    pool.getConnection = originalGetConnection;
+    pool.execute = originalExecute;
+  }
+});
+
+test('creates a customer when another account already uses the same full name', async () => {
+  const originalGetConnection = pool.getConnection;
+  const originalExecute = pool.execute;
+  let insertedUserValues;
+  let insertedCustomerValues;
+
+  pool.getConnection = async () => ({
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql, values) {
+      if (sql.includes('SELECT id FROM users WHERE username')) return [[{ id: 14 }], []];
+      if (sql.startsWith('INSERT INTO users')) {
+        insertedUserValues = values;
+        return [{ insertId: 15 }, []];
+      }
+      if (sql.includes('SELECT COALESCE(MAX(')) return [[{ max_code: 0 }], []];
+      if (sql.startsWith('INSERT INTO loan_customers')) {
+        insertedCustomerValues = values;
+        return [{ insertId: 26 }, []];
+      }
+      return [{ affectedRows: 1 }, []];
+    }
+  });
+  pool.execute = async () => [[{ id: 26, full_name: 'Gold Customer' }], []];
+
+  try {
+    const customer = await createLoanCustomer(
+      { full_name: 'Gold Customer', mobile: '9876543211' },
+      'Gold Customer',
+      'customer-pass-123',
+      'admin-one'
+    );
+
+    assert.equal(customer.full_name, 'Gold Customer');
+    assert.notEqual(insertedUserValues[1], 'Gold Customer');
+    assert.match(insertedUserValues[1], /^customer-[0-9a-f-]{36}$/);
+    assert.equal(insertedCustomerValues[3], 'Gold Customer');
   } finally {
     pool.getConnection = originalGetConnection;
     pool.execute = originalExecute;

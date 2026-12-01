@@ -121,7 +121,7 @@ function duplicateCustomerAccountMessage(error) {
   const detail = String(error.message || '').toLowerCase();
   if (detail.includes('phone')) return 'This mobile number is already registered. Use a different mobile number.';
   if (detail.includes('email')) return 'This email address is already registered. Use a different email address.';
-  if (detail.includes('username')) return 'This customer name is already registered. Use a different full name.';
+  if (detail.includes('username')) return 'Could not create a customer login username. Please try again.';
   return 'This customer account name, email, or mobile number is already registered.';
 }
 
