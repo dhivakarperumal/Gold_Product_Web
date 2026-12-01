@@ -13,7 +13,7 @@ const REQUEST_BATCH_SIZE = 4;
 const PAGE_WIDTH = 210;
 const PAGE_HEIGHT = 297;
 const PAGE_MARGIN = 15;
-const CONTENT_TOP = 31;
+const CONTENT_TOP = 18;
 const CONTENT_BOTTOM = 279;
 const CONTENT_WIDTH = PAGE_WIDTH - PAGE_MARGIN * 2;
 const PDF_COLORS = {
@@ -256,17 +256,16 @@ function drawCatalogCover(doc, settings, productCount, filters, logoData) {
   doc.setFillColor(...PDF_COLORS.gold);
   doc.rect(0, 0, 4, 145, "F");
   doc.setFillColor(...PDF_COLORS.white);
-  doc.roundedRect(18, 19, 40, 40, 4, 4, "F");
-  if (logoData) addContainedImage(doc, logoData, 21, 22, 34, 34);
+  doc.roundedRect(85, 15, 40, 40, 4, 4, "F");
+  if (logoData) addContainedImage(doc, logoData, 88, 18, 34, 34);
   else {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(14);
     doc.setTextColor(...PDF_COLORS.green);
-    doc.text((settings.shopName || "Shop").slice(0, 2).toUpperCase(), 38, 42, { align: "center" });
+    doc.text((settings.shopName || "Shop").slice(0, 2).toUpperCase(), 105, 38, { align: "center" });
   }
 
-  const shopNameX = 68;
-  const shopNameWidth = PAGE_WIDTH - shopNameX - PAGE_MARGIN;
+  const shopNameWidth = PAGE_WIDTH - PAGE_MARGIN * 2;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(15);
   doc.setTextColor(...PDF_COLORS.white);
@@ -276,26 +275,26 @@ function drawCatalogCover(doc, settings, productCount, filters, logoData) {
     shopNameWidth,
     2
   );
-  doc.text(shopNameLines, shopNameX, 34);
+  doc.text(shopNameLines, PAGE_WIDTH / 2, 70, { align: "center" });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   doc.setTextColor(207, 226, 218);
-  doc.text("FINE JEWELLERY COLLECTION", shopNameX, 48);
+  doc.text("FINE JEWELLERY COLLECTION", PAGE_WIDTH / 2, 82, { align: "center" });
 
   doc.setDrawColor(...PDF_COLORS.gold);
   doc.setLineWidth(0.7);
-  doc.line(18, 81, 52, 81);
+  doc.line(88, 94, 122, 94);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
   doc.setTextColor(221, 193, 128);
-  doc.text("CURATED FOR YOU", 18, 94);
+  doc.text("CURATED FOR YOU", PAGE_WIDTH / 2, 106, { align: "center" });
   doc.setFontSize(29);
   doc.setTextColor(...PDF_COLORS.white);
-  doc.text("Product Catalog", 18, 114);
+  doc.text("Product Catalog", PAGE_WIDTH / 2, 126, { align: "center" });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
   doc.setTextColor(222, 235, 229);
-  doc.text("A complete collection of our available products", 18, 126);
+  doc.text("A complete collection of our available products", PAGE_WIDTH / 2, 137, { align: "center" });
 
   doc.setFillColor(...PDF_COLORS.white);
   doc.setDrawColor(...PDF_COLORS.border);
@@ -334,18 +333,18 @@ function drawCatalogCover(doc, settings, productCount, filters, logoData) {
   doc.setFontSize(8);
   doc.setTextColor(...PDF_COLORS.greenAccent);
   if (appliedFilters.length) {
-    doc.text("APPLIED FILTERS", 18, 245);
+    doc.text("APPLIED FILTERS", PAGE_WIDTH / 2, 245, { align: "center" });
     doc.setFont("helvetica", "normal");
     doc.setTextColor(...PDF_COLORS.ink);
-    doc.text(fitPdfLines(doc, appliedFilters.join("  |  "), CONTENT_WIDTH, 2), 18, 253);
+    doc.text(fitPdfLines(doc, appliedFilters.join("  |  "), CONTENT_WIDTH, 2), PAGE_WIDTH / 2, 253, { align: "center" });
   } else {
-    doc.text("COMPLETE PRODUCT LISTING", 18, 245);
+    doc.text("COMPLETE PRODUCT LISTING", PAGE_WIDTH / 2, 245, { align: "center" });
   }
   if (settings.footerMessage) {
     doc.setFont("helvetica", "italic");
     doc.setFontSize(7.5);
     doc.setTextColor(...PDF_COLORS.greenAccent);
-    doc.text(fitPdfLines(doc, settings.footerMessage, CONTENT_WIDTH, 1), 18, 263);
+    doc.text(fitPdfLines(doc, settings.footerMessage, CONTENT_WIDTH, 1), PAGE_WIDTH / 2, 263, { align: "center" });
   }
   const receiptDetails = [
     settings.address,
@@ -357,7 +356,7 @@ function drawCatalogCover(doc, settings, productCount, filters, logoData) {
   doc.setFontSize(7.5);
   doc.setTextColor(...PDF_COLORS.muted);
   if (receiptDetails.length) {
-    doc.text(fitPdfLines(doc, receiptDetails.join("  |  "), CONTENT_WIDTH, 2), 18, 272);
+    doc.text(fitPdfLines(doc, receiptDetails.join("  |  "), CONTENT_WIDTH, 2), PAGE_WIDTH / 2, 272, { align: "center" });
   }
 }
 
@@ -542,50 +541,9 @@ async function createCatalogPdf(products, settings, filters, onProgress) {
   const pageCount = doc.getNumberOfPages();
   for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
     doc.setPage(pageNumber);
-    if (pageNumber > 1) {
-      if (logoData) addContainedImage(doc, logoData, PAGE_MARGIN, 5, 10, 10);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(8.5);
-      doc.setTextColor(...PDF_COLORS.green);
-      doc.text(
-        fitPdfLines(doc, settings.shopName || DEFAULT_RECEIPT_SETTINGS.shopName, 95, 1),
-        PAGE_MARGIN + 13,
-        11
-      );
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(8);
-      doc.setTextColor(...PDF_COLORS.muted);
-      doc.text("PRODUCT CATALOG", PAGE_WIDTH - PAGE_MARGIN, 11, { align: "right" });
-      const receiptContact = [
-        settings.phone,
-        settings.email,
-        settings.gstNumber ? `GSTIN: ${settings.gstNumber}` : ""
-      ].filter(Boolean).join("  |  ");
-      if (receiptContact) {
-        doc.setFontSize(6.5);
-        doc.text(fitPdfLines(doc, receiptContact, 150, 1), PAGE_MARGIN + 13, 18);
-      }
-      doc.setDrawColor(...PDF_COLORS.gold);
-      doc.setLineWidth(0.5);
-      doc.line(PAGE_MARGIN, 23, PAGE_WIDTH - PAGE_MARGIN, 23);
-    }
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(...PDF_COLORS.muted);
-    doc.setDrawColor(...PDF_COLORS.gold);
-    doc.setLineWidth(0.35);
-    doc.line(PAGE_MARGIN, PAGE_HEIGHT - 14, PAGE_WIDTH - PAGE_MARGIN, PAGE_HEIGHT - 14);
-    doc.text(
-      fitPdfLines(
-        doc,
-        `${settings.shopName || DEFAULT_RECEIPT_SETTINGS.shopName}  |  Product Catalog`,
-        120,
-        1
-      ),
-      PAGE_MARGIN,
-      PAGE_HEIGHT - 8,
-      { maxWidth: 120 }
-    );
     doc.text(`Page ${pageNumber} of ${pageCount}`, PAGE_WIDTH - PAGE_MARGIN, PAGE_HEIGHT - 8, { align: "right" });
   }
 
