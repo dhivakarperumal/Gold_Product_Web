@@ -13,7 +13,7 @@ const {
   updateLoan
 } = require('../src/modules/loanModule');
 
-test('filters loan lists and release queues by the creating admin', async (context) => {
+test('filters loan lists and release queues by shop', async (context) => {
   const originalExecute = pool.execute;
   const statements = [];
   pool.execute = async (sql, values) => {
@@ -27,7 +27,7 @@ test('filters loan lists and release queues by the creating admin', async (conte
 
   assert.equal(statements.length, 2);
   for (const statement of statements) {
-    assert.match(statement.sql, /c\.created_by = \?/);
+    assert.match(statement.sql, /l\.gold_shop_id = \?/);
     assert.deepEqual(statement.values, ['admin-user-uuid']);
   }
 });
@@ -43,7 +43,7 @@ test('leaves loan visibility unrestricted when no admin owner is requested', asy
 
   await listLoans({});
 
-  assert.doesNotMatch(statement.sql, /c\.created_by = \?/);
+  assert.doesNotMatch(statement.sql, /l\.gold_shop_id = \?/);
   assert.deepEqual(statement.values, []);
 });
 
@@ -64,7 +64,7 @@ test('scopes direct loan and gold-image lookups to the requesting admin', async 
 
   assert.equal(statements.length, 2);
   for (const statement of statements) {
-    assert.match(statement.sql, /c\.created_by = \?/);
+    assert.match(statement.sql, /l\.gold_shop_id = \?/);
     assert.equal(statement.values[statement.values.length - 1], 'admin-user-uuid');
   }
 });
@@ -97,7 +97,7 @@ test('rejects loan mutations for loans owned by another admin', async (context) 
 
   assert.equal(lockStatements.length, 3);
   for (const statement of lockStatements) {
-    assert.match(statement.sql, /c\.created_by = \?/);
+    assert.match(statement.sql, /l\.gold_shop_id = \?/);
     assert.deepEqual(statement.values, [42, ownerUserId]);
   }
 });
@@ -127,11 +127,11 @@ test('applies owner scope atomically to loan updates and deletes', async (contex
 
   const updateStatement = statements.find((statement) => statement.sql.startsWith('UPDATE loans l'));
   const deleteStatement = statements.find((statement) => statement.sql.startsWith('DELETE l FROM loans'));
-  assert.match(updateStatement.sql, /c\.created_by = \?/);
+  assert.match(updateStatement.sql, /l\.gold_shop_id = \?/);
   assert.match(updateStatement.sql, /l\.`updated_by` = \?/);
   assert.ok(updateStatement.values.includes(ownerUserId));
   assert.equal(updateStatement.values.at(-1), ownerUserId);
-  assert.match(deleteStatement.sql, /c\.created_by = \?/);
+  assert.match(deleteStatement.sql, /l\.gold_shop_id = \?/);
   assert.deepEqual(deleteStatement.values, [42, ownerUserId]);
   assert.equal(loanReads, 2);
 });

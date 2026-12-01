@@ -86,6 +86,7 @@ async function startServer() {
   await initializeCategoryModule();
   await initializeMetalModule();
   await initializeProductModule();
+  await initializeSuperAdminGoldShopModule();
   await initializeLoanCustomerModule();
   await initializeLoanModule();
   await initializeBannerModule();
@@ -98,7 +99,6 @@ async function startServer() {
   await initializeTackOrderModule();
   await initializeReceiptSettingsModule();
   await initializeHomeSectionModule();
-  await initializeSuperAdminGoldShopModule();
   await startSubscriptionExpiryJob();
   await initializeSubscriptionPlanModule();
   await initializeRevenueReportModule();

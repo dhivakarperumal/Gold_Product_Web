@@ -7,7 +7,8 @@ function fakeConnection({
   balance = '100.00',
   failOnFundInsert = false,
   replayLoanId = null,
-  loanSequences = new Map()
+  loanSequences = new Map(),
+  goldShopId = 1
 } = {}) {
   const state = {
     committed: false,
@@ -36,11 +37,14 @@ function fakeConnection({
     },
     async execute(sql, params = []) {
       state.statements.push(sql);
-      if (sql.includes('FROM loan_customers WHERE id = ?')) return [[{ id: 1, full_name: 'Test Customer' }]];
+      if (sql.includes('FROM loan_customers WHERE id = ?')) {
+        return [[{ id: 1, full_name: 'Test Customer', canonical_id: 1 }]];
+      }
+      if (sql.includes('FROM customer_shops WHERE customer_id = ?')) return [[{ customer_id: params[0] }]];
       if (sql.includes('FROM interest_types WHERE type_key = ?')) return [[{ enabled: 1 }]];
       if (sql.includes('FROM users WHERE user_id = ?')) {
         ownerUserId = params[0];
-        return [[{ user_id: params[0] }]];
+        return [[{ user_id: params[0], gold_shop_id: goldShopId }]];
       }
       if (sql.includes('AS balance')) return [[{ balance }]];
       if (sql.includes('FROM funds') && sql.includes('idempotency_key = ?')) {
@@ -92,14 +96,20 @@ function createConcurrentPool(shared) {
           throw new Error(`Unexpected query: ${sql}`);
         },
         async execute(sql, params = []) {
-          if (sql.includes('FROM loan_customers WHERE id = ?')) return [[{ id: 1, full_name: 'Test Customer' }]];
+          if (sql.includes('FROM loan_customers WHERE id = ?')) {
+            return [[{ id: 1, full_name: 'Test Customer', canonical_id: 1 }]];
+          }
+          if (sql.includes('FROM customer_shops WHERE customer_id = ?')) return [[{ customer_id: params[0] }]];
           if (sql.includes('FROM interest_types WHERE type_key = ?')) return [[{ enabled: 1 }]];
-          if (sql.includes('FROM users WHERE user_id = ?')) {
+          if (sql.includes('FROM users WHERE user_id = ? AND role =')) {
             local.ownerUserId = params[0];
             const previous = shared.adminLock;
             shared.adminLock = new Promise((resolve) => { local.unlock = resolve; });
             await previous;
             return [[{ user_id: params[0] }]];
+          }
+          if (sql.includes('FROM users WHERE user_id = ?')) {
+            return [[{ user_id: params[0], gold_shop_id: 1 }]];
           }
           if (sql.includes('AS balance')) return [[{ balance: shared.balance.toFixed(2) }]];
           if (sql.includes('FROM funds') && sql.includes('idempotency_key = ?')) {
@@ -169,8 +179,42 @@ test('records the loan disbursement as one owner-scoped fund debit', async (cont
   assert.equal(state.fundInserts[0].params[9], 'loan-disbursement:loan-request-1');
   assert.equal(state.loanInsertParams[6], 'admin-user-uuid');
   assert.equal(state.loanInsertParams[7], 'admin-user-uuid');
+  assert.equal(state.loanInsertParams[8], 1);
   assert.equal(state.loanNumbers[0], 'GL-20261020-000001');
   assert.equal(state.committed, true);
+});
+
+test('stores an independent gold shop ID on loans created by Shops A-D', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const states = [];
+  pool.getConnection = async () => {
+    const shopId = states.length + 1;
+    const { connection, state } = fakeConnection({ goldShopId: shopId });
+    states.push(state);
+    return connection;
+  };
+  context.after(() => { pool.getConnection = originalGetConnection; });
+
+  for (const [index, shopId] of ['admin-a', 'admin-b', 'admin-c', 'admin-d'].entries()) {
+    await createLoan({
+      ...loanDetails(),
+      created_by: shopId,
+      updated_by: shopId
+    }, {
+      idempotencyKey: `shop-${shopId}`,
+      fundCreatedByUserId: shopId,
+      fundAdminName: `Shop ${String.fromCharCode(65 + index)}`
+    });
+  }
+
+  assert.deepEqual(states.map((state) => state.loanInsertParams[2]), [1, 1, 1, 1]);
+  assert.deepEqual(states.map((state) => state.loanInsertParams[8]), [1, 2, 3, 4]);
+  assert.deepEqual(states.map((state) => state.loanNumbers[0]), [
+    'GL-20261020-000001',
+    'GL-20261020-000001',
+    'GL-20261020-000001',
+    'GL-20261020-000001'
+  ]);
 });
 
 test('numbers loans independently for each admin', async (context) => {

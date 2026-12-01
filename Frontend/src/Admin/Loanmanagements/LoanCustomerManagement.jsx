@@ -158,6 +158,8 @@ export default function LoanCustomerManagement() {
   const [form, setForm] = useState(EMPTY_CUSTOMER);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [existingCustomerMatches, setExistingCustomerMatches] = useState([]);
+  const [linkingCustomerId, setLinkingCustomerId] = useState(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadingGuarantorPhoto, setUploadingGuarantorPhoto] = useState(false);
   const [photoPreview, setPhotoPreview] = useState({ reference: "", url: "" });
@@ -191,6 +193,35 @@ export default function LoanCustomerManagement() {
   }, [dateRange.startDate, dateRange.endDate]);
 
   useEffect(() => { loadCustomers(); }, [loadCustomers]);
+
+  useEffect(() => {
+    if (editingCustomer) return undefined;
+    setExistingCustomerMatches([]);
+    const mobile = form.mobile.trim();
+    const email = form.email.trim();
+    const hasSearchableMobile = mobile.replace(/\D/g, "").length >= 6;
+    const hasSearchableEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+    if (!hasSearchableMobile && !hasSearchableEmail) {
+      setExistingCustomerMatches([]);
+      return undefined;
+    }
+
+    let active = true;
+    const timeout = window.setTimeout(async () => {
+      try {
+        const response = await api.get("/loan-customers/matches", { params: { mobile, email } });
+        if (active) setExistingCustomerMatches(response.data);
+      } catch (error) {
+        console.error("Failed to search existing customers:", error);
+        if (active) toast.error(error.response?.data?.message || "Could not search existing customers.");
+      }
+    }, 450);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+    };
+  }, [editingCustomer, form.email, form.mobile]);
 
   useEffect(() => {
     let active = true;
@@ -283,6 +314,7 @@ export default function LoanCustomerManagement() {
     setEditingCustomer(null);
     setForm(EMPTY_CUSTOMER);
     setSaveError("");
+    setExistingCustomerMatches([]);
     setDocuments([]);
     setPendingDocuments([]);
     setDocumentType("");
@@ -292,6 +324,7 @@ export default function LoanCustomerManagement() {
   const openEditCustomer = async (customer) => {
     setEditingCustomer(customer);
     setSaveError("");
+    setExistingCustomerMatches([]);
     setDocuments([]);
     setPendingDocuments([]);
     setDocumentType("");
@@ -329,6 +362,7 @@ export default function LoanCustomerManagement() {
     setIsFormOpen(false);
     setEditingCustomer(null);
     setSaveError("");
+    setExistingCustomerMatches([]);
     pendingDocuments.forEach(({ previewUrl }) => {
       URL.revokeObjectURL(previewUrl);
       pendingPreviewUrls.current.delete(previewUrl);
@@ -489,6 +523,37 @@ export default function LoanCustomerManagement() {
     toast.error(message);
   };
 
+  const handleLinkExistingCustomer = async (match) => {
+    setLinkingCustomerId(String(match.id));
+    setSaveError("");
+    try {
+      const response = await api.post("/loan-customers/link-existing", {
+        customer_id: match.id,
+        full_name: form.full_name.trim(),
+        mobile: form.mobile.trim(),
+        email: form.email.trim()
+      });
+      await loadCustomers();
+      pendingDocuments.forEach(({ previewUrl }) => {
+        URL.revokeObjectURL(previewUrl);
+        pendingPreviewUrls.current.delete(previewUrl);
+      });
+      setPendingDocuments([]);
+      setForm(EMPTY_CUSTOMER);
+      setIsFormOpen(false);
+      setEditingCustomer(null);
+      setExistingCustomerMatches([]);
+      toast.success(response.data.already_linked
+        ? "This customer is already linked to your shop."
+        : "Existing customer linked to your shop.");
+    } catch (error) {
+      console.error("Failed to link existing customer:", error);
+      reportSaveError(error.response?.data?.message || "Could not link the existing customer.");
+    } finally {
+      setLinkingCustomerId(null);
+    }
+  };
+
   const handleSave = async (event) => {
     event.preventDefault();
     setSaveError("");
@@ -541,7 +606,9 @@ export default function LoanCustomerManagement() {
           return current.filter(({ id }) => id !== document.id);
         });
       }
-      toast.success(pendingDocuments.length ? "Customer and KYC documents saved." : "Customer saved.");
+      toast.success(savedCustomer.linked_existing
+        ? "Existing customer linked to your shop."
+        : pendingDocuments.length ? "Customer and KYC documents saved." : "Customer saved.");
       pendingDocuments.forEach(({ previewUrl }) => {
         URL.revokeObjectURL(previewUrl);
         pendingPreviewUrls.current.delete(previewUrl);
@@ -552,6 +619,10 @@ export default function LoanCustomerManagement() {
       setIsFormOpen(false);
     } catch (error) {
       console.error("Failed to save loan customer:", error);
+      if (error.response?.data?.code === "EXISTING_CUSTOMER_FOUND"
+        && error.response.data.existing_customer) {
+        setExistingCustomerMatches([error.response.data.existing_customer]);
+      }
       const message = error.response?.data?.message || error.message;
       const errorMessage = customerPersisted
         ? `Customer saved, but a KYC document could not be uploaded${message ? `: ${message}` : ". Try saving again to retry."}`
@@ -896,6 +967,27 @@ export default function LoanCustomerManagement() {
                       {form.photo_url && <p className="mt-2 break-all text-[11px] text-slate-400">Secure reference saved</p>}
                     </div>
                   </div>
+                  {!editingCustomer && existingCustomerMatches.length > 0 && (
+                    <div className="mt-4 space-y-2" role="status" aria-live="polite">
+                      {existingCustomerMatches.map((match) => (
+                        <div key={match.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3">
+                          <div>
+                            <p className="text-sm font-bold text-slate-800">Existing Customer Found: {match.full_name}</p>
+                            <p className="mt-1 text-xs text-slate-500">Mobile: {match.mobile || "—"}{match.email ? ` · Email: ${match.email}` : ""}</p>
+                            <p className="mt-1 text-xs text-slate-500">Confirm the customer's identity before linking. Contact details must match the existing profile.</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleLinkExistingCustomer(match)}
+                            disabled={saving || linkingCustomerId !== null}
+                            className="min-h-10 rounded-lg bg-[#00695C] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#00574D] disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {linkingCustomerId === String(match.id) ? "Linking..." : "Link Customer to This Shop"}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </section>
 
                 <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">

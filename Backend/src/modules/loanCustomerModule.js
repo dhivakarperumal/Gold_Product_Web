@@ -3,6 +3,8 @@ const { pool } = require('../config/db');
 const { insertUser } = require('./authModule');
 const { addDateRangeCondition } = require('../utils/dateRange');
 
+let legacyShopCustomerTableExists = false;
+
 const CUSTOMER_COLUMNS = `
   id, customer_code, user_id, customer_type, full_name, mobile, alternate_mobile,
   email, date_of_birth, gender, occupation, address, city, district, state, pincode,
@@ -83,6 +85,7 @@ async function initializeLoanCustomerModule() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS loan_customers (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      canonical_customer_id BIGINT UNSIGNED NULL,
       customer_code VARCHAR(30) NULL UNIQUE,
       user_id INT UNSIGNED NULL UNIQUE,
       created_by VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,
@@ -115,6 +118,29 @@ async function initializeLoanCustomerModule() {
   `);
   const [customerColumns] = await pool.query('SHOW COLUMNS FROM loan_customers');
   const existingCustomerColumns = new Set(customerColumns.map((column) => column.Field));
+  if (!existingCustomerColumns.has('canonical_customer_id')) {
+    await pool.query('ALTER TABLE loan_customers ADD COLUMN canonical_customer_id BIGINT UNSIGNED NULL AFTER id');
+  }
+  const [canonicalCustomerForeignKeys] = await pool.execute(
+    `SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'loan_customers'
+       AND COLUMN_NAME = 'canonical_customer_id' AND REFERENCED_TABLE_NAME = 'loan_customers'
+       AND REFERENCED_COLUMN_NAME = 'id'`
+  );
+  if (!canonicalCustomerForeignKeys.length) {
+    await pool.query(`
+      ALTER TABLE loan_customers ADD CONSTRAINT fk_loan_customers_canonical
+      FOREIGN KEY (canonical_customer_id) REFERENCES loan_customers(id) ON DELETE RESTRICT
+    `);
+  }
+  const [canonicalCustomerIndexes] = await pool.execute(
+    `SELECT INDEX_NAME FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'loan_customers'
+       AND INDEX_NAME = 'idx_loan_customers_canonical'`
+  );
+  if (!canonicalCustomerIndexes.length) {
+    await pool.query('CREATE INDEX idx_loan_customers_canonical ON loan_customers (canonical_customer_id)');
+  }
   if (!existingCustomerColumns.has('user_id')) {
     await pool.query('ALTER TABLE loan_customers ADD COLUMN user_id INT UNSIGNED NULL UNIQUE AFTER customer_code');
   }
@@ -150,6 +176,7 @@ async function initializeLoanCustomerModule() {
     CREATE TABLE IF NOT EXISTS loan_customer_documents (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       customer_id BIGINT UNSIGNED NOT NULL,
+      shop_id INT UNSIGNED NULL,
       document_type VARCHAR(40) NOT NULL,
       document_side VARCHAR(10) NOT NULL DEFAULT 'front',
       file_ref VARCHAR(120) NOT NULL UNIQUE,
@@ -158,13 +185,80 @@ async function initializeLoanCustomerModule() {
       file_size INT UNSIGNED NOT NULL,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       CONSTRAINT fk_loan_customer_documents_customer
-        FOREIGN KEY (customer_id) REFERENCES loan_customers(id) ON DELETE CASCADE
+        FOREIGN KEY (customer_id) REFERENCES loan_customers(id) ON DELETE CASCADE,
+      CONSTRAINT fk_loan_customer_documents_shop
+        FOREIGN KEY (shop_id) REFERENCES gold_shops(id) ON DELETE SET NULL,
+      KEY idx_loan_customer_documents_shop (shop_id, customer_id)
     )
+  `);
+  const [documentShopColumns] = await pool.query("SHOW COLUMNS FROM loan_customer_documents LIKE 'shop_id'");
+  if (!documentShopColumns.length) {
+    await pool.query('ALTER TABLE loan_customer_documents ADD COLUMN shop_id INT UNSIGNED NULL AFTER customer_id');
+  }
+  const [documentShopForeignKeys] = await pool.execute(
+    `SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'loan_customer_documents'
+       AND COLUMN_NAME = 'shop_id' AND REFERENCED_TABLE_NAME = 'gold_shops'
+       AND REFERENCED_COLUMN_NAME = 'id'`
+  );
+  if (!documentShopForeignKeys.length) {
+    await pool.query(`
+      ALTER TABLE loan_customer_documents ADD CONSTRAINT fk_loan_customer_documents_shop
+      FOREIGN KEY (shop_id) REFERENCES gold_shops(id) ON DELETE SET NULL
+    `);
+  }
+  const [documentShopIndexes] = await pool.execute(
+    `SELECT INDEX_NAME FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'loan_customer_documents'
+       AND INDEX_NAME = 'idx_loan_customer_documents_shop'`
+  );
+  if (!documentShopIndexes.length) {
+    await pool.query('CREATE INDEX idx_loan_customer_documents_shop ON loan_customer_documents (shop_id, customer_id)');
+  }
+  await pool.query(`
+    UPDATE loan_customer_documents document
+    JOIN loan_customers customer ON customer.id = document.customer_id
+    JOIN users owner ON owner.user_id = customer.created_by
+    SET document.shop_id = owner.gold_shop_id
+    WHERE document.shop_id IS NULL AND owner.gold_shop_id IS NOT NULL
   `);
   const [documentColumns] = await pool.query("SHOW COLUMNS FROM loan_customer_documents LIKE 'document_side'");
   if (documentColumns.length === 0) {
     await pool.query("ALTER TABLE loan_customer_documents ADD COLUMN document_side VARCHAR(10) NOT NULL DEFAULT 'front' AFTER document_type");
   }
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS customer_shops (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      customer_id BIGINT UNSIGNED NOT NULL,
+      shop_id INT UNSIGNED NOT NULL,
+      status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
+      linked_by VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_customer_shops_customer_shop (customer_id, shop_id),
+      KEY idx_customer_shops_shop (shop_id, customer_id),
+      CONSTRAINT fk_customer_shops_customer FOREIGN KEY (customer_id)
+        REFERENCES loan_customers(id) ON DELETE CASCADE,
+      CONSTRAINT fk_customer_shops_shop FOREIGN KEY (shop_id)
+        REFERENCES gold_shops(id) ON DELETE CASCADE,
+      CONSTRAINT fk_customer_shops_linked_by FOREIGN KEY (linked_by)
+        REFERENCES users(user_id) ON DELETE SET NULL
+    )
+  `);
+  const [legacyMappingTable] = await pool.query("SHOW TABLES LIKE 'shop_customers'");
+  legacyShopCustomerTableExists = legacyMappingTable.length > 0;
+  if (legacyMappingTable.length) {
+    await pool.query(`
+      INSERT IGNORE INTO customer_shops (customer_id, shop_id, linked_by)
+      SELECT customer_id, gold_shop_id, linked_by FROM shop_customers
+    `);
+  }
+  await pool.query(`
+    INSERT IGNORE INTO customer_shops (customer_id, shop_id, linked_by)
+    SELECT customer.id, owner.gold_shop_id, customer.created_by
+    FROM loan_customers customer
+    JOIN users owner ON owner.user_id = customer.created_by
+    WHERE owner.gold_shop_id IS NOT NULL
+  `);
 }
 
 async function ensureLoanCustomerAuditForeignKey(column, constraintName) {
@@ -242,12 +336,21 @@ async function ensureLoanCustomerCodeUniquePerCreator() {
 
 async function listLoanCustomers(search = '', dateRange = {}, createdByUserId) {
   const term = `%${search}%`;
-  const conditions = [`(? = '' OR CAST(id AS CHAR) LIKE ? OR customer_code LIKE ? OR full_name LIKE ? OR mobile LIKE ?
+  const conditions = ['canonical_customer_id IS NULL',
+    `(? = '' OR CAST(id AS CHAR) LIKE ? OR customer_code LIKE ? OR full_name LIKE ? OR mobile LIKE ?
        OR alternate_mobile LIKE ? OR email LIKE ? OR city LIKE ? OR district LIKE ?)`];
   const values = [search, term, term, term, term, term, term, term, term];
   if (createdByUserId) {
-    conditions.push('created_by = ?');
-    values.push(createdByUserId);
+    conditions.push(`(
+      created_by = ?
+      OR EXISTS (
+        SELECT 1 FROM customer_shops shop_customer
+        JOIN users shop_owner ON shop_owner.gold_shop_id = shop_customer.shop_id
+        WHERE shop_customer.customer_id = loan_customers.id
+          AND shop_owner.user_id = ? AND shop_customer.status = 'active'
+      )
+    )`);
+    values.push(createdByUserId, createdByUserId);
   }
   addDateRangeCondition(conditions, values, 'created_at', dateRange);
   const [rows] = await pool.execute(
@@ -261,12 +364,232 @@ async function listLoanCustomers(search = '', dateRange = {}, createdByUserId) {
 }
 
 async function getLoanCustomerById(id, createdByUserId) {
-  const ownerCondition = createdByUserId ? ' AND created_by = ?' : '';
+  const ownerCondition = createdByUserId
+    ? ` AND (
+        created_by = ?
+        OR EXISTS (
+          SELECT 1 FROM customer_shops shop_customer
+          JOIN users shop_owner ON shop_owner.gold_shop_id = shop_customer.shop_id
+          WHERE shop_customer.customer_id = loan_customers.id
+            AND shop_owner.user_id = ? AND shop_customer.status = 'active'
+        )
+      )`
+    : '';
   const [rows] = await pool.execute(
-    `SELECT ${CUSTOMER_COLUMNS} FROM loan_customers WHERE id = ?${ownerCondition}`,
-    createdByUserId ? [id, createdByUserId] : [id]
+    `SELECT ${CUSTOMER_COLUMNS}
+     FROM loan_customers
+     WHERE id = COALESCE(
+       (SELECT canonical_customer_id FROM loan_customers WHERE id = ?),
+       ?
+     )${ownerCondition}`,
+    createdByUserId ? [id, id, createdByUserId, createdByUserId] : [id, id]
   );
   return rows[0] || null;
+}
+
+function normalizeCustomerMobile(value) {
+  return String(value || '').replace(/\D/g, '');
+}
+
+function maskCustomerMatch(customer) {
+  const mobile = String(customer.mobile || '');
+  const email = String(customer.email || '');
+  return {
+    id: customer.id,
+    full_name: customer.full_name,
+    mobile: mobile.length > 4 ? `${'*'.repeat(Math.max(0, mobile.length - 4))}${mobile.slice(-4)}` : mobile,
+    email: email.includes('@')
+      ? `${email[0]}${'*'.repeat(Math.max(1, email.indexOf('@') - 1))}${email.slice(email.indexOf('@'))}`
+      : ''
+  };
+}
+
+async function findCustomerIdentityMatch(connection, customer) {
+  const email = String(customer.email || '').trim().toLowerCase();
+  const mobile = normalizeCustomerMobile(customer.mobile);
+  const [candidates] = await connection.execute(
+    `SELECT customer.id, customer.full_name, customer.mobile, customer.email,
+       account.email AS account_email, account.phone AS account_phone
+     FROM loan_customers customer
+     LEFT JOIN users account ON account.id = customer.user_id
+     WHERE customer.canonical_customer_id IS NULL
+       AND (customer.mobile = ? OR (? <> '' AND LOWER(customer.email) = ?)
+         OR (? <> '' AND LOWER(account.email) = ?))
+     FOR UPDATE`,
+    [customer.mobile, email, email, email, email]
+  );
+  const match = candidates.find((candidate) =>
+    (email
+      && String(candidate.account_email || '').trim().toLowerCase() === email
+      && normalizeCustomerMobile(candidate.account_phone) === mobile)
+    || (
+      normalizeCustomerMobile(candidate.mobile) === mobile
+      && String(candidate.full_name || '').trim().toLowerCase()
+        === String(customer.full_name || '').trim().toLowerCase()
+      && (!email || String(candidate.email || '').trim().toLowerCase() === email)
+    )
+  );
+  if (match) return { match, conflict: false };
+  return { match: null, conflict: candidates[0] || null };
+}
+
+async function searchExistingLoanCustomers({ mobile, email }) {
+  const normalizedMobile = normalizeCustomerMobile(mobile);
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!normalizedMobile && !normalizedEmail) return [];
+  const [rows] = await pool.execute(
+    `SELECT id, full_name, mobile, email
+     FROM loan_customers
+    WHERE canonical_customer_id IS NULL
+      AND ((? <> '' AND mobile = ?)
+       OR (? <> '' AND LOWER(email) = ?))
+     ORDER BY id
+     LIMIT 10`,
+    [String(mobile || '').trim(), String(mobile || '').trim(), normalizedEmail, normalizedEmail]
+  );
+  return rows
+    .filter((customer) =>
+      (normalizedMobile && normalizeCustomerMobile(customer.mobile) === normalizedMobile)
+      || (normalizedEmail && String(customer.email || '').trim().toLowerCase() === normalizedEmail)
+    )
+    .map(maskCustomerMatch);
+}
+
+async function linkExistingLoanCustomer(customerId, identity, linkedByUserId) {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [[shopOwner]] = await connection.execute(
+      'SELECT gold_shop_id FROM users WHERE user_id = ? FOR UPDATE',
+      [linkedByUserId]
+    );
+    if (!shopOwner?.gold_shop_id) {
+      const error = new Error('This admin account is not linked to a gold shop');
+      error.code = 'SHOP_NOT_LINKED';
+      throw error;
+    }
+    const [selectedCustomers] = await connection.execute(
+      'SELECT id, full_name, mobile, email, canonical_customer_id FROM loan_customers WHERE id = ? FOR UPDATE',
+      [customerId]
+    );
+    const existing = selectedCustomers[0];
+    if (!existing
+      || normalizeCustomerMobile(existing.mobile) !== normalizeCustomerMobile(identity.mobile)
+      || (identity.email && String(existing.email || '').trim().toLowerCase()
+        !== String(identity.email).trim().toLowerCase())
+      || String(existing.full_name || '').trim().toLowerCase()
+        !== String(identity.full_name || '').trim().toLowerCase()) {
+      const error = new Error('Customer contact details do not match the existing profile');
+      error.code = 'CUSTOMER_IDENTITY_MISMATCH';
+      throw error;
+    }
+    const identityRows = await connection.execute(
+      `SELECT id, full_name, mobile, email
+       FROM loan_customers
+       WHERE canonical_customer_id IS NULL
+         AND (mobile = ? OR (? <> '' AND LOWER(email) = ?))
+       ORDER BY id
+       FOR UPDATE`,
+      [String(identity.mobile).trim(), String(identity.email || '').trim().toLowerCase(),
+        String(identity.email || '').trim().toLowerCase()]
+    );
+    const matchingCustomers = identityRows[0].filter((candidate) =>
+      normalizeCustomerMobile(candidate.mobile) === normalizeCustomerMobile(identity.mobile)
+      && String(candidate.full_name || '').trim().toLowerCase()
+        === String(identity.full_name || '').trim().toLowerCase()
+      && (!identity.email || String(candidate.email || '').trim().toLowerCase()
+        === String(identity.email).trim().toLowerCase())
+    );
+    if (!matchingCustomers.length) {
+      const error = new Error('No existing customer profile matches all verified details');
+      error.code = 'CUSTOMER_IDENTITY_MISMATCH';
+      throw error;
+    }
+    const canonicalCustomer = matchingCustomers[0];
+    const duplicateIds = matchingCustomers.slice(1).map((customer) => customer.id);
+    if (duplicateIds.length) {
+      const placeholders = duplicateIds.map(() => '?').join(', ');
+      await connection.execute(
+        `INSERT IGNORE INTO customer_shops (customer_id, shop_id, linked_by)
+         SELECT ?, shop_id, linked_by FROM customer_shops
+         WHERE customer_id IN (${placeholders})`,
+        [canonicalCustomer.id, ...duplicateIds]
+      );
+      await connection.execute(
+        `UPDATE loans SET customer_id = ? WHERE customer_id IN (${placeholders})`,
+        [canonicalCustomer.id, ...duplicateIds]
+      );
+      await connection.execute(
+        `UPDATE loan_customer_documents SET customer_id = ? WHERE customer_id IN (${placeholders})`,
+        [canonicalCustomer.id, ...duplicateIds]
+      );
+      await connection.execute(
+        `UPDATE loan_customers SET canonical_customer_id = ?, updated_by = ?
+         WHERE id IN (${placeholders})`,
+        [canonicalCustomer.id, linkedByUserId, ...duplicateIds]
+      );
+    }
+    const [result] = await connection.execute(
+      `INSERT INTO customer_shops (customer_id, shop_id, linked_by)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE status = 'active'`,
+      [canonicalCustomer.id, shopOwner.gold_shop_id, linkedByUserId]
+    );
+    await connection.commit();
+    return {
+      customer: await getLoanCustomerById(canonicalCustomer.id, linkedByUserId),
+      already_linked: result.affectedRows === 0
+    };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+async function getCanonicalLoanCustomerId(customerId) {
+  const [rows] = await pool.execute(
+    'SELECT COALESCE(canonical_customer_id, id) AS id FROM loan_customers WHERE id = ?',
+    [customerId]
+  );
+  return rows[0]?.id || null;
+}
+
+async function linkCustomerAfterDuplicateAccount(connection, customer, linkedByUserId) {
+  let customerId;
+  await connection.beginTransaction();
+  try {
+    const [owners] = await connection.execute(
+      'SELECT gold_shop_id FROM users WHERE user_id = ? FOR UPDATE',
+      [linkedByUserId]
+    );
+    if (!owners[0]?.gold_shop_id) {
+      const error = new Error('This admin account is not linked to a gold shop');
+      error.code = 'SHOP_NOT_LINKED';
+      throw error;
+    }
+
+    const identity = await findCustomerIdentityMatch(connection, customer);
+    if (!identity.match) {
+      await connection.rollback();
+      return null;
+    }
+    customerId = identity.match.id;
+    await connection.execute(
+      `INSERT INTO customer_shops (customer_id, shop_id, linked_by)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE status = 'active'`,
+      [customerId, owners[0].gold_shop_id, linkedByUserId]
+    );
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  }
+
+  const existingCustomer = await getLoanCustomerById(customerId, linkedByUserId);
+  return { ...existingCustomer, linked_existing: true };
 }
 
 async function createLoanCustomer(customer, username, password = customer.mobile, createdByUserId) {
@@ -274,28 +597,80 @@ async function createLoanCustomer(customer, username, password = customer.mobile
   let id;
   try {
     await connection.beginTransaction();
-    await connection.execute(
-      'SELECT user_id FROM users WHERE user_id = ? FOR UPDATE',
+    const [owners] = await connection.execute(
+      'SELECT user_id, gold_shop_id FROM users WHERE user_id = ? FOR UPDATE',
       [createdByUserId]
     );
+    if (!owners[0]?.gold_shop_id) {
+      const error = new Error('This admin account is not linked to a gold shop');
+      error.code = 'SHOP_NOT_LINKED';
+      throw error;
+    }
+    const identity = await findCustomerIdentityMatch(connection, customer);
+    if (identity.match) {
+      id = identity.match.id;
+      await connection.execute(
+        `INSERT INTO customer_shops (customer_id, shop_id, linked_by)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE status = 'active'`,
+        [id, owners[0].gold_shop_id, createdByUserId]
+      );
+      await connection.commit();
+      const existingCustomer = await getLoanCustomerById(id, createdByUserId);
+      return { ...existingCustomer, linked_existing: true };
+    }
+    if (identity.conflict) {
+      const error = new Error('The mobile number or email belongs to a different customer profile');
+      error.code = 'CUSTOMER_CONTACT_CONFLICT';
+      throw error;
+    }
     const [existingUsers] = await connection.execute(
-      'SELECT id FROM users WHERE username = ? LIMIT 1 FOR UPDATE',
-      [username]
+      `SELECT id, username, email, phone FROM users
+       WHERE username = ? OR email = ? OR phone = ?
+       LIMIT 10 FOR UPDATE`,
+      [
+        username,
+        customer.email?.trim().toLowerCase()
+          || `loan-customer-${String(customer.mobile).replace(/\D/g, '')}@customers.invalid`,
+        customer.mobile
+      ]
     );
-    const accountUsername = existingUsers.length > 0
-      ? `customer-${crypto.randomUUID()}`
-      : username;
     const accountEmail = customer.email?.toLowerCase()
       || `loan-customer-${String(customer.mobile).replace(/\D/g, '')}@customers.invalid`;
-    const userId = await insertUser(connection, {
-      username: accountUsername,
-      name: customer.full_name,
-      email: accountEmail,
-      phone: customer.mobile,
-      password,
-      status: 'Active',
-      role: 'user'
-    });
+    const matchingAccount = existingUsers.find((user) =>
+      String(user.email || '').toLowerCase() === accountEmail
+      && normalizeCustomerMobile(user.phone) === normalizeCustomerMobile(customer.mobile)
+    );
+    const emailOrPhoneConflict = existingUsers.find((user) =>
+      String(user.email || '').toLowerCase() === accountEmail
+      || normalizeCustomerMobile(user.phone) === normalizeCustomerMobile(customer.mobile)
+    );
+    if (emailOrPhoneConflict && !matchingAccount) {
+      const error = new Error('An account already uses this email address or mobile number');
+      error.code = String(emailOrPhoneConflict.email || '').toLowerCase() === accountEmail
+        ? 'DUPLICATE_EMAIL'
+        : 'DUPLICATE_PHONE';
+      throw error;
+    }
+    const accountUsername = existingUsers.some((user) => user.username === username)
+      ? `customer-${crypto.randomUUID()}`
+      : username;
+    if (!matchingAccount && (typeof password !== 'string' || password.length < 8)) {
+      const error = new Error('Password must be at least 8 characters');
+      error.code = 'INVALID_CUSTOMER_PASSWORD';
+      throw error;
+    }
+    const userId = matchingAccount
+      ? matchingAccount.id
+      : await insertUser(connection, {
+        username: accountUsername,
+        name: customer.full_name,
+        email: accountEmail,
+        phone: customer.mobile,
+        password,
+        status: 'Active',
+        role: 'user'
+      });
     const [customerSequences] = await connection.execute(
       `SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(customer_code, '-', -1) AS UNSIGNED)), 0) AS max_code
        FROM loan_customers
@@ -318,19 +693,42 @@ async function createLoanCustomer(customer, username, password = customer.mobile
       'UPDATE loan_customers SET customer_code = ? WHERE id = ?',
       [customerCode, id]
     );
+    await connection.execute(
+      `INSERT INTO customer_shops (customer_id, shop_id, linked_by)
+       VALUES (?, ?, ?)`,
+      [id, owners[0].gold_shop_id, createdByUserId]
+    );
     await connection.commit();
   } catch (error) {
     await connection.rollback();
+    if (error.code === 'ER_DUP_ENTRY') {
+      const linkedCustomer = await linkCustomerAfterDuplicateAccount(
+        connection,
+        customer,
+        createdByUserId
+      );
+      if (linkedCustomer) return linkedCustomer;
+    }
     throw error;
   } finally {
     connection.release();
   }
-  return getLoanCustomerById(id);
+  return getLoanCustomerById(id, createdByUserId);
 }
 
 async function updateLoanCustomer(id, customer, updatedByUserId, ownerUserId) {
   const fields = Object.keys(customer);
-  const ownerCondition = ownerUserId ? ' AND created_by = ?' : '';
+  const ownerCondition = ownerUserId ? ` AND (
+    created_by = ?
+    OR EXISTS (
+      SELECT 1 FROM customer_shops shop_customer
+      JOIN users shop_owner ON shop_owner.gold_shop_id = shop_customer.shop_id
+      WHERE shop_customer.customer_id = loan_customers.id
+        AND shop_owner.user_id = ? AND shop_customer.status = 'active'
+    )
+  )` : '';
+  const canonicalId = await getCanonicalLoanCustomerId(id);
+  if (!canonicalId) return null;
   await pool.execute(
     `UPDATE loan_customers
      SET ${fields.map((field) => `\`${field}\` = ?`).join(', ')}, updated_by = ?
@@ -338,54 +736,123 @@ async function updateLoanCustomer(id, customer, updatedByUserId, ownerUserId) {
     [
       ...fields.map((field) => customer[field]),
       updatedByUserId,
-      id,
-      ...(ownerUserId ? [ownerUserId] : [])
+      canonicalId,
+      ...(ownerUserId ? [ownerUserId, ownerUserId] : [])
     ]
   );
   return getLoanCustomerById(id, ownerUserId);
 }
 
 async function deleteLoanCustomer(id, ownerUserId) {
-  const ownerCondition = ownerUserId ? ' AND created_by = ?' : '';
-  const [result] = await pool.execute(
-    `DELETE FROM loan_customers WHERE id = ?${ownerCondition}`,
-    ownerUserId ? [id, ownerUserId] : [id]
+  const canonicalId = await getCanonicalLoanCustomerId(id);
+  if (!canonicalId) return false;
+  if (!ownerUserId) {
+    const [result] = await pool.execute('DELETE FROM loan_customers WHERE id = ?', [canonicalId]);
+    return result.affectedRows > 0;
+  }
+  const [[owner]] = await pool.execute(
+    'SELECT gold_shop_id FROM users WHERE user_id = ?',
+    [ownerUserId]
   );
+  if (!owner?.gold_shop_id) return false;
+  const [[loanCount]] = await pool.execute(
+    'SELECT COUNT(*) AS count FROM loans WHERE customer_id = ? AND gold_shop_id = ?',
+    [canonicalId, owner.gold_shop_id]
+  );
+  if (Number(loanCount.count) > 0) {
+    const error = new Error('This customer has loan records in this shop and cannot be removed');
+    error.code = 'CUSTOMER_HAS_LOANS';
+    throw error;
+  }
+  const [result] = await pool.execute(
+    'DELETE FROM customer_shops WHERE customer_id = ? AND shop_id = ?',
+    [canonicalId, owner.gold_shop_id]
+  );
+  if (legacyShopCustomerTableExists) {
+    await pool.execute(
+      'DELETE FROM shop_customers WHERE customer_id = ? AND gold_shop_id = ?',
+      [canonicalId, owner.gold_shop_id]
+    );
+  }
+  if (result.affectedRows > 0) {
+    const [[remainingLinks]] = await pool.execute(
+      'SELECT COUNT(*) AS count FROM customer_shops WHERE customer_id = ? AND status = \'active\'',
+      [canonicalId]
+    );
+    const [[remainingLoans]] = await pool.execute(
+      'SELECT COUNT(*) AS count FROM loans WHERE customer_id = ?',
+      [canonicalId]
+    );
+    if (Number(remainingLinks.count) === 0 && Number(remainingLoans.count) === 0) {
+      await pool.execute('DELETE FROM loan_customers WHERE id = ?', [canonicalId]);
+    }
+  }
   return result.affectedRows > 0;
 }
 
-async function listLoanCustomerDocuments(customerId) {
+async function listLoanCustomerDocuments(customerId, shopId) {
+  const shopCondition = shopId ? ' AND shop_id = ?' : '';
   const [rows] = await pool.execute(
     `SELECT id, customer_id, document_type, document_side, file_ref, original_name, mime_type, file_size, created_at
-     FROM loan_customer_documents WHERE customer_id = ? ORDER BY created_at DESC, id DESC`,
-    [customerId]
+     FROM loan_customer_documents WHERE customer_id = ?${shopCondition} ORDER BY created_at DESC, id DESC`,
+    shopId ? [customerId, shopId] : [customerId]
   );
   return rows;
 }
 
-async function getLoanCustomerDocumentById(id) {
+async function getLoanCustomerDocumentById(id, shopId) {
+  const shopCondition = shopId ? ' AND shop_id = ?' : '';
   const [rows] = await pool.execute(
     `SELECT id, customer_id, document_type, document_side, file_ref, original_name, mime_type, file_size, created_at
-     FROM loan_customer_documents WHERE id = ?`,
-    [id]
+     FROM loan_customer_documents WHERE id = ?${shopCondition}`,
+    shopId ? [id, shopId] : [id]
   );
   return rows[0] || null;
 }
 
 async function getLoanCustomerDocumentByRef(fileRef, ownerUserId) {
-  const ownerCondition = ownerUserId ? ' AND customer.created_by = ?' : '';
+  const ownerCondition = ownerUserId ? ` AND document.shop_id = (
+    SELECT shop_owner.gold_shop_id FROM users shop_owner WHERE shop_owner.user_id = ?
+  ) AND (
+    customer.created_by = ?
+    OR EXISTS (
+      SELECT 1 FROM customer_shops shop_customer
+      WHERE shop_customer.customer_id = customer.id
+        AND shop_customer.shop_id = document.shop_id
+        AND shop_customer.status = 'active'
+    )
+  )` : '';
   const [rows] = await pool.execute(
     `SELECT document.id, document.customer_id, document.document_type, document.document_side,
        document.file_ref, document.original_name, document.mime_type, document.file_size, document.created_at
      FROM loan_customer_documents document
      JOIN loan_customers customer ON customer.id = document.customer_id
      WHERE document.file_ref = ?${ownerCondition}`,
-    ownerUserId ? [fileRef, ownerUserId] : [fileRef]
+    ownerUserId ? [fileRef, ownerUserId, ownerUserId] : [fileRef]
   );
   return rows[0] || null;
 }
 
-async function addLoanCustomerDocuments(customerId, documents) {
+async function canAccessLoanCustomerPhoto(reference, ownerUserId) {
+  const ownerCondition = ownerUserId ? ` AND (
+    customer.created_by = ?
+    OR EXISTS (
+      SELECT 1 FROM customer_shops shop_customer
+      JOIN users shop_owner ON shop_owner.gold_shop_id = shop_customer.shop_id
+      WHERE shop_customer.customer_id = customer.id
+        AND shop_owner.user_id = ? AND shop_customer.status = 'active'
+    )
+  )` : '';
+  const [rows] = await pool.execute(
+    `SELECT customer.id FROM loan_customers customer
+     WHERE (customer.photo_url = ? OR customer.guarantor_photo_url = ?)${ownerCondition}
+     LIMIT 1`,
+    ownerUserId ? [reference, reference, ownerUserId, ownerUserId] : [reference, reference]
+  );
+  return rows.length > 0;
+}
+
+async function addLoanCustomerDocuments(customerId, documents, shopId) {
   const connection = await pool.getConnection();
   const replacedDocuments = [];
   try {
@@ -393,21 +860,25 @@ async function addLoanCustomerDocuments(customerId, documents) {
     for (const document of documents) {
       const [existing] = await connection.execute(
         `SELECT file_ref FROM loan_customer_documents
-         WHERE customer_id = ? AND document_type = ? AND document_side = ?`,
-        [customerId, document.document_type, document.document_side]
+         WHERE customer_id = ? AND shop_id = ? AND document_type = ? AND document_side = ?`,
+        [customerId, shopId, document.document_type, document.document_side]
       );
       replacedDocuments.push(...existing);
       await connection.execute(
         `DELETE FROM loan_customer_documents
-         WHERE customer_id = ? AND document_type = ? AND document_side = ?`,
-        [customerId, document.document_type, document.document_side]
+         WHERE customer_id = ? AND shop_id = ? AND document_type = ? AND document_side = ?`,
+        [customerId, shopId, document.document_type, document.document_side]
       );
       await connection.execute(
         `INSERT INTO loan_customer_documents
-          (customer_id, document_type, document_side, file_ref, original_name, mime_type, file_size)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          (customer_id, shop_id, document_type, document_side, file_ref, original_name, mime_type, file_size)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          customerId, document.document_type, document.document_side, document.file_ref,
+          customerId,
+          shopId,
+          document.document_type,
+          document.document_side,
+          document.file_ref,
           document.original_name, document.mime_type, document.file_size
         ]
       );
@@ -420,18 +891,23 @@ async function addLoanCustomerDocuments(customerId, documents) {
     connection.release();
   }
   return {
-    documents: await listLoanCustomerDocuments(customerId),
+    documents: await listLoanCustomerDocuments(customerId, shopId),
     replacedDocuments
   };
 }
 
-async function deleteLoanCustomerDocument(id) {
-  const [result] = await pool.execute('DELETE FROM loan_customer_documents WHERE id = ?', [id]);
+async function deleteLoanCustomerDocument(id, shopId) {
+  const shopCondition = shopId ? ' AND shop_id = ?' : '';
+  const [result] = await pool.execute(
+    `DELETE FROM loan_customer_documents WHERE id = ?${shopCondition}`,
+    shopId ? [id, shopId] : [id]
+  );
   return result.affectedRows > 0;
 }
 
 module.exports = {
   addLoanCustomerDocuments,
+  canAccessLoanCustomerPhoto,
   createLoanCustomer,
   deleteLoanCustomer,
   deleteLoanCustomerDocument,
@@ -439,7 +915,9 @@ module.exports = {
   getLoanCustomerDocumentByRef,
   getLoanCustomerById,
   initializeLoanCustomerModule,
+  linkExistingLoanCustomer,
   listLoanCustomerDocuments,
   listLoanCustomers,
+  searchExistingLoanCustomers,
   updateLoanCustomer
 };

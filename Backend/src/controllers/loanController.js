@@ -62,6 +62,11 @@ function loanOwnerUserId(req) {
   return req.adminUser.role === 'superadmin' ? undefined : req.adminUser.user_id;
 }
 
+function loanOwnerShopId(req) {
+  if (req.adminUser.role === 'superadmin') return undefined;
+  return req.adminUser.gold_shop_id || -1;
+}
+
 function validDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -235,7 +240,7 @@ async function getCustomerLoans(req, res, next) {
     if (!await getLoanCustomerById(req.params.id, ownerUserId)) {
       return res.status(404).json({ message: 'Customer not found' });
     }
-    return res.json(await listLoansForCustomer(req.params.id, ownerUserId));
+    return res.json(await listLoansForCustomer(req.params.id, loanOwnerShopId(req)));
   } catch (error) {
     return next(error);
   }
@@ -276,7 +281,7 @@ async function getLoans(req, res, next) {
   const range = parseDateRange(req.query);
   if (range.error) return res.status(400).json({ message: range.error });
   try {
-    return res.json(await listLoans(range, loanOwnerUserId(req)));
+    return res.json(await listLoans(range, loanOwnerShopId(req)));
   } catch (error) {
     return next(error);
   }
@@ -285,7 +290,7 @@ async function getLoans(req, res, next) {
 async function getLoan(req, res, next) {
   if (!validId(req.params.id)) return res.status(400).json({ message: 'Loan ID is invalid' });
   try {
-    const loan = await getLoanById(req.params.id, loanOwnerUserId(req));
+    const loan = await getLoanById(req.params.id, loanOwnerShopId(req));
     if (!loan) return res.status(404).json({ message: 'Loan not found' });
     return res.json(loan);
   } catch (error) {
@@ -296,7 +301,7 @@ async function getLoan(req, res, next) {
 async function getLoanRenewalDetails(req, res, next) {
   if (!validId(req.params.id)) return res.status(400).json({ message: 'Loan ID is invalid' });
   try {
-    const renewal = await getLoanRenewal(req.params.id, loanOwnerUserId(req));
+    const renewal = await getLoanRenewal(req.params.id, loanOwnerShopId(req));
     if (!renewal) return res.status(404).json({ message: 'Loan not found' });
     return res.json(renewal);
   } catch (error) {
@@ -328,7 +333,7 @@ async function postLoanRenewal(req, res, next) {
       idempotency_key: idempotencyKey,
       created_by_user_id: req.adminUser.user_id,
       admin_name: req.adminUser.name || req.adminUser.username
-    }, loanOwnerUserId(req)));
+    }, loanOwnerShopId(req)));
   } catch (error) {
     if (error.code === 'LOAN_NOT_FOUND') return res.status(404).json({ message: error.message });
     if (error.code === 'FUND_ADMIN_NOT_FOUND') {
@@ -367,7 +372,7 @@ async function postLoanReviewAction(req, res, next) {
       action,
       req.body,
       req.adminUser.id,
-      loanOwnerUserId(req),
+      loanOwnerShopId(req),
       req.adminUser.user_id
     ));
   } catch (error) {
@@ -390,8 +395,8 @@ async function postLoanReviewAction(req, res, next) {
 async function getLoanRenewalHistoryList(req, res, next) {
   if (!validId(req.params.id)) return res.status(400).json({ message: 'Loan ID is invalid' });
   try {
-    if (!await getLoanById(req.params.id, loanOwnerUserId(req))) return res.status(404).json({ message: 'Loan not found' });
-    return res.json(await getLoanRenewalHistory(req.params.id, loanOwnerUserId(req)));
+    if (!await getLoanById(req.params.id, loanOwnerShopId(req))) return res.status(404).json({ message: 'Loan not found' });
+    return res.json(await getLoanRenewalHistory(req.params.id, loanOwnerShopId(req)));
   } catch (error) {
     return next(error);
   }
@@ -399,7 +404,7 @@ async function getLoanRenewalHistoryList(req, res, next) {
 
 async function getGoldReleaseList(req, res, next) {
   try {
-    return res.json(await listGoldReleaseEligible(loanOwnerUserId(req)));
+    return res.json(await listGoldReleaseEligible(loanOwnerShopId(req)));
   } catch (error) {
     return next(error);
   }
@@ -445,7 +450,7 @@ async function postGoldRelease(req, res, next) {
   try {
     return res.json(await releaseGold(
       req.params.id, recipient, notes, documentUrl, req.adminUser.id,
-      loanOwnerUserId(req), req.adminUser.user_id
+      loanOwnerShopId(req), req.adminUser.user_id
     ));
   } catch (error) {
     try {
@@ -466,7 +471,7 @@ async function postGoldRelease(req, res, next) {
 async function getGoldReleaseRecord(req, res, next) {
   if (!validId(req.params.id)) return res.status(400).json({ message: 'Loan ID is invalid' });
   try {
-    const details = await getGoldReleaseDetails(req.params.id, loanOwnerUserId(req));
+    const details = await getGoldReleaseDetails(req.params.id, loanOwnerShopId(req));
     if (!details) return res.status(404).json({ message: 'Loan not found' });
     if (details.loan.release_status !== 'Released'
       && Number(details.loan.outstanding_principal ?? details.loan.principal_amount) !== 0) {
@@ -483,7 +488,7 @@ async function getLoanGoldImage(req, res, next) {
   const imagePath = getLoanGoldImagePath(imageReference);
   if (!imagePath) return res.status(400).json({ message: 'Gold image reference is invalid' });
   try {
-    if (!await canAccessLoanGoldImage(imageReference, loanOwnerUserId(req))) {
+    if (!await canAccessLoanGoldImage(imageReference, loanOwnerShopId(req))) {
       return res.status(404).json({ message: 'Gold image not found' });
     }
     if (!fs.existsSync(imagePath)) return res.status(404).json({ message: 'Gold image not found' });
@@ -499,7 +504,7 @@ async function getLoanGoldImage(req, res, next) {
 async function getLoanGoldReleaseDocument(req, res, next) {
   if (!validId(req.params.id)) return res.status(400).json({ message: 'Loan ID is invalid' });
   try {
-    const details = await getGoldReleaseDetails(req.params.id, loanOwnerUserId(req));
+    const details = await getGoldReleaseDetails(req.params.id, loanOwnerShopId(req));
     if (!details) return res.status(404).json({ message: 'Loan not found' });
     if (!details.release?.signed_document_url) {
       return res.status(404).json({ message: 'No signed release document is stored for this loan' });
@@ -551,11 +556,13 @@ async function postLoan(req, res, next) {
   }
   try {
     const ownerUserId = loanOwnerUserId(req);
-    if (!await getLoanCustomerById(loan.customer_id, ownerUserId)) {
+    const customer = await getLoanCustomerById(loan.customer_id, ownerUserId);
+    if (!customer) {
       const cleanupStatus = await rejectUploadedImage(req, next, 404);
       if (cleanupStatus) return res.status(cleanupStatus).json({ message: 'Customer not found' });
       return;
     }
+    loan.customer_id = customer.id;
     const activeRateSet = await getCurrentGoldRates(req.adminUser.user_id);
     const activeRate = findGoldRateForPurity(activeRateSet, loan.gold_purity, loan.metal_type);
     if (!activeRate) {
@@ -588,6 +595,9 @@ async function postLoan(req, res, next) {
       return next(cleanupError);
     }
     if (createError.code === 'CUSTOMER_NOT_FOUND') return res.status(404).json({ message: createError.message });
+    if (createError.code === 'SHOP_NOT_LINKED') {
+      return res.status(403).json({ message: createError.message });
+    }
     if (createError.code === 'INTEREST_TYPE_UNAVAILABLE') return res.status(400).json({ message: createError.message });
     if (createError.code === 'INVALID_LOAN_AMOUNT') return res.status(400).json({ message: createError.message });
     if (createError.code === 'FUND_ADMIN_NOT_FOUND') {
@@ -623,7 +633,8 @@ async function putLoan(req, res, next) {
   let uploadedImageSaved = false;
   try {
     const ownerUserId = loanOwnerUserId(req);
-    const existingLoan = await getLoanById(req.params.id, ownerUserId);
+    const ownerShopId = loanOwnerShopId(req);
+    const existingLoan = await getLoanById(req.params.id, ownerShopId);
     if (!existingLoan) {
       const cleanupStatus = await rejectUploadedImage(req, next, 404);
       if (cleanupStatus) return res.status(cleanupStatus).json({ message: 'Loan not found' });
@@ -638,11 +649,13 @@ async function putLoan(req, res, next) {
       if (cleanupStatus) return res.status(cleanupStatus).json({ message: 'Paid, released, or completed loans cannot be edited. Use the gold release workflow to complete a fully paid loan.' });
       return;
     }
-    if (!await getLoanCustomerById(loan.customer_id, ownerUserId)) {
+    const customer = await getLoanCustomerById(loan.customer_id, ownerUserId);
+    if (!customer) {
       const cleanupStatus = await rejectUploadedImage(req, next, 404);
       if (cleanupStatus) return res.status(cleanupStatus).json({ message: 'Customer not found' });
       return;
     }
+    loan.customer_id = customer.id;
     if (loan.loan_status === 'Completed') {
       const cleanupStatus = await rejectUploadedImage(req, next, 409);
       if (cleanupStatus) return res.status(cleanupStatus).json({ message: 'A loan can only be marked completed after its gold has been released.' });
@@ -686,7 +699,7 @@ async function putLoan(req, res, next) {
     }
     if (req.file) loan.gold_image_url = `/api/loans/gold-images/${req.file.filename}`;
     loan.updated_by = req.adminUser.user_id;
-    const updatedLoan = await updateLoan(req.params.id, loan, ownerUserId);
+    const updatedLoan = await updateLoan(req.params.id, loan, ownerShopId);
     if (!updatedLoan) {
       const cleanupStatus = await rejectUploadedImage(req, next, 404);
       if (cleanupStatus) return res.status(cleanupStatus).json({ message: 'Loan not found' });
@@ -711,10 +724,10 @@ async function putLoan(req, res, next) {
 async function removeLoan(req, res, next) {
   if (!validId(req.params.id)) return res.status(400).json({ message: 'Loan ID is invalid' });
   try {
-    const ownerUserId = loanOwnerUserId(req);
-    const loan = await getLoanById(req.params.id, ownerUserId);
+    const ownerShopId = loanOwnerShopId(req);
+    const loan = await getLoanById(req.params.id, ownerShopId);
     if (!loan) return res.status(404).json({ message: 'Loan not found' });
-    if (!await deleteLoan(req.params.id, ownerUserId)) return res.status(404).json({ message: 'Loan not found' });
+    if (!await deleteLoan(req.params.id, ownerShopId)) return res.status(404).json({ message: 'Loan not found' });
     if (loan.gold_image_url) await removeLoanGoldImage(loan.gold_image_url);
     return res.status(204).end();
   } catch (error) {

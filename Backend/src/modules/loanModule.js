@@ -26,6 +26,7 @@ async function initializeLoanModule() {
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       loan_number VARCHAR(40) NOT NULL UNIQUE,
       customer_id BIGINT UNSIGNED NOT NULL,
+      gold_shop_id INT UNSIGNED NULL,
       gold_pledge_number VARCHAR(60) NOT NULL,
       jewellery_type VARCHAR(100) NOT NULL,
       metal_type ENUM('Gold', 'Silver', 'Platinum', 'Diamond') NOT NULL DEFAULT 'Gold',
@@ -128,6 +129,52 @@ async function initializeLoanModule() {
       await pool.query(`ALTER TABLE loans ADD COLUMN \`${column}\` ${definition}`);
     }
   }
+  if (!existingColumns.has('gold_shop_id')) {
+    await pool.query('ALTER TABLE loans ADD COLUMN gold_shop_id INT UNSIGNED NULL AFTER customer_id');
+  }
+  await pool.query(`
+    UPDATE loans loan
+    JOIN loan_customers customer ON customer.id = loan.customer_id
+    JOIN users shop_owner ON shop_owner.user_id = COALESCE(loan.created_by, customer.created_by)
+    SET loan.gold_shop_id = shop_owner.gold_shop_id
+    WHERE loan.gold_shop_id IS NULL AND shop_owner.gold_shop_id IS NOT NULL
+  `);
+  const [orphanedLoanShops] = await pool.query(`
+    SELECT loan.id FROM loans loan
+    LEFT JOIN gold_shops shop ON shop.id = loan.gold_shop_id
+    WHERE loan.gold_shop_id IS NOT NULL AND shop.id IS NULL
+    LIMIT 1
+  `);
+  if (orphanedLoanShops.length) {
+    throw new Error(`Cannot link loan ${orphanedLoanShops[0].id}: its gold shop does not exist`);
+  }
+  const [loanShopForeignKeys] = await pool.execute(
+    `SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'loans'
+       AND COLUMN_NAME = 'gold_shop_id' AND REFERENCED_TABLE_NAME = 'gold_shops'
+       AND REFERENCED_COLUMN_NAME = 'id'`
+  );
+  if (!loanShopForeignKeys.length) {
+    await pool.query(`
+      ALTER TABLE loans ADD CONSTRAINT fk_loans_gold_shop
+      FOREIGN KEY (gold_shop_id) REFERENCES gold_shops(id) ON DELETE RESTRICT
+    `);
+  }
+  const [loanShopIndexes] = await pool.execute(
+    `SELECT INDEX_NAME FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'loans'
+       AND INDEX_NAME = 'idx_loans_shop_customer'`
+  );
+  if (!loanShopIndexes.length) {
+    await pool.query('CREATE INDEX idx_loans_shop_customer ON loans (gold_shop_id, customer_id)');
+  }
+  await pool.query(`
+    INSERT IGNORE INTO customer_shops (customer_id, shop_id, linked_by)
+    SELECT loan.customer_id, COALESCE(loan.gold_shop_id, shop_owner.gold_shop_id), loan.created_by
+    FROM loans loan
+    LEFT JOIN users shop_owner ON shop_owner.user_id = loan.created_by
+    WHERE COALESCE(loan.gold_shop_id, shop_owner.gold_shop_id) IS NOT NULL
+  `);
   await pool.query('UPDATE loans SET outstanding_principal = principal_amount WHERE outstanding_principal IS NULL');
   await ensureLoanNumberUniquePerCreator();
   await pool.query(`
@@ -297,9 +344,9 @@ async function ensureLoanNumberUniquePerCreator() {
   }
 }
 
-async function listGoldReleaseEligible(ownerUserId) {
-  const ownerCondition = ownerUserId ? ' AND c.created_by = ?' : '';
-  const values = ownerUserId ? [ownerUserId] : [];
+async function listGoldReleaseEligible(ownerShopId) {
+  const ownerCondition = ownerShopId ? ' AND l.gold_shop_id = ?' : '';
+  const values = ownerShopId ? [ownerShopId] : [];
   const [rows] = await pool.execute(`
     SELECT l.*, c.customer_code, c.full_name AS customer_name, c.mobile AS customer_mobile,
       c.address AS customer_address, c.city AS customer_city, c.district AS customer_district,
@@ -311,8 +358,8 @@ async function listGoldReleaseEligible(ownerUserId) {
   return rows;
 }
 
-async function getGoldReleaseDetails(id, ownerUserId) {
-  const loan = await getLoanById(id, ownerUserId);
+async function getGoldReleaseDetails(id, ownerShopId) {
+  const loan = await getLoanById(id, ownerShopId);
   if (!loan) return null;
   const [releases] = await pool.execute(
     `SELECT id, released_at, released_to, confirmed_customer_signature, signed_document_url, notes, released_by
@@ -323,17 +370,17 @@ async function getGoldReleaseDetails(id, ownerUserId) {
 }
 
 async function releaseGold(
-  id, releasedTo, notes, signedDocumentUrl, releasedBy, ownerUserId, updatedByUserId
+  id, releasedTo, notes, signedDocumentUrl, releasedBy, ownerShopId, updatedByUserId
 ) {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    const ownerCondition = ownerUserId ? ' AND c.created_by = ?' : '';
+    const ownerCondition = ownerShopId ? ' AND l.gold_shop_id = ?' : '';
     const [loans] = await connection.execute(
       `SELECT l.* FROM loans l
        JOIN loan_customers c ON c.id = l.customer_id
        WHERE l.id = ?${ownerCondition} FOR UPDATE`,
-      ownerUserId ? [id, ownerUserId] : [id]
+      ownerShopId ? [id, ownerShopId] : [id]
     );
     if (!loans.length) {
       const error = new Error('Loan not found');
@@ -376,7 +423,7 @@ async function releaseGold(
         gold_released_at = ?, gold_released_to = ?, updated_by = ? WHERE id = ?`,
       [timeRow.released_at, recipient, updatedByUserId || null, id]
     );
-    const details = await getGoldReleaseDetailsFrom(connection, id, ownerUserId);
+    const details = await getGoldReleaseDetailsFrom(connection, id, ownerShopId);
     await connection.commit();
     return details;
   } catch (error) {
@@ -387,8 +434,8 @@ async function releaseGold(
   }
 }
 
-async function getGoldReleaseDetailsFrom(connection, id, ownerUserId) {
-  const loan = await getLoanByIdFrom(connection, id, ownerUserId);
+async function getGoldReleaseDetailsFrom(connection, id, ownerShopId) {
+  const loan = await getLoanByIdFrom(connection, id, ownerShopId);
   if (!loan) return null;
   const [releases] = await connection.execute(
     `SELECT id, released_at, released_to, confirmed_customer_signature, signed_document_url, notes, released_by
@@ -413,13 +460,13 @@ async function setInterestTypeEnabled(typeKey, enabled) {
   return result.affectedRows > 0;
 }
 
-async function listLoans(dateRange = {}, ownerUserId) {
+async function listLoans(dateRange = {}, ownerShopId) {
   const conditions = [];
   const values = [];
   addDateRangeCondition(conditions, values, 'l.loan_date', dateRange);
-  if (ownerUserId) {
-    conditions.push('c.created_by = ?');
-    values.push(ownerUserId);
+  if (ownerShopId) {
+    conditions.push('l.gold_shop_id = ?');
+    values.push(ownerShopId);
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const [rows] = await pool.execute(`
@@ -437,12 +484,12 @@ async function listLoans(dateRange = {}, ownerUserId) {
   return rows;
 }
 
-async function canAccessLoanGoldImage(reference, ownerUserId) {
+async function canAccessLoanGoldImage(reference, ownerShopId) {
   const conditions = ['l.gold_image_url = ?'];
   const values = [reference];
-  if (ownerUserId) {
-    conditions.push('c.created_by = ?');
-    values.push(ownerUserId);
+  if (ownerShopId) {
+    conditions.push('l.gold_shop_id = ?');
+    values.push(ownerShopId);
   }
   const [rows] = await pool.execute(
     `SELECT l.id FROM loans l
@@ -603,13 +650,13 @@ function allocateRenewalPayment(preview, paymentAmount) {
   };
 }
 
-async function getLoanRenewal(id, ownerUserId) {
+async function getLoanRenewal(id, ownerShopId) {
   const connection = await pool.getConnection();
   try {
     const [[dateRow]] = await connection.query(
       "SELECT DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS renewal_date"
     );
-    const loan = await getLoanById(id, ownerUserId);
+    const loan = await getLoanById(id, ownerShopId);
     if (!loan) return null;
     const [history] = await connection.execute(
       `SELECT id, renewal_date, period_start_date, previous_maturity_date, new_maturity_date,
@@ -640,17 +687,17 @@ async function getLoanReviewActionsFrom(connection, id) {
 }
 
 async function recordLoanReviewAction(
-  id, action, details, adminUserId, ownerUserId, updatedByUserId
+  id, action, details, adminUserId, ownerShopId, updatedByUserId
 ) {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    const ownerCondition = ownerUserId ? ' AND c.created_by = ?' : '';
+    const ownerCondition = ownerShopId ? ' AND l.gold_shop_id = ?' : '';
     const [loans] = await connection.execute(
       `SELECT l.* FROM loans l
        JOIN loan_customers c ON c.id = l.customer_id
        WHERE l.id = ?${ownerCondition} FOR UPDATE`,
-      ownerUserId ? [id, ownerUserId] : [id]
+      ownerShopId ? [id, ownerShopId] : [id]
     );
     if (!loans.length) {
       const error = new Error('Loan not found');
@@ -741,7 +788,7 @@ async function recordLoanReviewAction(
         adminUserId || null
       ]
     );
-    const updatedLoan = await getLoanByIdFrom(connection, id, ownerUserId);
+    const updatedLoan = await getLoanByIdFrom(connection, id, ownerShopId);
     const reviewActions = await getLoanReviewActionsFrom(connection, id);
     await connection.commit();
     return { loan: updatedLoan, reviewActions };
@@ -753,7 +800,7 @@ async function recordLoanReviewAction(
   }
 }
 
-async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerUserId) {
+async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerShopId) {
   const renewalDetails = {
     payment_method: paymentDetails?.payment_method || 'Cash',
     reference_number: paymentDetails?.reference_number || null,
@@ -764,12 +811,12 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerUs
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
-    const ownerCondition = ownerUserId ? ' AND c.created_by = ?' : '';
+    const ownerCondition = ownerShopId ? ' AND l.gold_shop_id = ?' : '';
     const [loans] = await connection.execute(
       `SELECT l.* FROM loans l
        JOIN loan_customers c ON c.id = l.customer_id
        WHERE l.id = ?${ownerCondition} FOR UPDATE`,
-      ownerUserId ? [id, ownerUserId] : [id]
+      ownerShopId ? [id, ownerShopId] : [id]
     );
     if (!loans.length) {
       const error = new Error('Loan not found');
@@ -882,7 +929,7 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerUs
       ]
     );
     const [[renewal]] = await connection.query('SELECT LAST_INSERT_ID() AS id');
-    const updatedLoan = await getLoanByIdFrom(connection, id, ownerUserId);
+    const updatedLoan = await getLoanByIdFrom(connection, id, ownerShopId);
     const [history] = await connection.execute(
       `SELECT id, renewal_date, period_start_date, previous_maturity_date, new_maturity_date,
         payment_amount, interest_paid, late_payment_fee, principal_paid, principal_before, principal_after,
@@ -913,8 +960,8 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerUs
   }
 }
 
-async function getLoanRenewalHistory(id, ownerUserId) {
-  const ownerCondition = ownerUserId ? ' AND c.created_by = ?' : '';
+async function getLoanRenewalHistory(id, ownerShopId) {
+  const ownerCondition = ownerShopId ? ' AND l.gold_shop_id = ?' : '';
   const [rows] = await pool.execute(
     `SELECT r.id, r.renewal_date, r.period_start_date, r.previous_maturity_date, r.new_maturity_date,
       r.payment_amount, r.interest_paid, r.late_payment_fee, r.principal_paid, r.principal_before, r.principal_after,
@@ -924,17 +971,17 @@ async function getLoanRenewalHistory(id, ownerUserId) {
      JOIN loan_customers c ON c.id = l.customer_id
      WHERE r.loan_id = ?${ownerCondition}
      ORDER BY r.renewal_date DESC, r.id DESC`,
-    ownerUserId ? [id, ownerUserId] : [id]
+    ownerShopId ? [id, ownerShopId] : [id]
   );
   return rows;
 }
 
-async function getLoanById(id, ownerUserId) {
-  return getLoanByIdFrom(pool, id, ownerUserId);
+async function getLoanById(id, ownerShopId) {
+  return getLoanByIdFrom(pool, id, ownerShopId);
 }
 
-async function getLoanByIdFrom(connection, id, ownerUserId) {
-  const ownerCondition = ownerUserId ? ' AND c.created_by = ?' : '';
+async function getLoanByIdFrom(connection, id, ownerShopId) {
+  const ownerCondition = ownerShopId ? ' AND l.gold_shop_id = ?' : '';
   const [rows] = await connection.execute(
     `SELECT l.*, c.customer_code, c.full_name AS customer_name, c.mobile AS customer_mobile,
       c.address AS customer_address, c.city AS customer_city, c.district AS customer_district,
@@ -945,13 +992,13 @@ async function getLoanByIdFrom(connection, id, ownerUserId) {
       c.guarantor_relationship, c.guarantor_address, c.kyc_status AS customer_kyc_status
      FROM loans l JOIN loan_customers c ON c.id = l.customer_id
      WHERE l.id = ?${ownerCondition}`,
-    ownerUserId ? [id, ownerUserId] : [id]
+    ownerShopId ? [id, ownerShopId] : [id]
   );
   return rows[0] || null;
 }
 
-async function listLoansForCustomer(customerId, ownerUserId) {
-  const ownerCondition = ownerUserId ? ' AND c.created_by = ?' : '';
+async function listLoansForCustomer(customerId, ownerShopId) {
+  const ownerCondition = ownerShopId ? ' AND l.gold_shop_id = ?' : '';
   const [rows] = await pool.execute(
     `SELECT l.id, l.loan_number, l.customer_id, l.gold_pledge_number, l.jewellery_type, l.metal_type,
       l.gold_purity, l.net_gold_weight, l.principal_amount, l.outstanding_principal,
@@ -960,7 +1007,7 @@ async function listLoansForCustomer(customerId, ownerUserId) {
      FROM loans l JOIN loan_customers c ON c.id = l.customer_id
      WHERE l.customer_id = ?${ownerCondition}
      ORDER BY l.created_at DESC, l.id DESC`,
-    ownerUserId ? [customerId, ownerUserId] : [customerId]
+    ownerShopId ? [customerId, ownerShopId] : [customerId]
   );
   return rows;
 }
@@ -1010,12 +1057,33 @@ async function createLoan(loan, {
   let loanId;
   try {
     await connection.beginTransaction();
+    const [shopOwners] = await connection.execute(
+      'SELECT gold_shop_id FROM users WHERE user_id = ? FOR UPDATE',
+      [loan.created_by]
+    );
+    const goldShopId = shopOwners[0]?.gold_shop_id;
+    if (!goldShopId) {
+      const error = new Error('This admin account is not linked to a gold shop');
+      error.code = 'SHOP_NOT_LINKED';
+      throw error;
+    }
     const [customers] = await connection.execute(
-      'SELECT id, full_name FROM loan_customers WHERE id = ? FOR UPDATE',
+      `SELECT id, full_name, COALESCE(canonical_customer_id, id) AS canonical_id
+       FROM loan_customers WHERE id = ? FOR UPDATE`,
       [loan.customer_id]
     );
     if (!customers.length) {
       const error = new Error('Selected customer does not exist');
+      error.code = 'CUSTOMER_NOT_FOUND';
+      throw error;
+    }
+    const canonicalCustomerId = customers[0].canonical_id;
+    const [shopLinks] = await connection.execute(
+      "SELECT customer_id FROM customer_shops WHERE customer_id = ? AND shop_id = ? AND status = 'active' FOR UPDATE",
+      [canonicalCustomerId, goldShopId]
+    );
+    if (!shopLinks.length) {
+      const error = new Error('Selected customer is not linked to this gold shop');
       error.code = 'CUSTOMER_NOT_FOUND';
       throw error;
     }
@@ -1049,7 +1117,12 @@ async function createLoan(loan, {
        WHERE created_by = ? AND loan_number REGEXP '^GL-[0-9]{8}-[0-9]+$'`,
       [loan.created_by]
     );
-    const loanToInsert = { ...loan, outstanding_principal: loan.principal_amount };
+    const loanToInsert = {
+      ...loan,
+      customer_id: canonicalCustomerId,
+      gold_shop_id: goldShopId,
+      outstanding_principal: loan.principal_amount
+    };
     const fields = Object.keys(loanToInsert).filter((field) => field !== 'customer_id');
     const columns = ['loan_number', 'gold_pledge_number', 'customer_id', ...fields];
     const temporaryNumber = `TEMP-${crypto.randomUUID()}`;
@@ -1057,7 +1130,7 @@ async function createLoan(loan, {
     const [result] = await connection.execute(
       `INSERT INTO loans (${columns.map((field) => `\`${field}\``).join(', ')})
        VALUES (${columns.map(() => '?').join(', ')})`,
-      [temporaryNumber, temporaryPledgeNumber, loan.customer_id, ...fields.map((field) => loanToInsert[field])]
+      [temporaryNumber, temporaryPledgeNumber, canonicalCustomerId, ...fields.map((field) => loanToInsert[field])]
     );
     loanId = result.insertId;
     const loanNumber = `GL-${loan.loan_date.replaceAll('-', '')}-${String(Number(loanSequences[0]?.max_number || 0) + 1).padStart(6, '0')}`;
@@ -1090,8 +1163,8 @@ async function createLoan(loan, {
   }
 }
 
-async function updateLoan(id, loan, ownerUserId) {
-  const existingLoan = await getLoanById(id, ownerUserId);
+async function updateLoan(id, loan, ownerShopId) {
+  const existingLoan = await getLoanById(id, ownerShopId);
   if (!existingLoan) return null;
   const originalPrincipal = Number(existingLoan.principal_amount);
   const revisedPrincipal = Number(loan.principal_amount);
@@ -1101,13 +1174,13 @@ async function updateLoan(id, loan, ownerUserId) {
     outstanding_principal: Math.max(0, currentBalance + revisedPrincipal - originalPrincipal).toFixed(2)
   };
   const fields = Object.keys(revisedLoan);
-  if (ownerUserId) {
+  if (ownerShopId) {
     await pool.execute(
       `UPDATE loans l
        JOIN loan_customers c ON c.id = l.customer_id
        SET ${fields.map((field) => `l.\`${field}\` = ?`).join(', ')}
-       WHERE l.id = ? AND c.created_by = ?`,
-      [...fields.map((field) => revisedLoan[field]), id, ownerUserId]
+       WHERE l.id = ? AND l.gold_shop_id = ?`,
+      [...fields.map((field) => revisedLoan[field]), id, ownerShopId]
     );
   } else {
     await pool.execute(
@@ -1115,16 +1188,16 @@ async function updateLoan(id, loan, ownerUserId) {
       [...fields.map((field) => revisedLoan[field]), id]
     );
   }
-  return getLoanById(id, ownerUserId);
+  return getLoanById(id, ownerShopId);
 }
 
-async function deleteLoan(id, ownerUserId) {
-  const [result] = ownerUserId
+async function deleteLoan(id, ownerShopId) {
+  const [result] = ownerShopId
     ? await pool.execute(
       `DELETE l FROM loans l
        JOIN loan_customers c ON c.id = l.customer_id
-       WHERE l.id = ? AND c.created_by = ?`,
-      [id, ownerUserId]
+       WHERE l.id = ? AND l.gold_shop_id = ?`,
+      [id, ownerShopId]
     )
     : await pool.execute('DELETE FROM loans WHERE id = ?', [id]);
   return result.affectedRows > 0;

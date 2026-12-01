@@ -5,8 +5,13 @@ const { pool } = require('../src/config/db');
 const { insertUser } = require('../src/modules/authModule');
 const {
   createLoanCustomer,
+  canAccessLoanCustomerPhoto,
   deleteLoanCustomer,
   getLoanCustomerById,
+  getLoanCustomerDocumentById,
+  getLoanCustomerDocumentByRef,
+  linkExistingLoanCustomer,
+  listLoanCustomerDocuments,
   listLoanCustomers,
   updateLoanCustomer
 } = require('../src/modules/loanCustomerModule');
@@ -19,11 +24,11 @@ const {
 test('describes duplicate customer account fields clearly', () => {
   assert.equal(
     duplicateCustomerAccountMessage(new Error("Duplicate entry '9876543210' for key 'users.phone'")),
-    'This mobile number is already registered. Use a different mobile number.'
+    'An account already uses this email or mobile number. Verify the customer identity before registering again.'
   );
   assert.equal(
     duplicateCustomerAccountMessage(new Error("Duplicate entry 'customer@example.com' for key 'users.email'")),
-    'This email address is already registered. Use a different email address.'
+    'An account already uses this email or mobile number. Verify the customer identity before registering again.'
   );
   assert.equal(
     duplicateCustomerAccountMessage(new Error('Duplicate account')),
@@ -49,7 +54,11 @@ test('stores the creating admin UUID in both customer audit fields', async () =>
     async rollback() {},
     release() {},
     async execute(sql, values) {
-      if (sql.includes('SELECT id FROM users')) return [[], []];
+      if (sql.includes('SELECT user_id, gold_shop_id FROM users')) {
+        return [[{ user_id: adminUserId, gold_shop_id: 1 }], []];
+      }
+      if (sql.includes('FROM loan_customers') && sql.includes('FOR UPDATE')) return [[], []];
+      if (sql.includes('FROM users') && sql.includes('WHERE username = ?')) return [[], []];
       if (sql.startsWith('INSERT INTO users')) {
         insertedUserValues = values;
         return [{ insertId: 14 }, []];
@@ -97,7 +106,13 @@ test('creates a customer when another account already uses the same full name', 
     async rollback() {},
     release() {},
     async execute(sql, values) {
-      if (sql.includes('SELECT id FROM users WHERE username')) return [[{ id: 14 }], []];
+      if (sql.includes('SELECT user_id, gold_shop_id FROM users')) {
+        return [[{ user_id: 'admin-one', gold_shop_id: 1 }], []];
+      }
+      if (sql.includes('FROM loan_customers') && sql.includes('FOR UPDATE')) return [[], []];
+      if (sql.includes('FROM users') && sql.includes('WHERE username = ?')) {
+        return [[{ id: 14, username: 'Gold Customer', email: 'other@example.com', phone: '1234567890' }], []];
+      }
       if (sql.startsWith('INSERT INTO users')) {
         insertedUserValues = values;
         return [{ insertId: 15 }, []];
@@ -145,11 +160,12 @@ test('numbers customer codes independently for each admin', async () => {
       async rollback() {},
       release() {},
       async execute(sql, values) {
-        if (sql.includes('SELECT user_id FROM users WHERE user_id')) {
+        if (sql.includes('SELECT user_id, gold_shop_id FROM users')) {
           ownerUserId = values[0];
-          return [[], []];
+          return [[{ user_id: ownerUserId, gold_shop_id: ownerUserId === 'admin-one' ? 1 : 2 }], []];
         }
-        if (sql.includes('SELECT id FROM users')) return [[], []];
+        if (sql.includes('FROM loan_customers') && sql.includes('FOR UPDATE')) return [[], []];
+        if (sql.includes('FROM users') && sql.includes('WHERE username = ?')) return [[], []];
         if (sql.startsWith('INSERT INTO users')) return [{ insertId: 100 }, []];
         if (sql.includes('SELECT COALESCE(MAX(')) {
           return [[{ max_code: nextCodeByAdmin.get(values[0]) || 0 }], []];
@@ -191,27 +207,293 @@ test('scopes loan customer reads and mutations to the creating admin', async () 
   const calls = [];
   pool.execute = async (sql, values) => {
     calls.push({ sql, values });
+    if (sql.includes('COALESCE(canonical_customer_id, id)')) return [[{ id: 25 }], []];
     if (sql.includes('SELECT')) return [[], []];
     return [{ affectedRows: 1 }, []];
   };
 
   try {
     await listLoanCustomers('', {}, adminUserId);
-    assert.match(calls[0].sql, /created_by = \?/);
-    assert.equal(calls[0].values[calls[0].values.length - 1], adminUserId);
+    assert.match(calls[0].sql, /customer_shops/);
+    assert.deepEqual(calls[0].values.slice(-2), [adminUserId, adminUserId]);
 
     await getLoanCustomerById(25, adminUserId);
-    assert.match(calls[1].sql, /WHERE id = \? AND created_by = \?/);
-    assert.deepEqual(calls[1].values, [25, adminUserId]);
+    assert.match(calls[1].sql, /WHERE id = COALESCE/);
+    assert.deepEqual(calls[1].values, [25, 25, adminUserId, adminUserId]);
 
     await updateLoanCustomer(25, { full_name: 'Updated Customer' }, adminUserId, adminUserId);
-    assert.match(calls[2].sql, /updated_by = \?[\s\S]*WHERE id = \? AND created_by = \?/);
-    assert.deepEqual(calls[2].values, ['Updated Customer', adminUserId, 25, adminUserId]);
+    assert.match(calls[3].sql, /updated_by = \?[\s\S]*WHERE id = \? AND \([\s\S]*customer_shops/);
+    assert.deepEqual(calls[3].values, ['Updated Customer', adminUserId, 25, adminUserId, adminUserId]);
 
     await deleteLoanCustomer(25, adminUserId);
-    assert.match(calls[4].sql, /DELETE FROM loan_customers WHERE id = \? AND created_by = \?/);
-    assert.deepEqual(calls[4].values, [25, adminUserId]);
+    assert.match(calls[6].sql, /SELECT gold_shop_id FROM users/);
+    assert.deepEqual(calls[6].values, [adminUserId]);
   } finally {
+    pool.execute = originalExecute;
+  }
+});
+
+test('scopes customer KYC document queries to the linked shop', async (context) => {
+  const originalExecute = pool.execute;
+  const statements = [];
+  pool.execute = async (sql, values) => {
+    statements.push({ sql, values });
+    return [[], []];
+  };
+  context.after(() => { pool.execute = originalExecute; });
+
+  await listLoanCustomerDocuments(25, 7);
+  await getLoanCustomerDocumentById(41, 7);
+  await getLoanCustomerDocumentByRef('/api/loan-customers/documents/example.pdf', 'admin-seven');
+  await canAccessLoanCustomerPhoto('/api/loan-customers/photos/example.webp', 'admin-seven');
+
+  assert.match(statements[0].sql, /customer_id = \? AND shop_id = \?/);
+  assert.deepEqual(statements[0].values, [25, 7]);
+  assert.match(statements[1].sql, /id = \? AND shop_id = \?/);
+  assert.deepEqual(statements[1].values, [41, 7]);
+  assert.match(statements[2].sql, /document\.shop_id = \([\s\S]*shop_customer\.status = 'active'/);
+  assert.deepEqual(statements[2].values, [
+    '/api/loan-customers/documents/example.pdf',
+    'admin-seven',
+    'admin-seven'
+  ]);
+  assert.match(statements[3].sql, /customer_shops shop_customer/);
+  assert.deepEqual(statements[3].values, [
+    '/api/loan-customers/photos/example.webp',
+    '/api/loan-customers/photos/example.webp',
+    'admin-seven',
+    'admin-seven'
+  ]);
+});
+
+test('links the concurrently-created customer after a duplicate global account insert', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const originalExecute = pool.execute;
+  let identityLookups = 0;
+  let customerLinkCreated = false;
+  const profile = {
+    id: 25,
+    full_name: 'Dhivakar',
+    mobile: '+91 9876543210',
+    email: 'legacy@example.com',
+    account_email: 'dhiva@example.com',
+    account_phone: '9876543210'
+  };
+
+  pool.getConnection = async () => ({
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql) {
+      if (sql.includes('SELECT user_id, gold_shop_id FROM users')) {
+        return [[{ user_id: 'admin-b', gold_shop_id: 2 }], []];
+      }
+      if (sql.includes('SELECT gold_shop_id FROM users WHERE user_id = ?')) {
+        return [[{ gold_shop_id: 2 }], []];
+      }
+      if (sql.includes('FROM loan_customers') && sql.includes('canonical_customer_id IS NULL')) {
+        identityLookups += 1;
+        return [identityLookups === 1 ? [] : [profile], []];
+      }
+      if (sql.includes('FROM users') && sql.includes('WHERE username = ?')) return [[], []];
+      if (sql.startsWith('INSERT INTO users')) {
+        const error = new Error("Duplicate entry 'dhiva@example.com' for key 'users.email'");
+        error.code = 'ER_DUP_ENTRY';
+        throw error;
+      }
+      if (sql.includes('INSERT INTO customer_shops')) {
+        customerLinkCreated = true;
+        return [{ affectedRows: 1 }, []];
+      }
+      throw new Error(`Unexpected statement: ${sql}`);
+    }
+  });
+  pool.execute = async (sql) => {
+    if (sql.includes('FROM loan_customers') && sql.includes('WHERE id = COALESCE')) return [[profile], []];
+    throw new Error(`Unexpected pool statement: ${sql}`);
+  };
+  context.after(() => {
+    pool.getConnection = originalGetConnection;
+    pool.execute = originalExecute;
+  });
+
+  const customer = await createLoanCustomer(
+    {
+      full_name: 'Dhiva',
+      mobile: '9876543210',
+      email: 'dhiva@example.com',
+      gender: 'Female'
+    },
+    'Dhiva',
+    'customer-pass-123',
+    'admin-b'
+  );
+
+  assert.equal(customer.linked_existing, true);
+  assert.equal(customer.id, profile.id);
+  assert.equal(customerLinkCreated, true);
+  assert.equal(identityLookups, 2);
+});
+
+test('links one customer identity to Shops A-D without creating duplicate login accounts', async () => {
+  const originalGetConnection = pool.getConnection;
+  const originalExecute = pool.execute;
+  const shopByAdmin = new Map([
+    ['admin-a', 1],
+    ['admin-b', 2],
+    ['admin-c', 3],
+    ['admin-d', 4]
+  ]);
+  const customers = [];
+  const users = [];
+  const links = new Set();
+  const loans = [];
+  const documents = [];
+  let nextCustomerId = 1;
+  let nextUserId = 1;
+
+  pool.getConnection = async () => ({
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql, values = []) {
+      if (sql.includes('SELECT user_id, gold_shop_id FROM users')) {
+        return [[{ user_id: values[0], gold_shop_id: shopByAdmin.get(values[0]) }], []];
+      }
+      if (sql.includes('SELECT gold_shop_id FROM users WHERE user_id = ?')) {
+        return [[{ gold_shop_id: shopByAdmin.get(values[0]) }], []];
+      }
+      if (sql.includes('FROM loan_customers WHERE id = ? FOR UPDATE')) {
+        const customer = customers.find((item) => item.id === Number(values[0]));
+        return [customer ? [customer] : [], []];
+      }
+      if (sql.includes('FROM loan_customers') && sql.includes('FOR UPDATE')) {
+        const [mobile, email] = values;
+        return [customers.filter((customer) => !customer.canonical_customer_id && (
+          customer.mobile === mobile || (email && customer.email.toLowerCase() === email)
+        )), []];
+      }
+      if (sql.includes('SELECT id, username, email, phone FROM users')) {
+        const [username, email, phone] = values;
+        return [users.filter((user) =>
+          user.username === username || user.email === email || user.phone === phone
+        ), []];
+      }
+      if (sql.startsWith('INSERT INTO users')) {
+        const [userId, username, name, email, phone] = values;
+        users.push({ id: nextUserId, user_id: userId, username, name, email, phone });
+        return [{ insertId: nextUserId++ }, []];
+      }
+      if (sql.includes('SELECT COALESCE(MAX(')) return [[{ max_code: 0 }], []];
+      if (sql.startsWith('INSERT INTO loan_customers')) {
+        const columns = sql.match(/\(([\s\S]*?)\)\s*VALUES/)[1]
+          .split(',').map((field) => field.replace(/`/g, '').trim());
+        const customer = Object.fromEntries(columns.map((field, index) => [field, values[index]]));
+        customer.id = nextCustomerId++;
+        customer.customer_code = null;
+        customers.push(customer);
+        return [{ insertId: customer.id }, []];
+      }
+      if (sql.startsWith('UPDATE loan_customers SET customer_code')) {
+        const customer = customers.find((item) => item.id === Number(values[1]));
+        customer.customer_code = values[0];
+        return [{ affectedRows: 1 }, []];
+      }
+      if (sql.includes('customer_shops') && sql.includes('INSERT')) {
+        if (sql.includes('SELECT ?, gold_shop_id, linked_by')) {
+          for (const aliasId of values.slice(1).map(Number)) {
+            for (const key of Array.from(links)) {
+              const [customerId, shopId] = key.split(':').map(Number);
+              if (customerId === aliasId) links.add(`${values[0]}:${shopId}`);
+            }
+          }
+          return [{ affectedRows: 1 }, []];
+        }
+        const key = `${values[0]}:${values[1]}`;
+        const alreadyLinked = links.has(key);
+        links.add(key);
+        return [{ affectedRows: alreadyLinked ? 0 : 1 }, []];
+      }
+      if (sql.startsWith('UPDATE loans SET customer_id')) {
+        for (const loan of loans) {
+          if (values.slice(1).map(Number).includes(loan.customer_id)) loan.customer_id = Number(values[0]);
+        }
+        return [{ affectedRows: 1 }, []];
+      }
+      if (sql.startsWith('UPDATE loan_customer_documents SET customer_id')) {
+        for (const document of documents) {
+          if (values.slice(1).map(Number).includes(document.customer_id)) document.customer_id = Number(values[0]);
+        }
+        return [{ affectedRows: 1 }, []];
+      }
+      if (sql.startsWith('UPDATE loan_customers SET canonical_customer_id')) {
+        for (const aliasId of values.slice(2).map(Number)) {
+          const alias = customers.find((item) => item.id === aliasId);
+          alias.canonical_customer_id = Number(values[0]);
+        }
+        return [{ affectedRows: values.length - 2 }, []];
+      }
+      throw new Error(`Unexpected statement: ${sql}`);
+    }
+  });
+  pool.execute = async (sql, values = []) => {
+    if (sql.includes('FROM loan_customers WHERE id = ?')) {
+      const customer = customers.find((item) => item.id === Number(values[0]));
+      if (!customer) return [[], []];
+      if (values.length > 1) {
+        const shopId = shopByAdmin.get(values[values.length - 2]);
+        if (!links.has(`${customer.id}:${shopId}`)) return [[], []];
+      }
+      return [[customer], []];
+    }
+    throw new Error(`Unexpected pool statement: ${sql}`);
+  };
+
+  try {
+    const identity = {
+      full_name: 'Dhivakar',
+      mobile: '9876543210',
+      email: 'dhivakar@gmail.com',
+      gender: 'Male'
+    };
+    const firstCustomer = await createLoanCustomer(identity, 'Dhivakar', 'customer-pass-123', 'admin-a');
+    assert.equal(firstCustomer.id, 1);
+    for (const [id, shopId] of [[2, 2], [3, 3]]) {
+      customers.push({
+        ...identity,
+        id,
+        user_id: id + 10,
+        created_by: `admin-${String.fromCharCode(95 + shopId)}`,
+        canonical_customer_id: null
+      });
+      links.add(`${id}:${shopId}`);
+    }
+    loans.push({ id: 101, customer_id: 2 }, { id: 102, customer_id: 3 });
+    documents.push({ id: 201, customer_id: 2 }, { id: 202, customer_id: 3 });
+    for (const adminId of ['admin-b', 'admin-c', 'admin-d']) {
+      const linkedCustomer = await createLoanCustomer(
+        identity,
+        'Dhivakar',
+        'customer-pass-123',
+        adminId
+      );
+      assert.equal(linkedCustomer.linked_existing, true);
+      assert.equal(String(linkedCustomer.id), String(firstCustomer.id));
+      const result = await linkExistingLoanCustomer(firstCustomer.id, identity, adminId);
+      assert.equal(String(result.customer.id), String(firstCustomer.id));
+    }
+    assert.equal(customers.length, 3);
+    assert.equal(users.length, 1);
+    assert.deepEqual(Array.from(links).filter((key) => key.startsWith('1:')).sort(), [
+      '1:1', '1:2', '1:3', '1:4'
+    ]);
+    assert.deepEqual(customers.slice(1).map((customer) => customer.canonical_customer_id), [1, 1]);
+    assert.deepEqual(loans.map((loan) => loan.customer_id), [1, 1]);
+    assert.deepEqual(documents.map((document) => document.customer_id), [1, 1]);
+  } finally {
+    pool.getConnection = originalGetConnection;
     pool.execute = originalExecute;
   }
 });

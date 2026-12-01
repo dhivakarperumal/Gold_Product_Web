@@ -11,6 +11,7 @@ const USER_COLUMNS = `
   name,
   email,
   phone,
+  gold_shop_id,
   role,
   CASE WHEN status = 'active' THEN 'Active' ELSE 'Inactive' END AS status,
   created_at

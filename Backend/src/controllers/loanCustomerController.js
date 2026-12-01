@@ -1,13 +1,16 @@
 const {
   addLoanCustomerDocuments,
+  canAccessLoanCustomerPhoto,
   createLoanCustomer,
   deleteLoanCustomer,
   deleteLoanCustomerDocument,
   getLoanCustomerDocumentById,
   getLoanCustomerDocumentByRef,
   getLoanCustomerById,
+  linkExistingLoanCustomer,
   listLoanCustomerDocuments,
   listLoanCustomers,
+  searchExistingLoanCustomers,
   updateLoanCustomer
 } = require('../modules/loanCustomerModule');
 const { parseDateRange } = require('../utils/dateRange');
@@ -119,8 +122,9 @@ function normalizeCustomerUsername(value) {
 
 function duplicateCustomerAccountMessage(error) {
   const detail = String(error.message || '').toLowerCase();
-  if (detail.includes('phone')) return 'This mobile number is already registered. Use a different mobile number.';
-  if (detail.includes('email')) return 'This email address is already registered. Use a different email address.';
+  if (detail.includes('phone') || detail.includes('email')) {
+    return 'An account already uses this email or mobile number. Verify the customer identity before registering again.';
+  }
   if (detail.includes('username')) return 'Could not create a customer login username. Please try again.';
   return 'This customer account name, email, or mobile number is already registered.';
 }
@@ -133,6 +137,11 @@ function getCustomerOwnerUserId(req) {
   return req.adminUser.role === 'superadmin' ? undefined : req.adminUser.user_id;
 }
 
+function getCustomerOwnerShopId(req) {
+  if (req.adminUser.role === 'superadmin') return undefined;
+  return req.adminUser.gold_shop_id || -1;
+}
+
 async function getCustomers(req, res, next) {
   const range = parseDateRange(req.query);
   if (range.error) return res.status(400).json({ message: range.error });
@@ -143,6 +152,46 @@ async function getCustomers(req, res, next) {
       getCustomerOwnerUserId(req)
     ));
   } catch (error) {
+    return next(error);
+  }
+}
+
+async function getExistingCustomerMatches(req, res, next) {
+  const mobile = String(req.query.mobile || '').trim();
+  const email = String(req.query.email || '').trim();
+  if (!mobile && !email) {
+    return res.status(400).json({ message: 'Enter a mobile number or email address to search' });
+  }
+  try {
+    return res.json(await searchExistingLoanCustomers({ mobile, email }));
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function postLinkExistingCustomer(req, res, next) {
+  const customerId = String(req.body?.customer_id || '');
+  if (!validId(customerId)) return res.status(400).json({ message: 'Customer ID is invalid' });
+  const fullName = String(req.body?.full_name || '').trim();
+  const mobile = String(req.body?.mobile || '').trim();
+  const email = String(req.body?.email || '').trim();
+  if (!fullName || !mobile) {
+    return res.status(400).json({ message: 'Customer name and mobile are required to verify the match' });
+  }
+  try {
+    const result = await linkExistingLoanCustomer(
+      customerId,
+      { full_name: fullName, mobile, email },
+      req.adminUser.user_id
+    );
+    return res.status(result.already_linked ? 200 : 201).json(result);
+  } catch (error) {
+    if (error.code === 'CUSTOMER_IDENTITY_MISMATCH') {
+      return res.status(409).json({ message: error.message });
+    }
+    if (error.code === 'SHOP_NOT_LINKED') {
+      return res.status(403).json({ message: error.message });
+    }
     return next(error);
   }
 }
@@ -164,17 +213,41 @@ async function postCustomer(req, res, next) {
   const { username, error: usernameError } = normalizeCustomerUsername(customer.full_name);
   if (usernameError) return res.status(400).json({ message: usernameError });
   const password = typeof req.body.password === 'string' ? req.body.password : customer.mobile;
-  if (password.length < 8) {
-    return res.status(400).json({ message: 'Password must be at least 8 characters' });
-  }
   try {
-    return res.status(201).json(await createLoanCustomer(
+    const savedCustomer = await createLoanCustomer(
       customer,
       username,
       password,
       req.adminUser.user_id
-    ));
+    );
+    return res.status(savedCustomer.linked_existing ? 200 : 201).json(savedCustomer);
   } catch (createError) {
+    if (createError.code === 'EXISTING_CUSTOMER_FOUND') {
+      return res.status(409).json({
+        code: createError.code,
+        message: 'Existing customer found. Verify the customer details and link this profile to your shop.',
+        existing_customer: createError.existing_customer
+      });
+    }
+    if (createError.code === 'CUSTOMER_CONTACT_CONFLICT') {
+      return res.status(409).json({
+        code: createError.code,
+        message: 'The mobile number or email matches an existing profile, but the contact details do not match. Verify the customer identity before continuing.'
+      });
+    }
+    if (createError.code === 'DUPLICATE_EMAIL' || createError.code === 'DUPLICATE_PHONE') {
+      return res.status(409).json({
+        message: createError.code === 'DUPLICATE_EMAIL'
+          ? 'This email belongs to a different customer account. Verify the customer identity before continuing.'
+          : 'This mobile number belongs to a different customer account. Verify the customer identity before continuing.'
+      });
+    }
+    if (createError.code === 'SHOP_NOT_LINKED') {
+      return res.status(403).json({ message: createError.message });
+    }
+    if (createError.code === 'INVALID_CUSTOMER_PASSWORD') {
+      return res.status(400).json({ message: createError.message });
+    }
     if (createError.code === 'ER_DUP_ENTRY') {
       return res.status(409).json({ message: duplicateCustomerAccountMessage(createError) });
     }
@@ -202,6 +275,9 @@ async function getCustomerPhoto(req, res, next) {
   const filePath = getLoanCustomerPhotoPath(photoUrl);
   if (!filePath) return res.status(400).json({ message: 'Photo reference is invalid' });
   try {
+    if (!await canAccessLoanCustomerPhoto(photoUrl, getCustomerOwnerUserId(req))) {
+      return res.status(404).json({ message: 'Customer photo not found' });
+    }
     if (!fs.existsSync(filePath)) return res.status(404).json({ message: 'Customer photo not found' });
     return res.sendFile(filePath, (error) => {
       if (error && !res.headersSent) next(error);
@@ -217,7 +293,7 @@ async function getCustomerDocuments(req, res, next) {
     if (!await getLoanCustomerById(req.params.id, getCustomerOwnerUserId(req))) {
       return res.status(404).json({ message: 'Customer not found' });
     }
-    return res.json(await listLoanCustomerDocuments(req.params.id));
+    return res.json(await listLoanCustomerDocuments(req.params.id, getCustomerOwnerShopId(req)));
   } catch (error) {
     return next(error);
   }
@@ -264,7 +340,11 @@ async function postCustomerDocuments(req, res, next) {
       mime_type: file.mimetype,
       file_size: file.size
     }));
-    const saved = await addLoanCustomerDocuments(req.params.id, documents);
+    const saved = await addLoanCustomerDocuments(
+      req.params.id,
+      documents,
+      getCustomerOwnerShopId(req)
+    );
     documentsPersisted = true;
     await removeLoanCustomerDocuments(saved.replacedDocuments);
     return res.status(201).json(saved.documents);
@@ -298,11 +378,17 @@ async function removeCustomerDocument(req, res, next) {
   if (!validId(req.params.documentId)) return res.status(400).json({ message: 'Document ID is invalid' });
   try {
     const customer = await getLoanCustomerById(req.params.id, getCustomerOwnerUserId(req));
-    const document = await getLoanCustomerDocumentById(req.params.documentId);
+    const document = await getLoanCustomerDocumentById(
+      req.params.documentId,
+      getCustomerOwnerShopId(req)
+    );
     if (!customer || !document || String(document.customer_id) !== String(req.params.id)) {
       return res.status(404).json({ message: 'Customer document not found' });
     }
-    if (!await deleteLoanCustomerDocument(req.params.documentId)) {
+    if (!await deleteLoanCustomerDocument(
+      req.params.documentId,
+      getCustomerOwnerShopId(req)
+    )) {
       return res.status(404).json({ message: 'Customer document not found' });
     }
     await removeLoanCustomerDocuments([document]);
@@ -373,17 +459,22 @@ async function removeCustomer(req, res, next) {
     const ownerUserId = getCustomerOwnerUserId(req);
     const customer = await getLoanCustomerById(req.params.id, ownerUserId);
     if (!customer) return res.status(404).json({ message: 'Customer not found' });
-    const documents = await listLoanCustomerDocuments(req.params.id);
+    const documents = await listLoanCustomerDocuments(
+      req.params.id,
+      getCustomerOwnerShopId(req)
+    );
     if (!await deleteLoanCustomer(req.params.id, ownerUserId)) {
       return res.status(404).json({ message: 'Customer not found' });
     }
-    for (const reference of new Set(
-      [customer.photo_url, customer.guarantor_photo_url].filter(Boolean)
-    )) {
-      await removeLoanCustomerPhoto(reference);
+    if (!await getLoanCustomerById(req.params.id)) {
+      for (const reference of new Set(
+        [customer.photo_url, customer.guarantor_photo_url].filter(Boolean)
+      )) {
+        await removeLoanCustomerPhoto(reference);
+      }
+      await removeLoanCustomerDocuments(documents);
     }
-    await removeLoanCustomerDocuments(documents);
-    return res.json({ message: 'Customer deleted successfully' });
+    return res.json({ message: 'Customer removed from this shop successfully' });
   } catch (error) {
     if (error.code === 'ER_ROW_IS_REFERENCED_2') {
       return res.status(409).json({ message: 'This customer has loan records and cannot be deleted.' });
@@ -394,6 +485,7 @@ async function removeCustomer(req, res, next) {
 
 module.exports = {
   getCustomerById,
+  getExistingCustomerMatches,
   getCustomerById,
   getCustomerDocument,
   getCustomerDocuments,
@@ -403,6 +495,7 @@ module.exports = {
   normalizeCustomer,
   normalizeCustomerUsername,
   postCustomer,
+  postLinkExistingCustomer,
   postCustomerDocuments,
   postCustomerPhoto,
   putCustomer,
