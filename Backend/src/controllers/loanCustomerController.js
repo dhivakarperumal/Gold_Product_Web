@@ -183,11 +183,11 @@ async function postCustomer(req, res, next) {
 }
 
 async function postCustomerPhoto(req, res, next) {
-  if (!req.file) return res.status(400).json({ message: 'Choose a PNG or JPG photo' });
+  if (!req.file) return res.status(400).json({ message: 'Choose a JPG, PNG, or WEBP photo' });
   try {
     if (!isValidLoanCustomerPhoto(req.file.path, req.file.mimetype)) {
       await fs.promises.unlink(req.file.path);
-      return res.status(400).json({ message: 'The uploaded file is not a valid PNG or JPG image' });
+      return res.status(400).json({ message: 'The uploaded file is not a valid JPG, PNG, or WEBP image' });
     }
     return res.status(201).json({
       photo_url: `/api/loan-customers/photos/${req.file.filename}`

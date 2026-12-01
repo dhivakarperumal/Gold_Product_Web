@@ -277,17 +277,18 @@ test('requires only customer name, mobile, and gender', () => {
 
 test('accepts and validates customer and guarantor photo references', () => {
   const photoUrl = '/api/loan-customers/photos/27d248e2-50a3-4f3b-aba8-6735bafb40a3.jpg';
+  const guarantorPhotoUrl = '/api/loan-customers/photos/27d248e2-50a3-4f3b-aba8-6735bafb40a3.webp';
   const { customer, error } = normalizeCustomer({
     full_name: 'Gold Customer',
     mobile: '9876543210',
     gender: 'Female',
     photo_url: photoUrl,
-    guarantor_photo_url: photoUrl
+    guarantor_photo_url: guarantorPhotoUrl
   });
 
   assert.equal(error, undefined);
   assert.equal(customer.photo_url, photoUrl);
-  assert.equal(customer.guarantor_photo_url, photoUrl);
+  assert.equal(customer.guarantor_photo_url, guarantorPhotoUrl);
   assert.equal(
     normalizeCustomer({
       full_name: 'Gold Customer',

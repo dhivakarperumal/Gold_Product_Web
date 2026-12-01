@@ -39,6 +39,7 @@ export default function LoanCustomerDetails() {
   const [documents, setDocuments] = useState([]);
   const [loans, setLoans] = useState([]);
   const [photoPreview, setPhotoPreview] = useState({ reference: "", url: "" });
+  const [guarantorPhotoPreview, setGuarantorPhotoPreview] = useState({ reference: "", url: "" });
   const [unavailablePhotoRef, setUnavailablePhotoRef] = useState("");
   const [loading, setLoading] = useState(true);
   const [openingDocument, setOpeningDocument] = useState("");
@@ -89,6 +90,26 @@ export default function LoanCustomerDetails() {
     };
   }, [customer?.photo_url]);
 
+  useEffect(() => {
+    const photoReference = customer?.guarantor_photo_url;
+    if (!photoReference) return undefined;
+    let active = true;
+    let objectUrl = "";
+    getPrivateFile(photoReference, { responseType: "blob" })
+      .then(({ data }) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(data);
+        setGuarantorPhotoPreview({ reference: photoReference, url: objectUrl });
+      })
+      .catch((error) => {
+        console.error("Failed to load guarantor profile photo:", error);
+      });
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [customer?.guarantor_photo_url]);
+
   const openDocument = async (document) => {
     setOpeningDocument(String(document.id));
     try {
@@ -125,6 +146,9 @@ export default function LoanCustomerDetails() {
   const address = [customer.address, customer.city, customer.district, customer.state, customer.pincode].filter(Boolean).join(", ");
   const activeLoans = loans.filter((loan) => loan.loan_status === "Active");
   const photoUrl = photoPreview.reference === customer.photo_url ? photoPreview.url : "";
+  const guarantorPhotoUrl = guarantorPhotoPreview.reference === customer.guarantor_photo_url
+    ? guarantorPhotoPreview.url
+    : "";
 
   return (
     <main className="mx-auto max-w-[1400px] space-y-5 p-3 text-slate-800 sm:p-5">
@@ -199,6 +223,18 @@ export default function LoanCustomerDetails() {
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-100 text-sky-700"><FiShield /></span>
           Guarantor / Surety Details
         </h2>
+        {customer.guarantor_photo_url && (
+          <div className="mb-4 flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-sky-50 text-xl font-bold text-sky-700">
+              {guarantorPhotoUrl ? (
+                <img src={guarantorPhotoUrl} alt={`${customer.guarantor_name || "Guarantor"} profile`} className="h-full w-full object-cover" />
+              ) : (
+                customer.guarantor_name?.trim().charAt(0).toUpperCase() || <FiUser />
+              )}
+            </div>
+            <p className="text-sm font-bold text-slate-700">Guarantor Profile Photo</p>
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <Detail label="Guarantor Name" value={customer.guarantor_name} />
           <Detail label="Guarantor Mobile" value={customer.guarantor_mobile} />
