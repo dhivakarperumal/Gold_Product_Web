@@ -36,6 +36,7 @@ test('stores the creating admin UUID in both customer audit fields', async () =>
   const originalExecute = pool.execute;
   const adminUserId = '2c9f163f-e700-11f1-8318-51021565bd83';
   let insertedCustomerValues;
+  let insertedUserValues;
   let assignedCustomerCode;
 
   pool.getConnection = async () => ({
@@ -45,7 +46,10 @@ test('stores the creating admin UUID in both customer audit fields', async () =>
     release() {},
     async execute(sql, values) {
       if (sql.includes('SELECT id FROM users')) return [[], []];
-      if (sql.startsWith('INSERT INTO users')) return [{ insertId: 14 }, []];
+      if (sql.startsWith('INSERT INTO users')) {
+        insertedUserValues = values;
+        return [{ insertId: 14 }, []];
+      }
       if (sql.startsWith('INSERT INTO loan_customers')) {
         insertedCustomerValues = values;
         return [{ insertId: 25 }, []];
@@ -70,6 +74,7 @@ test('stores the creating admin UUID in both customer audit fields', async () =>
     assert.equal(customer.created_by, adminUserId);
     assert.equal(customer.updated_by, adminUserId);
     assert.equal(assignedCustomerCode, 'CUS-000001');
+    assert.equal(insertedUserValues[3], 'loan-customer-9876543210@customers.invalid');
   } finally {
     pool.getConnection = originalGetConnection;
     pool.execute = originalExecute;
@@ -204,13 +209,45 @@ test('identifies which customer phone field is invalid', () => {
   assert.equal(error, 'Enter a valid guarantor mobile number');
 });
 
-test('requires a customer photo', () => {
-  const { error } = normalizeCustomer({
+test('requires only customer name, mobile, and gender', () => {
+  const { customer, error } = normalizeCustomer({
     full_name: 'Gold Customer',
-    mobile: '9876543210'
+    mobile: '9876543210',
+    gender: 'Female'
   });
 
-  assert.equal(error, 'Customer photo is required');
+  assert.equal(error, undefined);
+  assert.equal(customer.email, null);
+  assert.equal(customer.photo_url, null);
+  assert.equal(customer.guarantor_photo_url, null);
+  assert.equal(customer.gender, 'Female');
+  assert.equal(customer.guarantor_name, null);
+  assert.deepEqual(normalizeCustomer({ mobile: '9876543210' }).error, 'Customer name and primary mobile are required');
+  assert.deepEqual(normalizeCustomer({ full_name: 'Gold Customer', mobile: '9876543210' }).error, 'Gender is required');
+});
+
+test('accepts and validates customer and guarantor photo references', () => {
+  const photoUrl = '/api/loan-customers/photos/27d248e2-50a3-4f3b-aba8-6735bafb40a3.jpg';
+  const { customer, error } = normalizeCustomer({
+    full_name: 'Gold Customer',
+    mobile: '9876543210',
+    gender: 'Female',
+    photo_url: photoUrl,
+    guarantor_photo_url: photoUrl
+  });
+
+  assert.equal(error, undefined);
+  assert.equal(customer.photo_url, photoUrl);
+  assert.equal(customer.guarantor_photo_url, photoUrl);
+  assert.equal(
+    normalizeCustomer({
+      full_name: 'Gold Customer',
+      mobile: '9876543210',
+      gender: 'Female',
+      guarantor_photo_url: '/api/loan-customers/photos/not-a-valid-reference.jpg'
+    }).error,
+    'Guarantor photo reference is invalid'
+  );
 });
 
 test('requires a non-empty customer account username', () => {
