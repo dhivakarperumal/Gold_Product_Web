@@ -209,20 +209,21 @@ test('identifies which customer phone field is invalid', () => {
   assert.equal(error, 'Enter a valid guarantor mobile number');
 });
 
-test('requires only customer name and mobile', () => {
+test('requires only customer name, mobile, and gender', () => {
   const { customer, error } = normalizeCustomer({
     full_name: 'Gold Customer',
-    mobile: '9876543210'
+    mobile: '9876543210',
+    gender: 'Female'
   });
 
   assert.equal(error, undefined);
   assert.equal(customer.email, null);
   assert.equal(customer.photo_url, null);
   assert.equal(customer.guarantor_photo_url, null);
-  assert.equal(customer.gender, null);
+  assert.equal(customer.gender, 'Female');
   assert.equal(customer.guarantor_name, null);
   assert.deepEqual(normalizeCustomer({ mobile: '9876543210' }).error, 'Customer name and primary mobile are required');
-  assert.deepEqual(normalizeCustomer({ full_name: 'Gold Customer' }).error, 'Customer name and primary mobile are required');
+  assert.deepEqual(normalizeCustomer({ full_name: 'Gold Customer', mobile: '9876543210' }).error, 'Gender is required');
 });
 
 test('accepts and validates customer and guarantor photo references', () => {
@@ -230,6 +231,7 @@ test('accepts and validates customer and guarantor photo references', () => {
   const { customer, error } = normalizeCustomer({
     full_name: 'Gold Customer',
     mobile: '9876543210',
+    gender: 'Female',
     photo_url: photoUrl,
     guarantor_photo_url: photoUrl
   });
@@ -241,6 +243,7 @@ test('accepts and validates customer and guarantor photo references', () => {
     normalizeCustomer({
       full_name: 'Gold Customer',
       mobile: '9876543210',
+      gender: 'Female',
       guarantor_photo_url: '/api/loan-customers/photos/not-a-valid-reference.jpg'
     }).error,
     'Guarantor photo reference is invalid'

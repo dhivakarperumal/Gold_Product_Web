@@ -22,6 +22,7 @@ const {
 const fs = require('node:fs');
 
 const CUSTOMER_TYPES = new Set(['Individual', 'Business']);
+const GENDERS = new Set(['Male', 'Female', 'Other']);
 const KYC_STATUSES = new Set(['Pending', 'Verified', 'Rejected']);
 const DOCUMENT_TYPES = new Set([
   'aadhaar', 'pan', 'voter_id', 'driving_license', 'passport', 'ration_card', 'other'
@@ -72,6 +73,12 @@ function normalizeCustomer(body) {
   }
   if (!customer.full_name || !customer.mobile) {
     return { error: 'Customer name and primary mobile are required' };
+  }
+  if (!customer.gender) {
+    return { error: 'Gender is required' };
+  }
+  if (!GENDERS.has(customer.gender)) {
+    return { error: 'Gender must be Male, Female, or Other' };
   }
   if (customer.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email)) {
     return { error: 'Enter a valid email address' };
