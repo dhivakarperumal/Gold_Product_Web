@@ -157,11 +157,11 @@ export default function OrdersViewdetails() {
     <main className="mx-auto max-w-6xl space-y-5 pb-8">
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-[#063f36] via-[#075348] to-[#0b6b5b] px-5 py-5 text-white shadow-sm sm:px-7">
         <div className="flex items-start gap-3">
-          <button type="button" onClick={() => navigate("/admin/tackAllOrders")} aria-label="Back to all tack orders" className="mt-0.5 rounded-lg p-2 text-white/80 transition hover:bg-white/10 hover:text-white">
+          <button type="button" onClick={() => navigate("/admin/tackAllOrders")} aria-label="Back to all take orders" className="mt-0.5 rounded-lg p-2 text-white/80 transition hover:bg-white/10 hover:text-white">
             <ArrowLeft size={20} />
           </button>
           <div className="min-w-0">
-            <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-emerald-200">Tack order details</p>
+            <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-emerald-200">Take order details</p>
             <h1 className="mt-1 break-all text-xl font-black tracking-tight sm:text-2xl">{order.order_no}</h1>
             <p className="mt-1 flex items-center gap-1.5 text-xs text-white/70">
               <CalendarDays size={14} aria-hidden="true" /> {formatDateTime(order.created_at)}

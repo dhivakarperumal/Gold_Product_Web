@@ -9,6 +9,7 @@ const {
 const {
   createTackOrder,
   getTackOrderProductsByIds,
+  initializeTackOrderModule,
   listTackOrders,
   updateTackOrder,
   updateTackOrderStatus
@@ -376,9 +377,43 @@ test('creates tack orders with a persisted Order Placed status', async () => {
     pool.execute = originalExecute;
   }
   assert.equal(order.order_status, 'Order Placed');
+  assert.match(order.order_no, /^TAKE-\d{8}-[A-F0-9]{8}$/);
   assert.match(capturedQuery.query, /total_amount, order_status,\s*payment_status,\s*advance_amount/);
   assert.equal(capturedQuery.values[12], 'Order Placed');
   assert.equal(capturedQuery.values[13], 'Pending');
+});
+
+test('migrates legacy TACK order numbers and payment references to TAKE', async () => {
+  const originalQuery = pool.query;
+  const originalGetConnection = pool.getConnection;
+  const connectionQueries = [];
+  let committed = false;
+  const connection = {
+    beginTransaction: async () => {},
+    execute: async (query) => {
+      connectionQueries.push(query);
+      return query.includes('SELECT legacy.id') ? [[], []] : [{ affectedRows: 0 }, []];
+    },
+    commit: async () => { committed = true; },
+    rollback: async () => {},
+    release: () => {}
+  };
+  pool.query = async () => [[], []];
+  pool.getConnection = async () => connection;
+  try {
+    await initializeTackOrderModule();
+  } finally {
+    pool.query = originalQuery;
+    pool.getConnection = originalGetConnection;
+  }
+  const paymentReferenceMigration = connectionQueries.find((query) => query.includes('UPDATE billing_payments'));
+  const orderNumberMigration = connectionQueries.find((query) => query.includes('UPDATE tack_orders'));
+  assert.ok(paymentReferenceMigration);
+  assert.ok(orderNumberMigration);
+  assert.ok(connectionQueries.indexOf(paymentReferenceMigration) < connectionQueries.indexOf(orderNumberMigration));
+  assert.match(paymentReferenceMigration, /CONCAT\('TAKE', SUBSTRING\(tackOrder\.order_no, 5\)\)/);
+  assert.match(orderNumberMigration, /CONCAT\('TAKE', SUBSTRING\(order_no, 5\)\)/);
+  assert.equal(committed, true);
 });
 
 test('lists only tack orders owned by the authenticated shop', async () => {

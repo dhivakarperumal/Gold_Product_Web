@@ -86,7 +86,7 @@ function escapeHtml(value) {
 async function printTackOrder(order) {
   const printWindow = window.open("", "_blank", "width=900,height=700");
   if (!printWindow) {
-    toast.error("Allow pop-ups to print this tack order.");
+    toast.error("Allow pop-ups to print this take order.");
     return;
   }
   printWindow.opener = null;
@@ -157,7 +157,7 @@ async function printTackOrder(order) {
       <html lang="en">
         <head>
           <meta charset="utf-8" />
-          <title>Tack order ${escapeHtml(order.order_no)}</title>
+          <title>Take order ${escapeHtml(order.order_no)}</title>
           <style>
             * { box-sizing: border-box; }
             body { margin: 0; padding: 36px; color: #1e293b; font: 14px Arial, sans-serif; }
@@ -287,7 +287,7 @@ export default function AllTackOrders() {
       setError("");
       try {
         const { data } = await api.get("/tack-orders");
-        if (!Array.isArray(data)) throw new TypeError("The server returned an invalid tack-orders list.");
+        if (!Array.isArray(data)) throw new TypeError("The server returned an invalid take-orders list.");
         const parsedOrders = data.map((order) => ({
           ...order,
           customer: parseCustomer(order.customer),
@@ -297,7 +297,7 @@ export default function AllTackOrders() {
       } catch (loadError) {
         console.error("Failed to load tack orders:", loadError);
         if (active) {
-          const message = loadError.response?.data?.message || loadError.message || "Could not load tack orders.";
+          const message = loadError.response?.data?.message || loadError.message || "Could not load take orders.";
           setError(message);
           setOrders([]);
           toast.error(message);
@@ -374,7 +374,7 @@ export default function AllTackOrders() {
       label: "Outstanding balance",
       value: loading ? "—" : formatCompactCurrency(outstandingBalance),
       title: loading ? "—" : formatCurrency(outstandingBalance),
-      detail: "Across all tack orders",
+      detail: "Across all take orders",
       icon: <FaRupeeSign aria-hidden="true" />,
       iconStyle: "bg-rose-600 text-white shadow-lg shadow-rose-900/15",
       detailStyle: "text-rose-700",
@@ -388,7 +388,7 @@ export default function AllTackOrders() {
         <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-[#063f36] via-[#075348] to-[#0b6b5b] px-5 py-5 text-white shadow-[0_14px_32px_rgba(6,63,54,0.18)] sm:px-7">
           <div>
             <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-emerald-200">Order management</p>
-            <h1 className="mt-1 text-xl font-black tracking-tight sm:text-2xl">Tack order overview</h1>
+            <h1 className="mt-1 text-xl font-black tracking-tight sm:text-2xl">Take order overview</h1>
             <p className="mt-1 text-xs text-white/70 sm:text-sm">Manage customer pre-orders, status, and billing progress.</p>
           </div>
           <button
@@ -396,7 +396,7 @@ export default function AllTackOrders() {
             onClick={() => navigate("/admin/tack-orders")}
             className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-[#075348] shadow-sm transition hover:bg-emerald-50"
           >
-            <FiPlus size={18} aria-hidden="true" /> New tack order
+            <FiPlus size={18} aria-hidden="true" /> New take order
           </button>
         </header>
 
@@ -418,7 +418,7 @@ export default function AllTackOrders() {
           ))}
         </div>
 
-        <section aria-label="Search and filter tack orders" className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+        <section aria-label="Search and filter take orders" className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
           <label className="relative min-w-[220px] flex-1 sm:max-w-[480px]">
             <FiSearch aria-hidden="true" className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
@@ -426,7 +426,7 @@ export default function AllTackOrders() {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search orders, customers, phone..."
-              aria-label="Search tack orders"
+              aria-label="Search take orders"
               className="h-[52px] w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-11 pr-4 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-[#00695C] focus:ring-2 focus:ring-emerald-100"
             />
           </label>
@@ -440,7 +440,7 @@ export default function AllTackOrders() {
             <CustomSelect
               value={orderStatusFilter}
               onChange={(event) => setOrderStatusFilter(event.target.value)}
-              aria-label="Filter tack orders by order status"
+              aria-label="Filter take orders by order status"
               className="h-[52px] min-w-[170px] rounded-xl border border-slate-200 bg-slate-50/70 px-4 text-sm font-semibold text-slate-600 outline-none focus:border-[#00695C] focus:ring-2 focus:ring-emerald-100"
             >
               <option value="ALL">All Order Statuses</option>
@@ -451,7 +451,7 @@ export default function AllTackOrders() {
             <CustomSelect
               value={paymentFilter}
               onChange={(event) => setPaymentFilter(event.target.value)}
-              aria-label="Filter tack orders by payment status"
+              aria-label="Filter take orders by payment status"
               className="h-[52px] min-w-[170px] rounded-xl border border-slate-200 bg-slate-50/70 px-4 text-sm font-semibold text-slate-600 outline-none focus:border-[#00695C] focus:ring-2 focus:ring-emerald-100"
             >
               <option value="ALL">All Payment Statuses</option>
@@ -459,11 +459,11 @@ export default function AllTackOrders() {
               <option value="PARTIAL">Partially Paid</option>
               <option value="UNPAID">Unpaid</option>
             </CustomSelect>
-            <div role="group" aria-label="Tack order view" className="flex h-[52px] items-center rounded-xl bg-slate-100 p-1">
+            <div role="group" aria-label="Take order view" className="flex h-[52px] items-center rounded-xl bg-slate-100 p-1">
               <button
                 type="button"
                 onClick={() => setViewMode("list")}
-                aria-label="Show tack orders as a list"
+                aria-label="Show take orders as a list"
                 aria-pressed={viewMode === "list"}
                 className={`flex h-10 w-10 items-center justify-center rounded-lg transition ${viewMode === "list" ? "bg-[#004D40] text-white shadow-sm" : "text-slate-500 hover:bg-white"}`}
               >
@@ -472,7 +472,7 @@ export default function AllTackOrders() {
               <button
                 type="button"
                 onClick={() => setViewMode("grid")}
-                aria-label="Show tack orders as cards"
+                aria-label="Show take orders as cards"
                 aria-pressed={viewMode === "grid"}
                 className={`flex h-10 w-10 items-center justify-center rounded-lg transition ${viewMode === "grid" ? "bg-[#004D40] text-white shadow-sm" : "text-slate-500 hover:bg-white"}`}
               >
@@ -484,7 +484,7 @@ export default function AllTackOrders() {
 
         <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
           <div>
-            <h2 className="text-sm font-extrabold text-slate-800">Recent tack orders</h2>
+            <h2 className="text-sm font-extrabold text-slate-800">Recent take orders</h2>
             <p className="mt-0.5 text-xs text-slate-500">
               {loading ? "Loading orders..." : `${filteredOrders.length} order${filteredOrders.length === 1 ? "" : "s"} found`}
             </p>
@@ -526,7 +526,7 @@ export default function AllTackOrders() {
           <div className="rounded-2xl border border-dashed border-orange-200 bg-white px-6 py-16 text-center">
             <FiBox className="mx-auto h-10 w-10 text-orange-300" aria-hidden="true" />
             <h2 className="mt-3 text-lg font-bold text-slate-800">
-              {orders.length ? "No tack orders match your filters" : "No tack orders yet"}
+              {orders.length ? "No take orders match your filters" : "No take orders yet"}
             </h2>
             <p className="mt-1 text-sm text-slate-500">
               {orders.length ? "Adjust your search or filters to see more orders." : "Orders you create will appear here."}
@@ -557,7 +557,7 @@ export default function AllTackOrders() {
                     <header className="space-y-3 border-b border-emerald-100 bg-gradient-to-r from-emerald-50 via-white to-amber-50 p-3">
                       <div className="flex min-w-0 items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
-                          <p className="text-[9px] font-bold uppercase tracking-wider text-orange-600">Tack order</p>
+                          <p className="text-[9px] font-bold uppercase tracking-wider text-orange-600">Take order</p>
                           <h2 className="truncate text-sm font-black leading-snug text-slate-800" title={order.order_no}>{order.order_no}</h2>
                         </div>
                         <CustomSelect
@@ -592,11 +592,11 @@ export default function AllTackOrders() {
                           {formatShortOrderDate(order.created_at)}
                         </p>
                       </div>
-                      <div role="group" aria-label={`Actions for tack order ${order.order_no}`} className="grid grid-cols-2 gap-1.5">
+                      <div role="group" aria-label={`Actions for take order ${order.order_no}`} className="grid grid-cols-2 gap-1.5">
                         <button
                           type="button"
                           onClick={() => navigate(`/admin/tackAllOrders/${order.id}`)}
-                          aria-label={`View details for tack order ${order.order_no}`}
+                          aria-label={`View details for take order ${order.order_no}`}
                           className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px] font-bold text-slate-700 transition hover:border-emerald-200 hover:text-emerald-800"
                         >
                           <FiEye aria-hidden="true" /> Details
@@ -605,7 +605,7 @@ export default function AllTackOrders() {
                           <button
                             type="button"
                             onClick={() => navigate("/admin/tack-orders", { state: { editTackOrder: order } })}
-                            aria-label={`Edit tack order ${order.order_no}`}
+                            aria-label={`Edit take order ${order.order_no}`}
                             className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px] font-bold text-slate-700 transition hover:border-emerald-200 hover:text-emerald-800"
                           >
                             <FiEdit2 aria-hidden="true" /> Edit
@@ -614,7 +614,7 @@ export default function AllTackOrders() {
                         <button
                           type="button"
                           onClick={() => printTackOrder(order)}
-                          aria-label={`Print tack order ${order.order_no}`}
+                          aria-label={`Print take order ${order.order_no}`}
                           className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px] font-bold text-slate-700 transition hover:border-emerald-200 hover:text-emerald-800"
                         >
                           <FiPrinter aria-hidden="true" /> Print
@@ -623,7 +623,7 @@ export default function AllTackOrders() {
                           <button
                             type="button"
                             onClick={() => navigate("/admin/billings", { state: { tackOrderToBill: order } })}
-                            aria-label={`Create a bill from tack order ${order.order_no}`}
+                            aria-label={`Create a bill from take order ${order.order_no}`}
                             className="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg bg-[#00695C] px-2 py-1.5 text-[10px] font-bold text-white transition hover:bg-[#008577]"
                           >
                             <FiFileText aria-hidden="true" />
@@ -718,7 +718,7 @@ export default function AllTackOrders() {
                 <article key={order.id} className="overflow-hidden rounded-2xl border border-orange-100 bg-white shadow-sm">
                   <header className="flex flex-wrap items-center justify-between gap-3 border-b border-orange-100 bg-gradient-to-r from-orange-50 to-white px-5 py-4">
                     <div>
-                      <p className="text-xs font-bold uppercase tracking-wider text-orange-600">Tack order</p>
+                      <p className="text-xs font-bold uppercase tracking-wider text-orange-600">Take order</p>
                       <h2 className="mt-0.5 text-lg font-black text-slate-800">{order.order_no}</h2>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -755,7 +755,7 @@ export default function AllTackOrders() {
                       <button
                         type="button"
                         onClick={() => navigate(`/admin/tackAllOrders/${order.id}`)}
-                        aria-label={`View details for tack order ${order.order_no}`}
+                        aria-label={`View details for take order ${order.order_no}`}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-emerald-200 hover:text-emerald-800"
                       >
                         <FiEye aria-hidden="true" /> Details
@@ -764,7 +764,7 @@ export default function AllTackOrders() {
                         <button
                           type="button"
                           onClick={() => navigate("/admin/tack-orders", { state: { editTackOrder: order } })}
-                          aria-label={`Edit tack order ${order.order_no}`}
+                          aria-label={`Edit take order ${order.order_no}`}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-emerald-200 hover:text-emerald-800"
                         >
                           <FiEdit2 aria-hidden="true" /> Edit
@@ -773,7 +773,7 @@ export default function AllTackOrders() {
                       <button
                         type="button"
                         onClick={() => printTackOrder(order)}
-                        aria-label={`Print tack order ${order.order_no}`}
+                        aria-label={`Print take order ${order.order_no}`}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-emerald-200 hover:text-emerald-800"
                       >
                         <FiPrinter aria-hidden="true" /> Print
@@ -782,7 +782,7 @@ export default function AllTackOrders() {
                         <button
                           type="button"
                           onClick={() => navigate("/admin/billings", { state: { tackOrderToBill: order } })}
-                          aria-label={`Create a bill from tack order ${order.order_no}`}
+                          aria-label={`Create a bill from take order ${order.order_no}`}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-[#00695C] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#008577]"
                         >
                           <FiFileText aria-hidden="true" />

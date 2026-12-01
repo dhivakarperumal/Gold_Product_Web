@@ -124,7 +124,7 @@ function getTackOrderPrefill(order) {
       ...EMPTY_PRODUCT,
       product_id: String(item.product_id || ""),
       product_name: item.product_name || "Product",
-      category: item.category || "Tack Order",
+      category: item.category || "Take Order",
       purity: item.purity || "",
       net_gold_weight: item.net_gold_weight ?? null,
       quantity: Number(item.quantity) || 1,
@@ -1035,11 +1035,11 @@ export default function BillingManagement() {
       return;
     }
     if (!validAdvanceAmount) {
-      toast.error("Tack order advance cannot exceed the bill total.");
+      toast.error("Take order advance cannot exceed the bill total.");
       return;
     }
     if (advanceAmount + cashCollected > total) {
-      toast.error("Tack order advance and cash collected cannot exceed the bill total.");
+      toast.error("Take order advance and cash collected cannot exceed the bill total.");
       return;
     }
     if (!validDiscount) {
@@ -1088,9 +1088,9 @@ export default function BillingManagement() {
       } else {
         const { data } = await api.post("/billings", billingPayload);
         toast.success(data.already_exists
-          ? "This tack order already has a bill and is marked Completed."
+          ? "This take order already has a bill and is marked Completed."
           : tackOrderSourceId
-            ? "Bill saved. Tack order marked Completed."
+            ? "Bill saved. Take order marked Completed."
             : "Bill saved.");
       }
       resetForm();
@@ -1280,7 +1280,7 @@ export default function BillingManagement() {
                         <td className="px-4 py-4 text-xs font-semibold text-slate-400">{index + 1}</td>
                         <td className="px-4 py-4">
                           <p className="font-bold text-[#00695C]">{bill.invoice_no}</p>
-                          {bill.source_tack_order_id && <span className="mt-1 inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">Tack order</span>}
+                          {bill.source_tack_order_id && <span className="mt-1 inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">Take order</span>}
                         </td>
                         <td className="px-4 py-4 text-slate-700">
                           <p className="font-semibold">{billCustomers.map((customer) => customer.name).join(", ") || "—"}</p>
@@ -1390,14 +1390,14 @@ export default function BillingManagement() {
             </div>
             <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white">
               <FiFileText aria-hidden="true" />
-              {tackOrderSourceId ? `Tack order ${tackOrderSourceNo}` : editingBillId ? "Editing invoice" : "New invoice"}
+              {tackOrderSourceId ? `Take order ${tackOrderSourceNo}` : editingBillId ? "Editing invoice" : "New invoice"}
             </span>
           </header>
           {tackOrderSourceId && (
             <div role="status" className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-white px-4 py-4 text-sm text-emerald-900 shadow-sm">
               <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white"><FiCheckCircle aria-hidden="true" /></span>
               <div>
-                <p className="font-bold">Prefilled from Tack Order {tackOrderSourceNo}</p>
+                <p className="font-bold">Prefilled from Take Order {tackOrderSourceNo}</p>
                 <p className="mt-1 text-xs leading-relaxed text-emerald-800">
                   Review the details before saving.
                   {Number(tackOrderAdvanceAmount) > 0 && ` Its ${currency(tackOrderAdvanceAmount)} advance will be recorded as a payment.`}
@@ -1473,7 +1473,7 @@ export default function BillingManagement() {
                 <div>
                   <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-violet-700">Invoice items</p>
                   <h2 className="mt-0.5 text-base font-extrabold text-slate-900">Products in bill</h2>
-                  <p className="mt-0.5 text-xs text-slate-500">{tackOrderSourceId ? "Product quantities and weights are taken from the saved tack order." : "Products you add will appear in this table."}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{tackOrderSourceId ? "Product quantities and weights are taken from the saved take order." : "Products you add will appear in this table."}</p>
                 </div>
               </div>
               <span className="shrink-0 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-600">{products.length} {products.length === 1 ? "item" : "items"}</span>
@@ -1482,7 +1482,7 @@ export default function BillingManagement() {
               <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-8 text-center">
                 <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-white text-slate-400 shadow-sm"><FiBox size={21} aria-hidden="true" /></span>
                 <p className="mt-3 text-sm font-bold text-slate-700">Your bill is waiting for products</p>
-                <p className="mt-1 text-xs text-slate-500">{tackOrderSourceId ? "No products were found in the linked Tack Order." : "Select a catalog product above to get started."}</p>
+                <p className="mt-1 text-xs text-slate-500">{tackOrderSourceId ? "No products were found in the linked Take Order." : "Select a catalog product above to get started."}</p>
               </div>
             ) : (
               <div className="w-full overflow-x-auto rounded-lg border border-slate-200">
@@ -1555,7 +1555,7 @@ export default function BillingManagement() {
             </div>
             {tackOrderSourceId && Number(tackOrderAdvanceAmount) > 0 && (
               <label className={labelClass}>
-                Tack Order Advance Payment Method
+                Take Order Advance Payment Method
                 <CustomSelect
                   className={inputClass}
                   value={advancePaymentMethod || "Other"}
@@ -1563,7 +1563,7 @@ export default function BillingManagement() {
                 >
                   {PAYMENT_METHOD_OPTIONS.map((method) => <option key={method} value={method}>{method}</option>)}
                 </CustomSelect>
-                <span className="mt-1 block text-xs font-normal text-slate-500">The Tack Order doesn’t store a payment method, so this defaults to Other.</span>
+                <span className="mt-1 block text-xs font-normal text-slate-500">The Take Order doesn’t store a payment method, so this defaults to Other.</span>
               </label>
             )}
             {!editingBillId && (

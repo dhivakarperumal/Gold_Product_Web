@@ -60,6 +60,46 @@ async function initializeTackOrderModule() {
     SET order_status = 'Completed'
     WHERE order_status = 'Bill Completed'
   `);
+  await migrateTackOrderNumbers();
+}
+
+async function migrateTackOrderNumbers() {
+  const connection = await pool.getConnection();
+  let transactionStarted = false;
+  try {
+    await connection.beginTransaction();
+    transactionStarted = true;
+    const [conflicts] = await connection.execute(`
+      SELECT legacy.id
+      FROM tack_orders legacy
+      JOIN tack_orders newOrder
+        ON newOrder.order_no = CONCAT('TAKE', SUBSTRING(legacy.order_no, 5))
+      WHERE legacy.order_no LIKE 'TACK-%'
+      LIMIT 1
+    `);
+    if (conflicts.length) {
+      throw new Error('Cannot migrate TACK order numbers because a matching TAKE order number already exists.');
+    }
+
+    await connection.execute(`
+      UPDATE billing_payments payment
+      JOIN tack_orders tackOrder ON payment.reference_number = tackOrder.order_no
+      SET payment.reference_number = CONCAT('TAKE', SUBSTRING(tackOrder.order_no, 5))
+      WHERE tackOrder.order_no LIKE 'TACK-%'
+    `);
+    await connection.execute(`
+      UPDATE tack_orders
+      SET order_no = CONCAT('TAKE', SUBSTRING(order_no, 5))
+      WHERE order_no LIKE 'TACK-%'
+    `);
+    await connection.commit();
+    transactionStarted = false;
+  } catch (error) {
+    if (transactionStarted) await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 async function getTackOrderProductsByIds(productIds, userId, { includeMedia = false } = {}) {
@@ -91,7 +131,7 @@ function getFirstProductImage(product) {
 }
 
 async function createTackOrder(tackOrder, userId) {
-  const orderNo = `TACK-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().slice(0, 8).toUpperCase()}`;
+  const orderNo = `TAKE-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().slice(0, 8).toUpperCase()}`;
   const [result] = await pool.execute(
     `INSERT INTO tack_orders
       (order_no, user_id, customer, items, sub_total, gst_included, gst_rate, gst_amount,

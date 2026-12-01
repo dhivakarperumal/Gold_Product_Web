@@ -364,8 +364,8 @@ function OrderSummary({
             className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#087768] to-[#064a40] px-4 py-3 text-sm font-extrabold text-white shadow-lg shadow-emerald-950/20 transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting
-              ? (allowAdvanceEdit ? "Adding Tack Order..." : "Updating Tack Order...")
-              : (allowAdvanceEdit ? "Add Tack Order" : "Update Tack Order")}
+              ? (allowAdvanceEdit ? "Adding Take Order..." : "Updating Take Order...")
+              : (allowAdvanceEdit ? "Add Take Order" : "Update Take Order")}
             {!submitting && <FiPlus aria-hidden="true" />}
           </button>
         )}
@@ -600,7 +600,7 @@ const TackOrders = () => {
       return;
     }
     if (hasInvalidNetWeight) {
-      toast.error("Correct the net weight before creating this tack order.");
+      toast.error("Correct the net weight before creating this take order.");
       return;
     }
 
@@ -627,8 +627,8 @@ const TackOrders = () => {
         : await api.post("/tack-orders", payload);
 
       toast.success(editingOrderId
-        ? `Tack order ${data.order_no} updated.`
-        : `Tack order ${data.order_no} added. Status: ${data.order_status || "Order Placed"}.`);
+        ? `Take order ${data.order_no} updated.`
+        : `Take order ${data.order_no} added. Status: ${data.order_status || "Order Placed"}.`);
       if (editingOrderId) {
         navigate("/admin/tackAllOrders");
         return;
@@ -655,7 +655,7 @@ const TackOrders = () => {
       setOrderStep("products");
     } catch (submitError) {
       console.error("Failed to create tack order:", submitError);
-      toast.error(submitError.response?.data?.message || "Could not add tack order.");
+      toast.error(submitError.response?.data?.message || "Could not add take order.");
     } finally {
       setSubmitting(false);
     }
@@ -673,7 +673,7 @@ const TackOrders = () => {
               </span>
               <div className="min-w-0">
                 <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#087768]">Step 1 · Build order</p>
-                <h1 className="truncate text-lg font-black tracking-tight text-slate-900">{editingOrderId ? "Edit tack order" : "Select products"}</h1>
+                <h1 className="truncate text-lg font-black tracking-tight text-slate-900">{editingOrderId ? "Edit take order" : "Select products"}</h1>
                 <p className="truncate text-xs text-slate-500">{productCountLabel}</p>
               </div>
             </div>
