@@ -32,12 +32,14 @@ const { initializeKycModule } = require('./src/modules/kycModule');
 const apiRouter = require('./src/router');
 const { pool } = require('./src/config/db');
 const privateUploadGuard = require('./src/middleware/privateUploadGuard');
+const { postRazorpayWebhook } = require('./src/controllers/shopSubscriptionController');
 
 const app = express();
 const PORT = Number(process.env.PORT || 5000);
 const uploadsDirectory = path.join(__dirname, 'uploads');
 
 app.use(cors());
+app.post('/api/webhooks/razorpay', express.raw({ type: 'application/json', limit: '2mb' }), postRazorpayWebhook);
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ limit: '1mb', extended: true }));
 app.use('/uploads', privateUploadGuard(uploadsDirectory), express.static(uploadsDirectory, {

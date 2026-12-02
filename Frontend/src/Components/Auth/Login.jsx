@@ -24,6 +24,8 @@ function Login() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [subscriptionActionBusy, setSubscriptionActionBusy] = useState(false);
   const [assistanceRequested, setAssistanceRequested] = useState(false);
+  const [subscriptionAuthorized, setSubscriptionAuthorized] = useState(false);
+  const [subscriptionFirstChargeDate, setSubscriptionFirstChargeDate] = useState("");
 
   const [form, setForm] = useState({
     identifier: location.state?.identifier || "",
@@ -196,20 +198,23 @@ function Login() {
             </p>
             <h2 id="expired-trial-title" className="mt-2 text-xl font-black text-slate-900">Subscribe to sign in</h2>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              {expiredTrialAccount.account_plan_type === "expired" && expiredTrialAccount.account_end_date
-                ? `Your trial ended on ${new Date(`${expiredTrialAccount.account_end_date}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}.`
-                : expiredTrialAccount.account_plan_type === "expired"
-                  ? "Your free trial has ended."
-                  : "This shop does not have an active paid subscription."}
-              {" "}Choose a paid plan to restore shop access, or ask the Super Admin for help.
+              {subscriptionAuthorized
+                ? `Recurring billing is authorized.${subscriptionFirstChargeDate
+                  ? ` Your first charge is scheduled for ${new Date(`${subscriptionFirstChargeDate}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}.`
+                  : " Your first charge will be processed shortly."} Sign in again once the charge is confirmed.`
+                : `${expiredTrialAccount.account_plan_type === "expired" && expiredTrialAccount.account_end_date
+                  ? `Your trial ended on ${new Date(`${expiredTrialAccount.account_end_date}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}.`
+                  : expiredTrialAccount.account_plan_type === "expired"
+                    ? "Your free trial has ended."
+                    : "This shop does not have an active paid subscription."} Choose a plan to restore shop access, or ask the Super Admin for help.`}
             </p>
             <div className="mt-5 grid gap-2 sm:grid-cols-2">
               <button type="button" disabled={subscriptionActionBusy || assistanceRequested} onClick={askSuperAdminForSubscription} className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-700 disabled:opacity-50">
                 {assistanceRequested ? "Request sent" : "Ask Super Admin"}
               </button>
-              <button type="button" disabled={subscriptionActionBusy} onClick={startSubscriptionCheckout} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#00796B] px-4 py-3 text-sm font-bold text-white disabled:opacity-50">
+              <button type="button" disabled={subscriptionActionBusy || subscriptionAuthorized} onClick={startSubscriptionCheckout} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#00796B] px-4 py-3 text-sm font-bold text-white disabled:opacity-50">
                 {subscriptionActionBusy && <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />}
-                Subscribe now
+                {subscriptionAuthorized ? "Billing authorized" : "Choose a plan"}
               </button>
             </div>
             <button type="button" onClick={() => setExpiredTrialAccount(null)} className="mt-3 w-full rounded-xl px-4 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-50">
@@ -222,11 +227,12 @@ function Login() {
         <SubscriptionCheckoutModal
           token={subscriptionToken}
           onClose={() => setCheckoutOpen(false)}
-          onPaymentComplete={() => {
+          onPaymentComplete={(subscription) => {
             setSubscriptionToken("");
             setCheckoutOpen(false);
-            setExpiredTrialAccount(null);
-            toast.success("Payment complete. Sign in again to continue.");
+            setSubscriptionAuthorized(true);
+            setSubscriptionFirstChargeDate(subscription?.firstChargeDate || "");
+            toast.success("Recurring billing is authorized. Sign in after the first charge is confirmed.");
           }}
         />
       )}

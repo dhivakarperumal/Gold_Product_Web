@@ -162,6 +162,7 @@ const Dashboard = () => {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [assistanceSubmitting, setAssistanceSubmitting] = useState(false);
   const [assistanceRequested, setAssistanceRequested] = useState(false);
+  const [cancelingRenewal, setCancelingRenewal] = useState(false);
   const [dismissedTrialEndDate, setDismissedTrialEndDate] = useState("");
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const metricsLoading = !dashboardData?.stats && !metricsError;
@@ -225,12 +226,17 @@ const Dashboard = () => {
   const totalLoansCount = data.totalLoansCount ?? 0;
   const accountPlan = data.accountPlan;
   const trialDaysRemaining = Number(accountPlan?.trial_days_remaining);
+  const recurringStatus = String(accountPlan?.recurring_subscription_status || "").toLowerCase();
+  const recurringSetupExists = ["created", "authenticated", "active", "cancel_pending"].includes(recurringStatus);
+  const renewalCancellationScheduled = recurringStatus === "cancel_pending"
+    || Number(accountPlan?.recurring_cancel_at_cycle_end) === 1;
   const canSubscribe = Boolean(accountPlan)
     && Boolean(accountPlan.trial_active)
     && Number.isFinite(trialDaysRemaining)
     && trialDaysRemaining > 0
     && trialDaysRemaining <= 3
-    && String(accountPlan.payment_status || "").toLowerCase() !== "paid";
+    && String(accountPlan.payment_status || "").toLowerCase() !== "paid"
+    && !recurringSetupExists;
   const showTrialWarning = Boolean(accountPlan?.trial_active)
     && String(accountPlan.payment_status || "").toLowerCase() !== "paid"
     && Number(accountPlan.trial_days_remaining) < 3
@@ -249,6 +255,20 @@ const Dashboard = () => {
       toast.error(error.response?.data?.message || "Could not send your request.");
     } finally {
       setAssistanceSubmitting(false);
+    }
+  };
+  const cancelAutomaticRenewal = async () => {
+    if (cancelingRenewal || !window.confirm("Cancel automatic renewal? Your current paid access will continue until the end of this billing period.")) return;
+    setCancelingRenewal(true);
+    try {
+      const { data: response } = await api.post("/subscriptions/cancel-renewal", {});
+      toast.success(response.message || "Automatic renewal will stop at the end of this billing period.");
+      await fetchDashboardData();
+    } catch (error) {
+      console.error("Could not cancel automatic subscription renewal:", error);
+      toast.error(error.response?.data?.message || "Could not cancel automatic renewal.");
+    } finally {
+      setCancelingRenewal(false);
     }
   };
   const summaryCards = [
@@ -565,6 +585,29 @@ const Dashboard = () => {
                   Subscribe
                 </button>
               )}
+              {(recurringSetupExists || ["cancelled", "completed"].includes(recurringStatus)) && (
+                <div className="flex flex-col items-start gap-1">
+                  <span className="text-xs font-semibold text-emerald-800">
+                    {renewalCancellationScheduled
+                      ? "Auto-renewal cancellation scheduled"
+                      : ["cancelled", "completed"].includes(recurringStatus)
+                        ? "Auto-renewal cancelled"
+                        : recurringStatus === "created"
+                          ? "Billing setup pending"
+                          : "Auto-renewal enabled"}
+                  </span>
+                  {["authenticated", "active"].includes(recurringStatus) && !renewalCancellationScheduled && (
+                    <button
+                      type="button"
+                      disabled={cancelingRenewal}
+                      onClick={cancelAutomaticRenewal}
+                      className="text-xs font-bold text-rose-700 underline decoration-rose-300 underline-offset-2 hover:text-rose-800 disabled:opacity-50"
+                    >
+                      {cancelingRenewal ? "Cancelling…" : "Cancel auto-renew"}
+                    </button>
+                  )}
+                </div>
+              )}
               <dl className="grid gap-2 text-sm sm:grid-cols-2 sm:gap-3">
                 <div className="rounded-xl border border-slate-100 bg-white/85 px-3.5 py-2.5 shadow-sm">
                   <dt className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Starts</dt>
@@ -612,6 +655,7 @@ const Dashboard = () => {
 
       {checkoutOpen && (
         <SubscriptionCheckoutModal
+          activeTrialEndDate={accountPlan?.trial_active ? accountPlan.trial_end_date : ""}
           onClose={() => setCheckoutOpen(false)}
           onPaymentComplete={async () => {
             setCheckoutOpen(false);

@@ -4,6 +4,7 @@ const bcrypt = require('bcryptjs');
 const { pool } = require('../src/config/db');
 const {
   calculateEndDate,
+  calculatePaidStartDate,
   calculateTrialEndDate,
   confirmGoldShopPayment,
   createGoldShop,
@@ -57,6 +58,8 @@ test('rejects invalid subscription dates without throwing', () => {
 test('calculates the trial period and account status from assigned trial days', () => {
   assert.equal(calculateTrialEndDate('2026-11-25', 3), '2026-11-27');
   assert.equal(calculateTrialEndDate('2026-11-25', 5), '2026-11-29');
+  assert.equal(calculatePaidStartDate('2026-11-25', 5), '2026-11-30');
+  assert.equal(calculateEndDate(calculatePaidStartDate('2026-11-25', 5), 'monthly'), '2026-12-30');
   const subscription = {
     plan_name: 'Basic',
     start_date: '2026-11-25',

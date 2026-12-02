@@ -453,6 +453,59 @@ async function initializeSuperAdminGoldShopModule() {
     ) ENGINE=InnoDB
   `);
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS razorpay_subscription_plans (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+      plan_id INT UNSIGNED NOT NULL,
+      duration ENUM('monthly', 'quarterly', 'half_yearly', 'yearly') NOT NULL,
+      amount_paise BIGINT UNSIGNED NOT NULL,
+      razorpay_plan_id VARCHAR(64) NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      UNIQUE KEY uq_razorpay_subscription_plan_price (plan_id, duration, amount_paise),
+      UNIQUE KEY uq_razorpay_subscription_plan_id (razorpay_plan_id),
+      CONSTRAINT fk_razorpay_subscription_plan_plan FOREIGN KEY (plan_id) REFERENCES subscription_plans(id) ON DELETE RESTRICT
+    ) ENGINE=InnoDB
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS gold_shop_recurring_subscriptions (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+      gold_shop_id INT UNSIGNED NOT NULL,
+      plan_id INT UNSIGNED NOT NULL,
+      duration ENUM('monthly', 'quarterly', 'half_yearly', 'yearly') NOT NULL,
+      amount DECIMAL(10, 2) NOT NULL,
+      razorpay_plan_id VARCHAR(64) NOT NULL,
+      razorpay_subscription_id VARCHAR(64) NOT NULL,
+      local_subscription_id INT UNSIGNED NULL,
+      trial_days INT UNSIGNED NOT NULL DEFAULT 0,
+      trial_start_date DATE NULL,
+      trial_end_date DATE NULL,
+      first_charge_date DATE NULL,
+      status VARCHAR(32) NOT NULL DEFAULT 'created',
+      cancel_at_cycle_end TINYINT(1) NOT NULL DEFAULT 0,
+      created_by INT UNSIGNED NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      UNIQUE KEY uq_gold_shop_recurring_razorpay_subscription (razorpay_subscription_id),
+      KEY idx_gold_shop_recurring_subscription_shop (gold_shop_id, id),
+      KEY idx_gold_shop_recurring_subscription_local (local_subscription_id),
+      CONSTRAINT fk_gold_shop_recurring_subscription_shop FOREIGN KEY (gold_shop_id) REFERENCES gold_shops(id) ON DELETE RESTRICT,
+      CONSTRAINT fk_gold_shop_recurring_subscription_plan FOREIGN KEY (plan_id) REFERENCES subscription_plans(id) ON DELETE RESTRICT,
+      CONSTRAINT fk_gold_shop_recurring_subscription_local FOREIGN KEY (local_subscription_id) REFERENCES subscriptions(id) ON DELETE SET NULL,
+      CONSTRAINT fk_gold_shop_recurring_subscription_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS razorpay_webhook_events (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+      event_id VARCHAR(100) NOT NULL,
+      event_type VARCHAR(80) NOT NULL,
+      processed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      UNIQUE KEY uq_razorpay_webhook_event_id (event_id)
+    ) ENGINE=InnoDB
+  `);
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS gold_shop_activity_logs (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
       gold_shop_id INT UNSIGNED NULL,
@@ -882,6 +935,21 @@ function calculateTrialEndDate(startDate, trialDays) {
   return result;
 }
 
+function calculatePaidStartDate(startDate, trialDays) {
+  if (!Number.isSafeInteger(trialDays) || trialDays < 0) {
+    throw new GoldShopError(400, 'Subscription trial days are invalid');
+  }
+  if (!trialDays) return startDate;
+  const parts = dateParts(startDate);
+  if (!parts) throw new GoldShopError(400, 'Subscription trial start date is invalid');
+  const [year, month, day] = parts;
+  const paidStart = new Date(Date.UTC(year, month - 1, day + trialDays));
+  if (!Number.isFinite(paidStart.getTime()) || paidStart.getUTCFullYear() > 9999) {
+    throw new GoldShopError(409, 'The subscription trial period is too long');
+  }
+  return paidStart.toISOString().slice(0, 10);
+}
+
 async function insertSubscription(connection, shopId, input, actorId, applyPlanTrial = false) {
   const [plans] = await connection.execute(
     `SELECT id, plan_name, monthly_price, quarterly_price, half_yearly_price, yearly_price,
@@ -892,16 +960,17 @@ async function insertSubscription(connection, shopId, input, actorId, applyPlanT
   const plan = plans[0];
   if (!plan) throw new GoldShopError(400, 'Select an active subscription plan');
   const amount = getPlanPrice(plan, input.duration);
-  const endDate = calculateEndDate(input.start_date, input.duration);
   const trialDays = applyPlanTrial ? Number(plan.free_trial_days || 0) : 0;
   const trialEndDate = trialDays ? calculateTrialEndDate(input.start_date, trialDays) : null;
+  const paidStartDate = calculatePaidStartDate(input.start_date, trialDays);
+  const endDate = calculateEndDate(paidStartDate, input.duration);
   const [subscriptionResult] = await connection.execute(
     `INSERT INTO subscriptions
        (gold_shop_id, plan_id, duration, amount, start_date, end_date,
         trial_days, trial_start_date, trial_end_date,
         payment_status, subscription_status, created_by, updated_by)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
-    [shopId, plan.id, input.duration, amount, input.start_date, endDate,
+    [shopId, plan.id, input.duration, amount, paidStartDate, endDate,
       trialDays, trialDays ? input.start_date : null, trialEndDate,
       trialDays ? 'active' : 'pending', actorId, actorId]
   );
@@ -915,6 +984,7 @@ async function insertSubscription(connection, shopId, input, actorId, applyPlanT
     plan_id: plan.id,
     duration: input.duration,
     amount,
+    start_date: paidStartDate,
     end_date: endDate,
     trial_days: trialDays,
     trial_end_date: trialEndDate
@@ -1309,6 +1379,7 @@ module.exports = {
   addSubscription,
   confirmGoldShopPayment,
   calculateEndDate,
+  calculatePaidStartDate,
   calculateTrialEndDate,
   createGoldShop,
   expireSubscriptions,

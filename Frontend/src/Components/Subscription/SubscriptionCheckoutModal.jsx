@@ -30,7 +30,8 @@ export default function SubscriptionCheckoutModal({
   token,
   onClose,
   onPaymentComplete,
-  initialPlanId
+  initialPlanId,
+  activeTrialEndDate
 }) {
   const [plans, setPlans] = useState([]);
   const [planId, setPlanId] = useState("");
@@ -44,6 +45,10 @@ export default function SubscriptionCheckoutModal({
   );
   const selectedPlan = plans.find((plan) => String(plan.id) === String(planId));
   const price = selectedPlan ? Number(selectedPlan[`${duration}_price`]) : 0;
+  const formattedTrialEndDate = activeTrialEndDate
+    ? new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" })
+      .format(new Date(`${activeTrialEndDate}T00:00:00`))
+    : "";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -69,33 +74,52 @@ export default function SubscriptionCheckoutModal({
     event.preventDefault();
     if (!selectedPlan || submitting) return;
     setSubmitting(true);
+    let cancelIncompleteSetup;
     try {
-      const { data } = await api.post("/subscriptions/orders", {
+      const { data } = await api.post("/subscriptions/recurring", {
         planId: Number(planId),
         duration
       }, requestConfig);
-      if (!data?.order?.orderId || !data.order.keyId || !Number.isSafeInteger(data.order.amount)) {
-        throw new TypeError("Razorpay order response is invalid");
+      if (!data?.subscription?.subscriptionId || !data.subscription.keyId) {
+        throw new TypeError("Razorpay subscription response is invalid");
       }
+      let authorizationVerified = false;
+      let cancellationRequested = false;
+      cancelIncompleteSetup = async () => {
+        if (authorizationVerified || cancellationRequested) return;
+        cancellationRequested = true;
+        try {
+          await api.post("/subscriptions/cancel-renewal", {}, requestConfig);
+        } catch (error) {
+          console.error("Could not cancel incomplete recurring setup:", error);
+          toast.error(error.response?.data?.message || "Could not cancel the incomplete billing setup.");
+        }
+      };
       await loadRazorpayCheckout();
       const checkout = new window.Razorpay({
-        key: data.order.keyId,
-        amount: data.order.amount,
-        currency: data.order.currency,
+        key: data.subscription.keyId,
+        subscription_id: data.subscription.subscriptionId,
         name: "Sri Golds",
-        description: `${data.order.planName} subscription`,
-        order_id: data.order.orderId,
-        prefill: data.order.prefill,
+        description: `${data.subscription.planName} subscription`,
+        prefill: data.subscription.prefill,
         theme: { color: "#00796B" },
         handler: async (paymentResponse) => {
           try {
             const { data: verification } = await api.post(
-              "/subscriptions/verify",
+              "/subscriptions/verify-recurring",
               paymentResponse,
               requestConfig
             );
-            toast.success(verification.message || "Subscription payment verified.");
-            await onPaymentComplete?.();
+            authorizationVerified = true;
+            const firstChargeDate = verification.subscription?.firstChargeDate;
+            toast.success(firstChargeDate
+              ? `Auto-renewal is set up. Your first charge is scheduled for ${new Intl.DateTimeFormat("en-IN", {
+                day: "2-digit",
+                month: "short",
+                year: "numeric"
+              }).format(new Date(`${firstChargeDate}T00:00:00`))}.`
+              : "Auto-renewal is set up. Your first subscription charge will begin shortly.");
+            await onPaymentComplete?.(verification.subscription);
           } catch (error) {
             console.error("Failed to verify subscription payment:", error);
             toast.error(error.response?.data?.message || "Could not verify the subscription payment.");
@@ -104,7 +128,10 @@ export default function SubscriptionCheckoutModal({
           }
         },
         modal: {
-          ondismiss: () => setSubmitting(false)
+          ondismiss: () => {
+            setSubmitting(false);
+            if (!authorizationVerified) cancelIncompleteSetup?.();
+          }
         }
       });
       checkout.on("payment.failed", (paymentError) => {
@@ -115,6 +142,7 @@ export default function SubscriptionCheckoutModal({
     } catch (error) {
       console.error("Could not start subscription checkout:", error);
       toast.error(error.response?.data?.message || error.message || "Could not start checkout.");
+      await cancelIncompleteSetup?.();
       setSubmitting(false);
     }
   };
@@ -160,11 +188,15 @@ export default function SubscriptionCheckoutModal({
                 </CustomSelect>
               </label>
               <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
-                <p className="text-xs font-semibold text-emerald-800">Amount due</p>
+                <p className="text-xs font-semibold text-emerald-800">Recurring charge</p>
                 <p className="mt-1 text-2xl font-black text-emerald-950">{formatAmount(price)}</p>
               </div>
               <p className="text-xs leading-relaxed text-slate-500">
-                Your account switches to the paid plan after Razorpay confirms the payment.
+                {formattedTrialEndDate
+                  ? `Your current free trial ends ${formattedTrialEndDate}. The first recurring charge starts after your trial.`
+                  : selectedPlan.free_trial_days > 0
+                    ? `This plan includes ${selectedPlan.free_trial_days} free trial days for eligible new subscriptions.`
+                    : "The first recurring charge starts when your subscription is authorized."} After that, this plan auto-renews for the selected billing period until you cancel.
               </p>
             </>
           )}
@@ -172,7 +204,7 @@ export default function SubscriptionCheckoutModal({
             <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700">Cancel</button>
             <button type="submit" disabled={loadingPlans || !plans.length || !selectedPlan || submitting} className="inline-flex items-center gap-2 rounded-xl bg-[#00796B] px-4 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
               {submitting && <LoaderCircle size={16} className="animate-spin" />}
-              {submitting ? "Processing…" : "Subscribe and pay"}
+              {submitting ? "Processing…" : "Continue to secure billing"}
             </button>
           </div>
         </form>

@@ -587,6 +587,14 @@ export default function BillingManagement() {
     if (linkedBill) setViewingBill(linkedBill);
   }, [bills, loading, tackOrderPrefill?.sourceId]);
   useEffect(() => {
+    const billId = location.state?.viewBillingId;
+    if (!billId || loading) return;
+    const bill = bills.find((item) => String(item.id) === String(billId));
+    if (bill) setViewingBill(bill);
+    else toast.error("That bill could not be found in this shop.");
+    navigate(location.pathname, { replace: true, state: null });
+  }, [bills, loading, location.pathname, location.state, navigate]);
+  useEffect(() => {
     if (location.state?.tackOrderToBill) {
       navigate(location.pathname, { replace: true, state: null });
     }
