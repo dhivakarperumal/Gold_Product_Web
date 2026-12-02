@@ -343,6 +343,15 @@ async function listLoanCustomers(search = '', dateRange = {}, createdByUserId, {
     `(? = '' OR CAST(id AS CHAR) LIKE ? OR customer_code LIKE ? OR full_name LIKE ? OR mobile LIKE ?
        OR alternate_mobile LIKE ? OR email LIKE ? OR city LIKE ? OR district LIKE ?)`];
   const values = [search, term, term, term, term, term, term, term, term];
+  if (excludeLoanHistory) {
+    conditions.push(`NOT EXISTS (
+      SELECT 1
+      FROM loans existing_loan
+      JOIN loan_customers existing_customer ON existing_customer.id = existing_loan.customer_id
+      WHERE COALESCE(existing_customer.canonical_customer_id, existing_customer.id)
+        = COALESCE(loan_customers.canonical_customer_id, loan_customers.id)
+    )`);
+  }
   if (createdByUserId) {
     conditions.push(`(
       created_by = ?

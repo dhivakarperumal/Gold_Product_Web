@@ -67,6 +67,7 @@ const pageTitles = {
   "/admin/loans/customermanagement": "Customer Management",
   "/admin/loans/customers": "Customer Management",
   "/admin/loans/allloans": "All Loans",
+  "/admin/loans/stickerprint": "Sticker Print",
   "/admin/loans/createloan": "All Loans",
   "/admin/loans/edit": "All Loans",
   "/admin/loans/details": "All Loans",

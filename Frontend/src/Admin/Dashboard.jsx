@@ -624,7 +624,7 @@ const Dashboard = () => {
       )}
 
       {showTrialWarning && (
-        <div className="fixed inset-0 z-[145] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[145] flex h-screen w-screen items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm [height:100dvh]">
           <section role="alertdialog" aria-modal="true" aria-labelledby="trial-expiry-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-start gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800"><FiAlertTriangle /></span>

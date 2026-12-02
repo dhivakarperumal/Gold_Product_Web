@@ -540,6 +540,9 @@ async function postLoan(req, res, next) {
     if (cleanupStatus) return res.status(cleanupStatus).json({ message: 'The uploaded file is not a valid PNG or JPG image' });
     return;
   }
+  if (!req.file) {
+    return res.status(400).json({ message: 'A pledged gold image is required to create a loan' });
+  }
   const { loan, loanAmountMode, error } = normalizeLoan(req.body || {});
   if (error) {
     const cleanupStatus = await rejectUploadedImage(req, next, 400);
@@ -605,6 +608,9 @@ async function postLoan(req, res, next) {
     if (createError.code === 'INTEREST_TYPE_UNAVAILABLE') return res.status(400).json({ message: createError.message });
     if (createError.code === 'INVALID_LOAN_AMOUNT') return res.status(400).json({ message: createError.message });
     if (createError.code === 'CUSTOMER_HAS_UNFINISHED_LOAN') {
+      return res.status(409).json({ message: createError.message });
+    }
+    if (createError.code === 'CUSTOMER_HAS_LOAN_HISTORY') {
       return res.status(409).json({ message: createError.message });
     }
     if (createError.code === 'FUND_ADMIN_NOT_FOUND') {

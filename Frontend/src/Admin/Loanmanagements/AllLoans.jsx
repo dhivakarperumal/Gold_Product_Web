@@ -58,6 +58,7 @@ export default function AllLoans() {
   const todayUtc = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
 
   const [dateRange, setDateRange] = useState({ preset: "all", startDate: "", endDate: "" });
+
   const listCacheKey = `admin:loans:${dateRange.startDate}:${dateRange.endDate}`;
   const {
     data: loans,

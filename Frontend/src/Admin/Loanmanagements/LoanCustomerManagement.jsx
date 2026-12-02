@@ -698,6 +698,15 @@ export default function LoanCustomerManagement() {
                     <td className="px-4 py-4 align-middle text-sm font-medium tabular-nums text-slate-500">{customer.created_at ? new Date(customer.created_at).toLocaleDateString("en-IN") : "—"}</td>
                     <td className="px-5 py-4 align-middle">
                       <div className="flex min-w-max items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => navigate("/admin/loans/createloan", { state: { customerId: customer.id } })}
+                          aria-label={`Create loan for ${customer.full_name}`}
+                          title="Create loan"
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#064A41] px-3 text-xs font-bold text-white transition hover:bg-[#043D37]"
+                        >
+                          <FiPlus /> Create Loan
+                        </button>
                         {customer.kyc_status !== "Verified" && (
                           <button
                             type="button"
@@ -756,6 +765,13 @@ export default function LoanCustomerManagement() {
                       <p className="text-xs text-slate-400">Added {customer.created_at ? new Date(customer.created_at).toLocaleDateString("en-IN") : "—"}</p>
                     </div>
                     <div className="mt-3 flex justify-end gap-2 border-t border-slate-100 pt-3">
+                      <button
+                        type="button"
+                        onClick={() => navigate("/admin/loans/createloan", { state: { customerId: customer.id } })}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#064A41] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#043D37]"
+                      >
+                        <FiPlus /> Create Loan
+                      </button>
                       {customer.kyc_status !== "Verified" && (
                         <button
                           type="button"
@@ -787,12 +803,12 @@ export default function LoanCustomerManagement() {
           if (event.target === event.currentTarget) closeForm();
         }}>
           <section className="my-auto flex max-h-[calc(100vh-24px)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:max-h-[calc(100vh-40px)]" role="dialog" aria-modal="true" aria-labelledby="customer-form-title">
-            <header className="flex shrink-0 items-center justify-between border-b border-slate-100 px-4 py-4 sm:px-6">
+            <header className="flex shrink-0 items-center justify-between border-b border-white/15 bg-gradient-to-r from-[#064A41] via-[#056458] to-[#087568] px-4 py-4 text-white sm:px-6">
               <div>
-                <h2 id="customer-form-title" className="text-lg font-extrabold text-[#003B3B]">{editingCustomer ? "Edit Customer" : "Add New Customer"}</h2>
-                <p className="mt-0.5 text-xs text-slate-500">Complete customer, address, guarantor, photo, and KYC details.</p>
+                <h2 id="customer-form-title" className="text-lg font-extrabold text-white">{editingCustomer ? "Edit Customer" : "Add New Customer"}</h2>
+                <p className="mt-0.5 text-xs text-emerald-50/80">Complete customer, address, guarantor, photo, and KYC details.</p>
               </div>
-              <button type="button" onClick={closeForm} aria-label="Close form" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><FiX size={20} /></button>
+              <button type="button" onClick={closeForm} aria-label="Close form" className="rounded-lg p-2 text-white/80 transition hover:bg-white/10 hover:text-white"><FiX size={20} /></button>
             </header>
             <form onSubmit={handleSave} className="flex min-h-0 flex-1 flex-col">
               {saveError && (
