@@ -29,12 +29,10 @@ function stickerCss(width, height, paper) {
     .loan-sticker-sheet{display:grid;grid-template-columns:${paper === "a4" ? `repeat(auto-fill,${width}mm)` : `${width}mm`};gap:2mm;align-content:start}
     .loan-sticker-card{position:relative;display:flex;align-items:center;gap:2mm;width:${width}mm;height:${height}mm;overflow:hidden;padding:2.5mm;border:0.25mm solid #174b3e;background:#fff;break-inside:avoid;page-break-inside:avoid}
     .loan-sticker-copy{display:flex;min-width:0;flex:1;flex-direction:column;justify-content:center;gap:.65mm;overflow:hidden}
-    .loan-sticker-shop{overflow:hidden;color:#075e4e;font-size:7pt;font-weight:700;text-overflow:ellipsis;white-space:nowrap}
-    .loan-sticker-number{overflow:hidden;color:#075e4e;font-size:8pt;font-weight:800;text-overflow:ellipsis;white-space:nowrap}
-    .loan-sticker-customer{overflow:hidden;font-size:8pt;font-weight:800;text-overflow:ellipsis;white-space:nowrap}
-    .loan-sticker-line{overflow:hidden;font-size:6.5pt;line-height:1.15;text-overflow:ellipsis;white-space:nowrap}
-    .loan-sticker-qr{width:15mm;height:15mm;flex:none}
-    .loan-sticker-qr svg{display:block;width:100%;height:100%}
+    .loan-sticker-shop{overflow:hidden;color:#075e4e;font-size:7.5pt;font-weight:700;text-overflow:ellipsis;white-space:nowrap}
+    .loan-sticker-number{overflow:hidden;color:#075e4e;font-size:8.5pt;font-weight:800;text-overflow:ellipsis;white-space:nowrap}
+    .loan-sticker-customer{overflow:hidden;font-size:8.5pt;font-weight:800;text-overflow:ellipsis;white-space:nowrap}
+    .loan-sticker-line{overflow:hidden;font-size:7pt;line-height:1.15;text-overflow:ellipsis;white-space:nowrap}
     @media print{body{width:auto}.loan-sticker-sheet{gap:2mm}.loan-sticker-card{margin:0}}
   `;
 }
@@ -188,9 +186,9 @@ export default function LoanStickerPrint({ onClose }) {
         const copyWidth = width - padding * 2;
         const shop = loan.shop_name || loan.gold_shop_name || shopNames[String(loan.id)] || shopName;
         const lines = [
-          { text: shop, size: 6.5, bold: true, color: [7, 94, 78] },
-          { text: `Loan: ${loan.loan_number || loan.id}`, size: 7.5, bold: true, color: [7, 94, 78] },
-          { text: loan.customer_name || "Unknown customer", size: 7.5, bold: true },
+          { text: shop, size: 7, bold: true, color: [7, 94, 78] },
+          { text: `Loan: ${loan.loan_number || loan.id}`, size: 8.2, bold: true, color: [7, 94, 78] },
+          { text: loan.customer_name || "Unknown customer", size: 8.2, bold: true },
           { text: `Mobile: ${loan.customer_mobile || "—"}` },
           { text: `${dateText(loan.loan_date)} · ${loan.jewellery_type || loan.metal_type || "Jewellery"}` },
           { text: `Gross ${loan.gross_weight ?? "—"} g · Net ${loan.net_gold_weight ?? "—"} g` },
@@ -200,7 +198,7 @@ export default function LoanStickerPrint({ onClose }) {
         let textY = y + padding + 2;
         for (const line of lines) {
           doc.setFont("helvetica", line.bold ? "bold" : "normal");
-          doc.setFontSize(line.size || 6.2);
+          doc.setFontSize(line.size || 6.8);
           doc.setTextColor(...(line.color || [20, 20, 20]));
           const wrapped = doc.splitTextToSize(line.text, copyWidth);
           doc.text(wrapped[0] || "", x + padding, textY, { maxWidth: copyWidth });
