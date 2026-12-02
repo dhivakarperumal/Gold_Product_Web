@@ -352,7 +352,8 @@ async function listGoldReleaseEligible(ownerShopId) {
       c.address AS customer_address, c.city AS customer_city, c.district AS customer_district,
       c.state AS customer_state, c.pincode AS customer_pincode
     FROM loans l JOIN loan_customers c ON c.id = l.customer_id
-    WHERE l.outstanding_principal = 0 AND l.release_status <> 'Released'${ownerCondition}
+    WHERE COALESCE(l.outstanding_principal, l.principal_amount) = 0
+      AND COALESCE(l.release_status, 'Not Ready') <> 'Released'${ownerCondition}
     ORDER BY l.updated_at DESC, l.id DESC
   `, values);
   return rows;

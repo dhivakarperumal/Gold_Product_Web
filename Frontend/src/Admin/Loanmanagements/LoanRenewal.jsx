@@ -442,7 +442,7 @@ export default function LoanRenewal() {
                     </td></tr>
                     : filteredLoans.map((item) => (
                       <tr key={item.id} className={`bg-[#F3FBF8] text-sm transition-colors ${["Active", "Suspended"].includes(item.loan_status) ? "cursor-pointer hover:bg-[#EAF7F2]" : "opacity-60"}`}
-                        onClick={() => ["Active", "Suspended"].includes(item.loan_status) && navigate(Number(item.outstanding_principal ?? item.principal_amount) === 0 ? `/admin/loans/completeloan/${item.id}` : `/admin/loans/loanreniwel/${item.id}`)}>
+                        onClick={() => ["Active", "Suspended"].includes(item.loan_status) && navigate(Number(item.outstanding_principal ?? item.principal_amount) === 0 ? `/admin/loans/goldrelease/${item.id}` : `/admin/loans/loanreniwel/${item.id}`)}>
                         <td className="whitespace-nowrap px-4 py-4 pl-5 font-bold text-[#064A41]">{item.loan_number}</td>
                         <td className="px-4 py-4"><span className="block font-semibold text-slate-800">{item.customer_name || "—"}</span><span className="text-xs text-slate-500">{item.customer_code || "—"}</span></td>
                         <td className="whitespace-nowrap px-4 py-4 text-slate-600">{item.customer_mobile || "—"}</td>
@@ -453,7 +453,7 @@ export default function LoanRenewal() {
                         <td className="whitespace-nowrap px-4 py-4 text-slate-600">{dateText(item.maturity_date)}</td>
                         <td className="whitespace-nowrap px-4 py-4 pr-5">
                           {item.loan_status === "Active" && Number(item.outstanding_principal ?? item.principal_amount) === 0
-                            ? <Link to={`/admin/loans/completeloan/${item.id}`} onClick={(event) => event.stopPropagation()} className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">Complete loan <FiChevronRight /></Link>
+                            ? <Link to={`/admin/loans/goldrelease/${item.id}`} onClick={(event) => event.stopPropagation()} className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">Gold release <FiChevronRight /></Link>
                             : item.loan_status === "Active"
                               ? <div className="flex items-center gap-2">
                                 <button type="button" onClick={(event) => { event.stopPropagation(); setPaymentLoan(item); }} className="inline-flex items-center gap-1 rounded-lg bg-[#064A41] px-3 py-2 text-xs font-bold text-white hover:bg-[#087263]">Pay</button>

@@ -48,6 +48,23 @@ test('leaves loan visibility unrestricted when no admin owner is requested', asy
   assert.deepEqual(statement.values, []);
 });
 
+test('includes zero-balance loans with a null release status in the release queue', async (context) => {
+  const originalExecute = pool.execute;
+  let statement;
+  pool.execute = async (sql, values) => {
+    statement = { sql, values };
+    return [[{ id: 42, outstanding_principal: '0.00', release_status: null }]];
+  };
+  context.after(() => { pool.execute = originalExecute; });
+
+  const loans = await listGoldReleaseEligible('admin-user-uuid');
+
+  assert.equal(loans.length, 1);
+  assert.match(statement.sql, /COALESCE\(l\.outstanding_principal, l\.principal_amount\) = 0/);
+  assert.match(statement.sql, /COALESCE\(l\.release_status, 'Not Ready'\) <> 'Released'/);
+  assert.deepEqual(statement.values, ['admin-user-uuid']);
+});
+
 test('includes maturity interest for renewal-list loans', async (context) => {
   const originalExecute = pool.execute;
   pool.execute = async () => [[{
