@@ -50,6 +50,7 @@ const TABS = [
 
 const PAYMENT_METHODS = ["Cash", "UPI", "Card", "Bank Transfer", "Cheque", "Other"];
 const PAGE_SIZE = 25;
+const EMPTY_ROWS = [];
 const INITIAL_FILTERS = {
   search: "",
   shopId: "",
@@ -506,7 +507,7 @@ const AdminReports = () => {
   const columns = useMemo(() => getColumns(activeTab), [activeTab]);
   const cards = summaryCards(activeTab, report?.summary || {});
   const totalPages = report?.pagination?.totalPages || 0;
-  const pageRows = report?.rows || [];
+  const pageRows = report?.rows || EMPTY_ROWS;
   const financialChartData = useMemo(() => {
     const metrics = summaryCards(activeTab, report?.summary || {}).filter(([, , kind]) => kind === "currency");
     return {
