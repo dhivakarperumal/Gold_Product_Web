@@ -447,7 +447,7 @@ export default function LoanRenewal() {
                         <td className="px-4 py-4"><span className="block font-semibold text-slate-800">{item.customer_name || "—"}</span><span className="text-xs text-slate-500">{item.customer_code || "—"}</span></td>
                         <td className="whitespace-nowrap px-4 py-4 text-slate-600">{item.customer_mobile || "—"}</td>
                         <td className="whitespace-nowrap px-4 py-4 tabular-nums text-slate-600">{money(item.principal_amount)}</td>
-                        <td className="whitespace-nowrap px-4 py-4 tabular-nums text-slate-600">{item.fixed_interest_amount == null ? "—" : money(item.fixed_interest_amount)}</td>
+                        <td className="whitespace-nowrap px-4 py-4 tabular-nums text-slate-600">{item.maturity_interest_amount == null ? "—" : money(item.maturity_interest_amount)}</td>
                         <td className="whitespace-nowrap px-4 py-4 font-bold tabular-nums text-slate-800">{money(item.outstanding_principal ?? item.principal_amount)}</td>
                         <td className="whitespace-nowrap px-4 py-4 text-slate-600">{rateText(item.interest_rate)} / {String(item.interest_frequency || "").replaceAll("_", " ")}</td>
                         <td className="whitespace-nowrap px-4 py-4 text-slate-600">{dateText(item.maturity_date)}</td>
@@ -489,7 +489,7 @@ export default function LoanRenewal() {
                   </div>
                   <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
                     <Info label="Principal" value={money(item.principal_amount)} />
-                    <Info label="Interest Amount" value={item.fixed_interest_amount == null ? "—" : money(item.fixed_interest_amount)} />
+                    <Info label="Interest Amount" value={item.maturity_interest_amount == null ? "—" : money(item.maturity_interest_amount)} />
                     <Info label="Balance" value={money(item.outstanding_principal ?? item.principal_amount)} />
                     <Info label="Rate" value={`${rateText(item.interest_rate)} / ${String(item.interest_frequency || "").replaceAll("_", " ")}`} />
                     <Info label="Maturity" value={dateText(item.maturity_date)} />

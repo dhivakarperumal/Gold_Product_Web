@@ -481,7 +481,17 @@ async function listLoans(dateRange = {}, ownerShopId) {
     ${where}
     ORDER BY l.created_at DESC, l.id DESC
   `, values);
-  return rows;
+  return rows.map((loan) => {
+    const maturityInterest = loan.interest_type !== 'fixed' && loan.fixed_interest_amount != null
+      ? Number(loan.fixed_interest_amount)
+      : calculateRenewalInterest(
+        loan,
+        asDateString(loan.interest_calculation_start_date || loan.loan_date),
+        asDateString(loan.maturity_date),
+        Number(loan.principal_amount)
+      );
+    return { ...loan, maturity_interest_amount: maturityInterest };
+  });
 }
 
 async function canAccessLoanGoldImage(reference, ownerShopId) {
