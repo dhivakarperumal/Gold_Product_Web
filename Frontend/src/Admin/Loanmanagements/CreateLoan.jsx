@@ -1,7 +1,7 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { FiAlertCircle, FiArrowLeft, FiCalendar, FiCamera, FiCheck, FiChevronDown, FiPrinter, FiSearch, FiUploadCloud, FiUserPlus } from "react-icons/fi";
+import { FiArrowLeft, FiCalendar, FiCamera, FiCheck, FiChevronDown, FiPrinter, FiSearch, FiUploadCloud, FiUserPlus } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import imageCompression from "browser-image-compression";
 import api, { getPrivateFile } from "../../api";
@@ -1337,48 +1337,6 @@ export default function CreateLoan() {
           )}
         </div>
       </form>
-      {customerLoanWarning && (
-        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm">
-          <section
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="unfinished-customer-loan-title"
-            aria-describedby="unfinished-customer-loan-description"
-            className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-5 shadow-2xl sm:p-6"
-          >
-            <div className="flex items-start gap-3">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
-                <FiAlertCircle size={23} />
-              </span>
-              <div>
-                <h2 id="unfinished-customer-loan-title" className="text-lg font-extrabold text-slate-900">
-                  Customer has an unfinished loan
-                </h2>
-                <p id="unfinished-customer-loan-description" className="mt-2 text-sm leading-relaxed text-slate-600">
-                  {customer?.full_name} has unfinished loan <strong className="text-slate-800">{customerLoanWarning.loan_number}</strong> with status <strong className="capitalize text-slate-800">{customerLoanWarning.loan_status}</strong>. Complete it before creating another loan.
-                </p>
-              </div>
-            </div>
-            <div className="mt-6 flex flex-wrap justify-end gap-2">
-              <Link
-                to={`/admin/loans/details/${customerLoanWarning.id}`}
-                onClick={() => setCustomerLoanWarning(null)}
-                className="inline-flex min-h-10 items-center rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"
-              >
-                View current loan
-              </Link>
-              <button
-                type="button"
-                autoFocus
-                onClick={() => setCustomerLoanWarning(null)}
-                className="min-h-10 rounded-lg bg-[#064A41] px-4 py-2 text-sm font-bold text-white hover:bg-[#043D37]"
-              >
-                Okay
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
     </main>
   );
 }
