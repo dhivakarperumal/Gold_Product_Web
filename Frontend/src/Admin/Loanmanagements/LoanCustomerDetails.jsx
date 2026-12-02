@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { FiArrowLeft, FiCheckCircle, FiDownload, FiEdit2, FiFileText, FiMapPin, FiPhone, FiShield, FiUser } from "react-icons/fi";
+import { FiArrowLeft, FiCheckCircle, FiChevronDown, FiDownload, FiEdit2, FiFileText, FiMapPin, FiPhone, FiShield, FiUser } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import api, { getPrivateFile } from "../../api";
 import { formatCurrency } from "../../utils/currency";
@@ -38,6 +38,7 @@ export default function LoanCustomerDetails() {
   const [customer, setCustomer] = useState(null);
   const [documents, setDocuments] = useState([]);
   const [loans, setLoans] = useState([]);
+  const [expandedLoanIds, setExpandedLoanIds] = useState(() => new Set());
   const [photoPreview, setPhotoPreview] = useState({ reference: "", url: "" });
   const [guarantorPhotoPreview, setGuarantorPhotoPreview] = useState({ reference: "", url: "" });
   const [unavailablePhotoRef, setUnavailablePhotoRef] = useState("");
@@ -287,6 +288,8 @@ export default function LoanCustomerDetails() {
         ) : (
           <div className="space-y-4">
             {loans.map((loan) => {
+              const detailsId = `loan-details-${loan.id}`;
+              const isExpanded = expandedLoanIds.has(String(loan.id));
               const weightUnit = loan.rate_unit === "carat" ? "ct" : "g";
               const goldDetails = [
                 ["Jewellery / Item", loan.jewellery_type],
@@ -332,12 +335,27 @@ export default function LoanCustomerDetails() {
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold">
                         <FiCheckCircle size={13} /> {loan.loan_status}
                       </span>
+                      <button
+                        type="button"
+                        aria-label={`${isExpanded ? "Hide" : "Show"} details for loan ${loan.loan_number}`}
+                        aria-expanded={isExpanded}
+                        aria-controls={detailsId}
+                        onClick={() => setExpandedLoanIds((current) => {
+                          const next = new Set(current);
+                          if (isExpanded) next.delete(String(loan.id));
+                          else next.add(String(loan.id));
+                          return next;
+                        })}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/25 text-white transition hover:bg-white/15 focus:outline-none focus:ring-2 focus:ring-white/70"
+                      >
+                        <FiChevronDown className={`transition-transform ${isExpanded ? "rotate-180" : ""}`} />
+                      </button>
                       <Link to={`/admin/loans/details/${loan.id}`} className="rounded-lg bg-white px-3 py-2 text-xs font-bold text-[#064A41] hover:bg-emerald-50">
                         Open Loan
                       </Link>
                     </div>
                   </header>
-                  <div className="space-y-4 p-4">
+                  <div id={detailsId} hidden={!isExpanded} className="space-y-4 p-4">
                     {[
                       ["Pledged Gold / Item", goldDetails],
                       ["Loan & Repayment", financeDetails],
