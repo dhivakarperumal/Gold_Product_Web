@@ -52,19 +52,6 @@ function maturityInterestAmount(loan) {
   return loan.fixed_interest_amount ?? loan.maturity_preview?.accrued_interest;
 }
 
-function maturityTotalAmount(loan) {
-  if (loan.interest_type === "fixed") return loan.maturity_preview?.total_due;
-  const principal = Number(loan.outstanding_principal ?? loan.principal_amount);
-  const interest = Number(loan.fixed_interest_amount ?? loan.maturity_preview?.accrued_interest);
-  if (!Number.isFinite(principal) || !Number.isFinite(interest)) return loan.maturity_preview?.total_due;
-  const fees = Number(loan.processing_fee || 0) + Number(loan.other_charges || 0);
-  return Math.round((principal + interest + fees) * 100) / 100;
-}
-
-function maturityTotalLabel(loan) {
-  return loan.interest_type === "fixed" ? "Estimated total at maturity" : "Total at maturity";
-}
-
 export default function AllLoans() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
@@ -266,8 +253,10 @@ export default function AllLoans() {
                             <div className="flex justify-between gap-3"><span className="text-xs font-semibold text-amber-800">{loan.interest_type === "fixed" ? "Interest at maturity" : "Interest amount"}</span><strong className="font-bold text-amber-900">{maturityInterestAmount(loan) == null ? "—" : formatCurrency(maturityInterestAmount(loan))}</strong></div>
                             <div className="flex justify-between gap-3"><span className="text-xs text-slate-500">Interest accrued today</span><span>{loan.current_preview ? formatCurrency(loan.current_preview.accrued_interest) : "—"}</span></div>
                             <div className="flex justify-between gap-3 border-t border-slate-100 pt-1.5"><span className="text-xs font-semibold text-slate-600">Total due today</span><strong className="font-extrabold text-[#064A41]">{loan.current_preview ? formatCurrency(loan.current_preview.total_due) : "—"}</strong></div>
-                            <div className="flex justify-between gap-3 border-t border-slate-100 pt-1.5"><span className="text-xs font-semibold text-slate-600">{maturityTotalLabel(loan)}</span><strong className="font-extrabold text-[#064A41]">{maturityTotalAmount(loan) == null ? "—" : formatCurrency(maturityTotalAmount(loan))}</strong></div>
-                            <p className="text-[11px] leading-4 text-slate-500">Assumes no further payments and includes configured fees.</p>
+                            <div className="border-t border-slate-100 pt-1.5 text-[11px] leading-4 text-slate-500">
+                              Estimated total at maturity: {loan.maturity_preview ? formatCurrency(loan.maturity_preview.total_due) : "—"}
+                              {" · "}assumes no further payments and includes configured fees
+                            </div>
                           </div>
                         </td>
                         <td className="whitespace-nowrap px-4 py-4 text-slate-600"><span className="font-semibold text-slate-800">{rateText(loan.interest_rate)}%</span></td>
@@ -311,7 +300,7 @@ export default function AllLoans() {
                       <div><dt className="text-xs font-medium text-amber-800">{loan.interest_type === "fixed" ? "Interest at maturity" : "Interest amount"}</dt><dd className="mt-1 font-bold text-amber-900">{maturityInterestAmount(loan) == null ? "—" : formatCurrency(maturityInterestAmount(loan))}</dd></div>
                       <div><dt className="text-xs font-medium text-slate-400">Interest accrued today</dt><dd className="mt-1 font-semibold text-slate-700">{loan.current_preview ? formatCurrency(loan.current_preview.accrued_interest) : "—"}</dd></div>
                       <div><dt className="text-xs font-medium text-slate-400">Total due today</dt><dd className="mt-1 font-bold text-[#064A41]">{loan.current_preview ? formatCurrency(loan.current_preview.total_due) : "—"}</dd></div>
-                      <div><dt className="text-xs font-medium text-slate-400">{maturityTotalLabel(loan)}</dt><dd className="mt-1 font-semibold text-slate-700">{maturityTotalAmount(loan) == null ? "—" : formatCurrency(maturityTotalAmount(loan))}</dd></div>
+                      <div><dt className="text-xs font-medium text-slate-400">Total at maturity (est.)</dt><dd className="mt-1 font-semibold text-slate-700">{loan.maturity_preview ? formatCurrency(loan.maturity_preview.total_due) : "—"}</dd></div>
                       <div><dt className="text-xs text-slate-500">Maturity</dt><dd className={`mt-1 font-semibold ${isOverdueActiveLoan(loan, todayUtc) ? "text-rose-700" : "text-slate-700"}`}>{dateText(loan.maturity_date)}{isOverdueActiveLoan(loan, todayUtc) && <span className="ml-2 text-[10px] font-bold uppercase text-rose-700">Overdue</span>}{isLoanReviewDue(loan, todayUtc) && <span className="ml-2 text-[10px] font-bold uppercase text-amber-800">Review</span>}</dd></div>
                       <div><dt className="text-xs font-medium text-slate-400">Interest</dt><dd className="mt-1 font-semibold text-slate-700">{rateText(loan.interest_rate)}%</dd></div>
                     </dl>
