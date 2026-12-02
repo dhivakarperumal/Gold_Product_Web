@@ -1,3 +1,4 @@
+const { randomUUID } = require('node:crypto');
 const { pool } = require('../config/db');
 const { getFundBalance, insertFundRecord } = require('./fundsModule');
 const { addDateRangeCondition } = require('../utils/dateRange');
@@ -157,6 +158,124 @@ async function listBillings(userId, dateRange = {}) {
     ORDER BY b.created_at DESC, b.id DESC
   `, values);
   return rows;
+}
+
+async function exportBillingHistory(userId, dateRange = {}) {
+  const conditions = ['b.user_id = ?'];
+  const values = [userId];
+  addDateRangeCondition(conditions, values, 'b.created_at', dateRange);
+  const where = `WHERE ${conditions.join(' AND ')}`;
+  const [bills] = await pool.execute(`
+    SELECT b.id AS source_bill_id, b.invoice_no, b.customers, b.products, b.exchanges, b.payment_type,
+      b.sub_total, b.discount_amount, b.gst_amount, b.gst_rate, b.tax_mode,
+      b.total_amount, b.paid_amount, b.balance_due, b.source_tack_order_id,
+      DATE_FORMAT(b.created_at, '%Y-%m-%d %H:%i:%s') AS created_at,
+      DATE_FORMAT(b.updated_at, '%Y-%m-%d %H:%i:%s') AS updated_at
+    FROM billings b
+    ${where}
+    ORDER BY b.created_at DESC, b.id DESC
+  `, values);
+  const [payments] = await pool.execute(`
+    SELECT b.invoice_no, p.payment_kind, p.amount, p.payment_method, p.reference_number,
+      DATE_FORMAT(p.payment_date, '%Y-%m-%d %H:%i:%s') AS payment_date
+    FROM billing_payments p
+    JOIN billings b ON b.id = p.billing_id
+    ${where}
+    ORDER BY b.id, p.payment_date, p.id
+  `, values);
+  return { format: 'gold-shop-billing-backup', version: 1, bills, payments };
+}
+
+async function restoreBillingHistory({ bills, payments }, userId, adminId, adminName) {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const invoiceNumbers = bills.map((bill) => bill.invoice_no);
+    const placeholders = invoiceNumbers.map(() => '?').join(', ');
+    const [existingBills] = await connection.execute(
+      `SELECT invoice_no FROM billings WHERE invoice_no IN (${placeholders}) FOR UPDATE`,
+      invoiceNumbers
+    );
+    if (existingBills.length > 0) {
+      const error = new Error(`Invoice already exists: ${existingBills[0].invoice_no}`);
+      error.code = 'BILLING_IMPORT_DUPLICATE';
+      throw error;
+    }
+
+    const billIdsByInvoice = new Map();
+    const billsByInvoice = new Map(bills.map((bill) => [bill.invoice_no, bill]));
+    for (const bill of bills) {
+      const [result] = await connection.execute(`
+        INSERT INTO billings
+          (invoice_no, user_id, source_tack_order_id, customers, products, exchanges, payment_type,
+           sub_total, discount_amount, gst_amount, gst_rate, tax_mode, total_amount, paid_amount,
+           balance_due, created_by, updated_by, created_at, updated_at)
+        VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [
+        bill.invoice_no,
+        userId,
+        JSON.stringify(bill.customers),
+        JSON.stringify(bill.products),
+        JSON.stringify(bill.exchanges),
+        bill.payment_type,
+        bill.sub_total.toFixed(2),
+        bill.discount_amount.toFixed(2),
+        bill.gst_amount.toFixed(2),
+        bill.gst_rate.toFixed(2),
+        bill.tax_mode,
+        bill.total_amount.toFixed(2),
+        bill.paid_amount.toFixed(2),
+        bill.balance_due.toFixed(2),
+        userId,
+        userId,
+        bill.created_at,
+        bill.updated_at
+      ]);
+      billIdsByInvoice.set(bill.invoice_no, result.insertId);
+    }
+
+    for (const payment of payments) {
+      const billingId = billIdsByInvoice.get(payment.invoice_no);
+      const idempotencyKey = `billing-history-import:${randomUUID()}`;
+      await connection.execute(`
+        INSERT INTO billing_payments
+          (billing_id, payment_kind, amount, payment_method, reference_number,
+           payment_date, idempotency_key, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `, [
+        billingId,
+        payment.payment_kind,
+        payment.amount.toFixed(2),
+        payment.payment_method,
+        payment.reference_number || null,
+        payment.payment_date,
+        idempotencyKey,
+        Number.isSafeInteger(Number(adminId)) && Number(adminId) > 0 ? Number(adminId) : null
+      ]);
+      const bill = billsByInvoice.get(payment.invoice_no);
+      const customerName = bill.customers.map((customer) => customer.name).filter(Boolean).join(', ');
+      await insertFundRecord(connection, {
+        transaction_type: payment.payment_kind === 'PAYMENT' ? 'CREDIT' : 'DEBIT',
+        transaction_date: payment.payment_date,
+        amount: payment.amount.toFixed(2),
+        payment_method: payment.payment_method,
+        description: `${payment.payment_kind === 'PAYMENT' ? 'Billing collection' : 'Refund against bill'} ${payment.invoice_no}${customerName ? ` · ${customerName}` : ''} (history import)`,
+        admin_name: adminName,
+        related_reference: payment.invoice_no,
+        idempotency_key: idempotencyKey,
+        created_by: userId,
+        updated_by: userId
+      });
+    }
+
+    await connection.commit();
+    return { importedBills: bills.length, importedPayments: payments.length };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 async function getBillingById(id, userId) {
@@ -611,9 +730,11 @@ module.exports = {
   deleteBilling,
   getBillingById,
   getBillingByTackOrderId,
+  exportBillingHistory,
   getBillingProductsByIds,
   initializeBillingModule,
   listBillings,
   recordBillingPayment,
+  restoreBillingHistory,
   updateBilling
 };

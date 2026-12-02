@@ -1,7 +1,7 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { FiArrowLeft, FiBox, FiCalendar, FiCheckCircle, FiChevronDown, FiCreditCard, FiDollarSign, FiEdit2, FiEye, FiFileText, FiGrid, FiImage, FiList, FiPlus, FiPrinter, FiRepeat, FiSave, FiSearch, FiTrash2, FiUser, FiX } from "react-icons/fi";
+import { FiArrowLeft, FiBox, FiCalendar, FiCheckCircle, FiChevronDown, FiCreditCard, FiDollarSign, FiDownload, FiEdit2, FiEye, FiFileText, FiGrid, FiImage, FiList, FiPlus, FiPrinter, FiRepeat, FiSave, FiSearch, FiTrash2, FiUpload, FiUser, FiX } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import api from "../../api";
 import DateRangeFilter from "../Components/DateRangeFilter";
@@ -13,6 +13,34 @@ import { resolveBackendImageUrl } from "../../Components/Home/productDisplay";
 const EMPTY_CUSTOMER = { name: "", phone: "", email: "", address: "" };
 const PAYMENT_METHOD_OPTIONS = ["Cash", "UPI", "Card", "Bank Transfer", "Cheque", "Other"];
 const BILL_PAGE_SIZE = 10;
+const BILLING_BACKUP_FORMAT = "gold-shop-billing-backup";
+const BILLING_BACKUP_MAX_FILE_SIZE = 8 * 1024 * 1024;
+const BILL_BACKUP_COLUMNS = [
+  "invoice_no",
+  "customers_json",
+  "products_json",
+  "exchanges_json",
+  "payment_type",
+  "sub_total",
+  "discount_amount",
+  "gst_amount",
+  "gst_rate",
+  "tax_mode",
+  "total_amount",
+  "paid_amount",
+  "balance_due",
+  "source_tack_order_id_reference",
+  "created_at",
+  "updated_at"
+];
+const BILL_PAYMENT_BACKUP_COLUMNS = [
+  "invoice_no",
+  "payment_kind",
+  "amount",
+  "payment_method",
+  "reference_number",
+  "payment_date"
+];
 const EMPTY_PRODUCT = {
   product_id: "",
   product_name: "",
@@ -41,6 +69,215 @@ function decodeArray(value) {
   } catch {
     return [];
   }
+}
+
+function downloadFile(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function readBackupRows(sheet, expectedColumns) {
+  if (!sheet || sheet.rowCount < 1) throw new Error("The backup is missing a required worksheet.");
+  const headers = sheet.getRow(1).values.slice(1).map((value) => String(value ?? "").trim());
+  const missingColumn = expectedColumns.find((column) => !headers.includes(column));
+  if (missingColumn) throw new Error(`The backup is missing the ${missingColumn} column.`);
+
+  const rows = [];
+  for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
+    const row = sheet.getRow(rowNumber);
+    if (headers.every((_, index) => row.getCell(index + 1).value == null || row.getCell(index + 1).value === "")) continue;
+    rows.push(Object.fromEntries(headers.map((header, index) => [header, row.getCell(index + 1).value])));
+  }
+  return rows;
+}
+
+function readBackupJson(value, label) {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== "string") throw new Error(`${label} must contain JSON data.`);
+  try {
+    return JSON.parse(value);
+  } catch {
+    throw new Error(`${label} contains invalid JSON.`);
+  }
+}
+
+function readBackupDateTime(value, label) {
+  if (value instanceof Date && Number.isFinite(value.valueOf())) {
+    const pad = (part) => String(part).padStart(2, "0");
+    return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())} ${pad(value.getHours())}:${pad(value.getMinutes())}:${pad(value.getSeconds())}`;
+  }
+  if (typeof value !== "string") throw new Error(`${label} must contain a date and time.`);
+  const match = value.trim().replace("T", " ").match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})(?::(\d{2}))?$/);
+  if (!match) throw new Error(`${label} must use YYYY-MM-DD HH:mm:ss format.`);
+  return `${match[1]} ${match[2]}:${match[3] || "00"}`;
+}
+
+function readBackupNumber(value, label) {
+  if (typeof value !== "number" && typeof value !== "string") throw new Error(`${label} must be a number.`);
+  const number = Number(value);
+  if (!Number.isFinite(number)) throw new Error(`${label} must be a valid number.`);
+  return number;
+}
+
+async function createBillingBackupBlob(backup, bills, payments) {
+  const { default: ExcelJS } = await import("exceljs");
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "Gold Shop Billing History";
+  workbook.created = new Date();
+  const billSheet = workbook.addWorksheet("Bills");
+  billSheet.columns = BILL_BACKUP_COLUMNS.map((key) => ({
+    header: key,
+    key,
+    width: key.endsWith("_json") ? 52 : key.includes("date") || key.includes("at") ? 22 : 20
+  }));
+  for (const bill of bills) {
+    billSheet.addRow({
+      invoice_no: bill.invoice_no,
+      customers_json: JSON.stringify(decodeArray(bill.customers)),
+      products_json: JSON.stringify(decodeArray(bill.products)),
+      exchanges_json: JSON.stringify(decodeArray(bill.exchanges)),
+      payment_type: bill.payment_type,
+      sub_total: Number(bill.sub_total) || 0,
+      discount_amount: Number(bill.discount_amount) || 0,
+      gst_amount: Number(bill.gst_amount) || 0,
+      gst_rate: Number(bill.gst_rate) || 0,
+      tax_mode: bill.tax_mode,
+      total_amount: Number(bill.total_amount) || 0,
+      paid_amount: Number(bill.paid_amount) || 0,
+      balance_due: Number(bill.balance_due) || 0,
+      source_tack_order_id_reference: bill.source_tack_order_id ?? "",
+      created_at: bill.created_at,
+      updated_at: bill.updated_at || ""
+    });
+  }
+  billSheet.views = [{ state: "frozen", ySplit: 1 }];
+  billSheet.autoFilter = {
+    from: "A1",
+    to: `${billSheet.getColumn(BILL_BACKUP_COLUMNS.length).letter}${Math.max(1, bills.length + 1)}`
+  };
+  for (const column of ["sub_total", "discount_amount", "gst_amount", "total_amount", "paid_amount", "balance_due"]) {
+    billSheet.getColumn(column).numFmt = '"₹"#,##0.00';
+  }
+  billSheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+  billSheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF075E4E" } };
+
+  const paymentSheet = workbook.addWorksheet("Payments");
+  paymentSheet.columns = BILL_PAYMENT_BACKUP_COLUMNS.map((key) => ({
+    header: key,
+    key,
+    width: key === "reference_number" ? 32 : 22
+  }));
+  for (const payment of payments) {
+    paymentSheet.addRow({
+      ...payment,
+      amount: Number(payment.amount) || 0,
+      reference_number: payment.reference_number || ""
+    });
+  }
+  paymentSheet.views = [{ state: "frozen", ySplit: 1 }];
+  paymentSheet.autoFilter = {
+    from: "A1",
+    to: `${paymentSheet.getColumn(BILL_PAYMENT_BACKUP_COLUMNS.length).letter}${Math.max(1, payments.length + 1)}`
+  };
+  paymentSheet.getColumn("amount").numFmt = '"₹"#,##0.00';
+  paymentSheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+  paymentSheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF075E4E" } };
+
+  const sumBills = (key) => bills.reduce((total, bill) => total + (Number(bill[key]) || 0), 0);
+  const sumPayments = (kind) => payments
+    .filter((payment) => payment.payment_kind === kind)
+    .reduce((total, payment) => total + (Number(payment.amount) || 0), 0);
+  const paymentReceipts = sumPayments("PAYMENT");
+  const refunds = sumPayments("REFUND");
+  const summarySheet = workbook.addWorksheet("Summary");
+  summarySheet.columns = [{ width: 34 }, { width: 24 }];
+  summarySheet.mergeCells("A1:B1");
+  summarySheet.getCell("A1").value = "Billing Export Summary";
+  summarySheet.getCell("A1").font = { bold: true, size: 15, color: { argb: "FFFFFFFF" } };
+  summarySheet.getCell("A1").fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF075E4E" } };
+  summarySheet.addRow(["Metric", "Total"]);
+  summarySheet.addRows([
+    ["Invoices", bills.length],
+    ["Subtotal", sumBills("sub_total")],
+    ["Discounts", sumBills("discount_amount")],
+    ["GST", sumBills("gst_amount")],
+    ["Total billed", sumBills("total_amount")],
+    ["Paid amount on invoices", sumBills("paid_amount")],
+    ["Outstanding balance", sumBills("balance_due")],
+    ["Payment records", payments.length],
+    ["Payments received", paymentReceipts],
+    ["Refunds", refunds],
+    ["Net payment collection", paymentReceipts - refunds]
+  ]);
+  summarySheet.getRow(2).font = { bold: true, color: { argb: "FFFFFFFF" } };
+  summarySheet.getRow(2).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF13806D" } };
+  summarySheet.views = [{ state: "frozen", ySplit: 2 }];
+  for (const rowNumber of [4, 5, 6, 7, 8, 9, 11, 12, 13]) {
+    summarySheet.getCell(`B${rowNumber}`).numFmt = '"₹"#,##0.00';
+  }
+
+  const manifest = workbook.addWorksheet("Manifest");
+  manifest.columns = [{ width: 34 }, { width: 78 }];
+  manifest.addRows([
+    ["Backup format", backup.format],
+    ["Version", backup.version],
+    ["Exported at", new Date().toISOString()],
+    ["Scope", "Bills matching the active date, payment type, and search filters"],
+    ["Tack orders", "Source tack-order IDs are references only and are not relinked during import."],
+    ["Payment history", "Bills without recorded payment events retain their paid and balance totals; no payment events are fabricated."]
+  ]);
+  manifest.getRow(1).font = { bold: true, color: { argb: "FF075E4E" } };
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  return new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  });
+}
+
+async function parseBillingBackupFile(file) {
+  if (file.size > BILLING_BACKUP_MAX_FILE_SIZE) {
+    throw new Error("Backup files must be 8 MB or smaller.");
+  }
+  const { default: ExcelJS } = await import("exceljs");
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await file.arrayBuffer());
+  const manifest = workbook.getWorksheet("Manifest");
+  if (manifest?.getCell("B1").value !== BILLING_BACKUP_FORMAT
+    || Number(manifest?.getCell("B2").value) !== 1) {
+    throw new Error("Select a supported Gold Shop billing backup file.");
+  }
+  const billRows = readBackupRows(workbook.getWorksheet("Bills"), BILL_BACKUP_COLUMNS);
+  const paymentRows = readBackupRows(workbook.getWorksheet("Payments"), BILL_PAYMENT_BACKUP_COLUMNS);
+  const bills = billRows.map((row, index) => ({
+    invoice_no: String(row.invoice_no ?? ""),
+    customers: readBackupJson(row.customers_json, `Bills row ${index + 2} customers`),
+    products: readBackupJson(row.products_json, `Bills row ${index + 2} products`),
+    exchanges: readBackupJson(row.exchanges_json, `Bills row ${index + 2} exchanges`),
+    payment_type: row.payment_type,
+    sub_total: readBackupNumber(row.sub_total, `Bills row ${index + 2} subtotal`),
+    discount_amount: readBackupNumber(row.discount_amount, `Bills row ${index + 2} discount`),
+    gst_amount: readBackupNumber(row.gst_amount, `Bills row ${index + 2} GST amount`),
+    gst_rate: readBackupNumber(row.gst_rate, `Bills row ${index + 2} GST rate`),
+    tax_mode: row.tax_mode,
+    total_amount: readBackupNumber(row.total_amount, `Bills row ${index + 2} total`),
+    paid_amount: readBackupNumber(row.paid_amount, `Bills row ${index + 2} paid amount`),
+    balance_due: readBackupNumber(row.balance_due, `Bills row ${index + 2} balance due`),
+    created_at: readBackupDateTime(row.created_at, `Bills row ${index + 2} created_at`),
+    updated_at: row.updated_at ? readBackupDateTime(row.updated_at, `Bills row ${index + 2} updated_at`) : null
+  }));
+  const payments = paymentRows.map((row, index) => ({
+    invoice_no: String(row.invoice_no ?? ""),
+    payment_kind: row.payment_kind,
+    amount: readBackupNumber(row.amount, `Payments row ${index + 2} amount`),
+    payment_method: row.payment_method,
+    reference_number: row.reference_number == null ? "" : String(row.reference_number),
+    payment_date: readBackupDateTime(row.payment_date, `Payments row ${index + 2} payment_date`)
+  }));
+  return { format: BILLING_BACKUP_FORMAT, version: 1, bills, payments };
 }
 
 function getProductImage(product) {
@@ -471,6 +708,9 @@ export default function BillingManagement() {
   const navigate = useNavigate();
   const tackOrderPrefill = getTackOrderPrefill(location.state?.tackOrderToBill);
   const [bills, setBills] = useState([]);
+  const [exportingBillingHistory, setExportingBillingHistory] = useState(false);
+  const [importingBillingHistory, setImportingBillingHistory] = useState(false);
+  const billingBackupInputRef = useRef(null);
   const [dateRange, setDateRange] = useState({ preset: "all", startDate: "", endDate: "" });
   const [loading, setLoading] = useState(true);
   const [billPage, setBillPage] = useState(1);
@@ -700,6 +940,61 @@ export default function BillingManagement() {
     const start = (displayBillPage - 1) * BILL_PAGE_SIZE;
     return visibleBills.slice(start, start + BILL_PAGE_SIZE);
   }, [displayBillPage, visibleBills]);
+
+  const exportBillingHistoryFile = async () => {
+    setExportingBillingHistory(true);
+    try {
+      const { data } = await api.get("/billings/export", {
+        params: { startDate: dateRange.startDate, endDate: dateRange.endDate }
+      });
+      if (data?.format !== BILLING_BACKUP_FORMAT || data.version !== 1
+        || !Array.isArray(data.bills) || !Array.isArray(data.payments)) {
+        throw new Error("The server returned an invalid billing backup.");
+      }
+      const visibleIds = new Set(visibleBills.map((bill) => String(bill.id)));
+      const filteredBills = data.bills.filter((bill) => visibleIds.has(String(bill.source_bill_id)));
+      const invoiceNumbers = new Set(filteredBills.map((bill) => bill.invoice_no));
+      const filteredPayments = data.payments.filter((payment) => invoiceNumbers.has(payment.invoice_no));
+      const blob = await createBillingBackupBlob(data, filteredBills, filteredPayments);
+      downloadFile(blob, `gold-shop-billing-backup-${new Date().toISOString().slice(0, 10)}.xlsx`);
+      toast.success(`Exported ${filteredBills.length} invoices and ${filteredPayments.length} payment records.`);
+    } catch (error) {
+      console.error("Failed to export billing history:", error);
+      toast.error(error.response?.data?.message || error.message || "Could not export billing history.");
+    } finally {
+      setExportingBillingHistory(false);
+    }
+  };
+
+  const importBillingHistoryFile = async (event) => {
+    const [file] = event.target.files || [];
+    if (!file) return;
+    setImportingBillingHistory(true);
+    try {
+      const backup = await parseBillingBackupFile(file);
+      if (backup.bills.length === 0) throw new Error("The backup contains no bills.");
+      const payloadSize = new Blob([JSON.stringify(backup)]).size;
+      if (payloadSize > 9 * 1024 * 1024) {
+        throw new Error("The unpacked billing backup is too large to import. Export a smaller date range and try again.");
+      }
+      const confirmed = window.confirm(
+        `Restore ${backup.bills.length} invoices and ${backup.payments.length} payment records into this shop? ` +
+        "Matching Funds entries will also be created. Duplicate invoice numbers cancel the entire import. " +
+        "Tack-order references will not be relinked. Bills without payment events keep their totals without fabricated transactions. " +
+        "This action cannot be undone."
+      );
+      if (!confirmed) return;
+      const { data } = await api.post("/billings/import", backup);
+      toast.success(`Restored ${data.importedBills} invoices and ${data.importedPayments} payment records.`);
+      await loadBills();
+    } catch (error) {
+      console.error("Failed to import billing history:", error);
+      toast.error(error.response?.data?.message || error.message || "Could not import billing history.");
+    } finally {
+      setImportingBillingHistory(false);
+      event.target.value = "";
+    }
+  };
 
   const printBill = async (bill) => {
     const printWindow = window.open("", "_blank", "width=900,height=700");
@@ -1130,9 +1425,34 @@ export default function BillingManagement() {
               <h1 className="mt-1 text-xl font-black tracking-tight sm:text-2xl">Billing overview</h1>
               <p className="mt-1 text-xs text-white/70 sm:text-sm">Review invoices, track collections, and manage customer payments.</p>
             </div>
-            <button type="button" onClick={() => setShowForm(true)} className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-[#075348] shadow-sm transition hover:bg-emerald-50">
-              <FiPlus size={18} /> New bill
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <input
+                ref={billingBackupInputRef}
+                type="file"
+                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                className="hidden"
+                onChange={importBillingHistoryFile}
+              />
+              <button
+                type="button"
+                onClick={exportBillingHistoryFile}
+                disabled={loading || exportingBillingHistory || importingBillingHistory || visibleBills.length === 0}
+                className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-3.5 text-sm font-bold text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <FiDownload size={16} /> {exportingBillingHistory ? "Exporting..." : "Export XLSX"}
+              </button>
+              <button
+                type="button"
+                onClick={() => billingBackupInputRef.current?.click()}
+                disabled={loading || exportingBillingHistory || importingBillingHistory}
+                className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-3.5 text-sm font-bold text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <FiUpload size={16} /> {importingBillingHistory ? "Importing..." : "Import XLSX"}
+              </button>
+              <button type="button" onClick={() => setShowForm(true)} className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-[#075348] shadow-sm transition hover:bg-emerald-50">
+                <FiPlus size={18} /> New bill
+              </button>
+            </div>
           </header>
 
           <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Billing totals">

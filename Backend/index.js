@@ -40,7 +40,14 @@ const uploadsDirectory = path.join(__dirname, 'uploads');
 
 app.use(cors());
 app.post('/api/webhooks/razorpay', express.raw({ type: 'application/json', limit: '2mb' }), postRazorpayWebhook);
-app.use(express.json({ limit: '2mb' }));
+const defaultJsonBodyParser = express.json({ limit: '2mb' });
+const billingHistoryImportBodyParser = express.json({ limit: '10mb' });
+app.use((req, res, next) => {
+  const parser = req.path === '/api/billings/import'
+    ? billingHistoryImportBodyParser
+    : defaultJsonBodyParser;
+  return parser(req, res, next);
+});
 app.use(express.urlencoded({ limit: '1mb', extended: true }));
 app.use('/uploads', privateUploadGuard(uploadsDirectory), express.static(uploadsDirectory, {
   setHeaders(res, filePath) {

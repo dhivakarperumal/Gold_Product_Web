@@ -2,11 +2,13 @@ const { randomUUID } = require('node:crypto');
 const {
   createBilling,
   deleteBilling,
+  exportBillingHistory: getBillingHistoryExport,
   getBillingById,
   getBillingByTackOrderId,
   getBillingProductsByIds,
   listBillings,
   recordBillingPayment,
+  restoreBillingHistory,
   updateBilling
 } = require('../modules/billingModule');
 const { findGoldRateForPurity, getCurrentGoldRates } = require('../modules/goldRateModule');
@@ -16,6 +18,8 @@ const { parseDateRange } = require('../utils/dateRange');
 const PAYMENT_TYPES = new Set(['FULL_PAYMENT', 'EXCHANGE_GOLD']);
 const PAYMENT_METHODS = new Set(['Cash', 'UPI', 'Card', 'Bank Transfer', 'Cheque', 'Other']);
 const MAX_ITEMS = 100;
+const MAX_IMPORTED_BILLS = 2000;
+const MAX_IMPORTED_PAYMENTS = 20000;
 const DEFAULT_BILL_GST = { gst_rate: 0, tax_mode: 'Tax Exclusive' };
 
 function normalizeText(value, field, maxLength, required = false) {
@@ -38,6 +42,175 @@ function normalizeMoney(value, field, required = true) {
     return { error: `${field} must be a valid non-negative amount` };
   }
   return { value: Math.round((amount + Number.EPSILON) * 100) / 100 };
+}
+
+function normalizeHistoryDateTime(value, field, optional = false) {
+  if ((value == null || value === '') && optional) return { value: null };
+  if (typeof value !== 'string') return { error: `${field} must be a date and time` };
+  const match = value.trim().match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?$/);
+  if (!match) return { error: `${field} must use YYYY-MM-DD HH:mm:ss format` };
+  const normalized = `${match[1]} ${match[2]}:${match[3] || '00'}`;
+  const parsedDate = new Date(`${normalized.replace(' ', 'T')}Z`);
+  if (!Number.isFinite(parsedDate.valueOf()) || parsedDate.toISOString().slice(0, 19).replace('T', ' ') !== normalized) {
+    return { error: `${field} is not a valid date and time` };
+  }
+  return { value: normalized };
+}
+
+function normalizeHistoryArray(value, field, required) {
+  let parsed = value;
+  if (typeof parsed === 'string') {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return { error: `${field} must contain valid JSON` };
+    }
+  }
+  if (!Array.isArray(parsed)
+    || (required && parsed.length === 0)
+    || parsed.some((item) => !item || typeof item !== 'object' || Array.isArray(item))) {
+    return { error: `${field} must be a valid array of objects` };
+  }
+  return { value: parsed };
+}
+
+function normalizeImportAmount(value, field) {
+  if (typeof value !== 'number' && typeof value !== 'string') {
+    return { error: `${field} must be a valid amount` };
+  }
+  return normalizeMoney(value, field);
+}
+
+function normalizeBillingHistoryImport(body) {
+  if (!body || body.format !== 'gold-shop-billing-backup' || body.version !== 1) {
+    return { error: 'Select a supported Gold Shop billing backup file' };
+  }
+  if (!Array.isArray(body.bills) || body.bills.length < 1 || body.bills.length > MAX_IMPORTED_BILLS) {
+    return { error: `The backup must contain between 1 and ${MAX_IMPORTED_BILLS} bills` };
+  }
+  if (!Array.isArray(body.payments) || body.payments.length > MAX_IMPORTED_PAYMENTS) {
+    return { error: `The backup can contain at most ${MAX_IMPORTED_PAYMENTS} payment records` };
+  }
+
+  const bills = [];
+  const billsByInvoice = new Map();
+  for (const [index, rawBill] of body.bills.entries()) {
+    if (!rawBill || typeof rawBill !== 'object' || Array.isArray(rawBill)) {
+      return { error: `Bill row ${index + 1} is invalid` };
+    }
+    const invoice = normalizeText(rawBill.invoice_no, `Bill row ${index + 1} invoice number`, 50, true);
+    const invoiceKey = invoice.value?.toLowerCase();
+    if (invoice.error) return { error: invoice.error };
+    if (billsByInvoice.has(invoiceKey)) return { error: `Duplicate invoice number in backup: ${invoice.value}` };
+    const customers = normalizeHistoryArray(rawBill.customers, `Bill ${invoice.value} customers`, true);
+    const products = normalizeHistoryArray(rawBill.products, `Bill ${invoice.value} products`, true);
+    const exchanges = normalizeHistoryArray(rawBill.exchanges, `Bill ${invoice.value} exchanges`, false);
+    if (customers.error || products.error || exchanges.error) {
+      return { error: customers.error || products.error || exchanges.error };
+    }
+    if (!PAYMENT_TYPES.has(rawBill.payment_type)) {
+      return { error: `Bill ${invoice.value} has an invalid payment type` };
+    }
+    if ((rawBill.payment_type === 'EXCHANGE_GOLD' && exchanges.value.length === 0)
+      || (rawBill.payment_type === 'FULL_PAYMENT' && exchanges.value.length > 0)) {
+      return { error: `Bill ${invoice.value} has invalid exchange details` };
+    }
+    const amounts = {};
+    for (const field of ['sub_total', 'discount_amount', 'gst_amount', 'total_amount', 'paid_amount', 'balance_due']) {
+      const normalized = normalizeImportAmount(rawBill[field], `Bill ${invoice.value} ${field}`);
+      if (normalized.error) return { error: normalized.error };
+      amounts[field] = normalized.value;
+    }
+    const gstRate = Number(rawBill.gst_rate);
+    if (!Number.isFinite(gstRate) || gstRate < 0 || gstRate > 100) {
+      return { error: `Bill ${invoice.value} has an invalid GST rate` };
+    }
+    if (!['Tax Exclusive', 'Tax Inclusive'].includes(rawBill.tax_mode)) {
+      return { error: `Bill ${invoice.value} has an invalid tax mode` };
+    }
+    if (amounts.discount_amount > amounts.sub_total) {
+      return { error: `Bill ${invoice.value} discount exceeds its subtotal` };
+    }
+    const createdAt = normalizeHistoryDateTime(rawBill.created_at, `Bill ${invoice.value} created_at`);
+    const updatedAt = normalizeHistoryDateTime(rawBill.updated_at, `Bill ${invoice.value} updated_at`, true);
+    if (createdAt.error || updatedAt.error) return { error: createdAt.error || updatedAt.error };
+    const bill = {
+      invoice_no: invoice.value,
+      customers: customers.value,
+      products: products.value,
+      exchanges: exchanges.value,
+      payment_type: rawBill.payment_type,
+      sub_total: amounts.sub_total,
+      discount_amount: amounts.discount_amount,
+      gst_amount: amounts.gst_amount,
+      gst_rate: Math.round(gstRate * 100) / 100,
+      tax_mode: rawBill.tax_mode,
+      total_amount: amounts.total_amount,
+      paid_amount: amounts.paid_amount,
+      balance_due: amounts.balance_due,
+      created_at: createdAt.value,
+      updated_at: updatedAt.value
+    };
+    bills.push(bill);
+    billsByInvoice.set(invoiceKey, bill);
+  }
+
+  const payments = [];
+  const paymentsByInvoice = new Map(bills.map((bill) => [bill.invoice_no, []]));
+  for (const [index, rawPayment] of body.payments.entries()) {
+    if (!rawPayment || typeof rawPayment !== 'object' || Array.isArray(rawPayment)) {
+      return { error: `Payment row ${index + 1} is invalid` };
+    }
+    const invoice = normalizeText(rawPayment.invoice_no, `Payment row ${index + 1} invoice number`, 50, true);
+    if (invoice.error || !billsByInvoice.has(invoice.value.toLowerCase())) {
+      return { error: invoice.error || `Payment row ${index + 1} references a bill not in this backup` };
+    }
+    if (!['PAYMENT', 'REFUND'].includes(rawPayment.payment_kind)
+      || !PAYMENT_METHODS.has(rawPayment.payment_method)) {
+      return { error: `Payment row ${index + 1} has an invalid kind or payment method` };
+    }
+    const amount = normalizeImportAmount(rawPayment.amount, `Payment row ${index + 1} amount`);
+    const paymentDate = normalizeHistoryDateTime(rawPayment.payment_date, `Payment row ${index + 1} payment_date`);
+    if (amount.error || paymentDate.error) return { error: amount.error || paymentDate.error };
+    const reference = rawPayment.reference_number == null
+      ? ''
+      : normalizeText(rawPayment.reference_number, `Payment row ${index + 1} reference number`, 100);
+    if (reference.error) return { error: reference.error };
+    const payment = {
+      invoice_no: billsByInvoice.get(invoice.value.toLowerCase()).invoice_no,
+      payment_kind: rawPayment.payment_kind,
+      amount: amount.value,
+      payment_method: rawPayment.payment_method,
+      reference_number: reference.value,
+      payment_date: paymentDate.value
+    };
+    payments.push(payment);
+    paymentsByInvoice.get(payment.invoice_no).push(payment);
+  }
+
+  for (const bill of bills) {
+    const totalCents = Math.round(bill.total_amount * 100);
+    const paymentEvents = paymentsByInvoice.get(bill.invoice_no).sort(
+      (left, right) => left.payment_date.localeCompare(right.payment_date)
+    );
+    let paidCents = 0;
+    for (const payment of paymentEvents) {
+      const amountCents = Math.round(payment.amount * 100);
+      paidCents += payment.payment_kind === 'PAYMENT' ? amountCents : -amountCents;
+      if (paidCents < 0 || paidCents > totalCents) {
+        return { error: `Bill ${bill.invoice_no} has payments outside its valid balance` };
+      }
+    }
+    const importedPaidCents = Math.round(bill.paid_amount * 100);
+    const importedDueCents = Math.round(bill.balance_due * 100);
+    const hasPaymentHistory = paymentEvents.length > 0;
+    if ((hasPaymentHistory && paidCents !== importedPaidCents)
+      || importedDueCents !== Math.max(totalCents - importedPaidCents, 0)) {
+      return { error: `Bill ${bill.invoice_no} totals do not match its payment history` };
+    }
+  }
+
+  return { value: { bills, payments } };
 }
 
 function normalizeWeight(value, field, required = true) {
@@ -350,6 +523,38 @@ async function getBillings(req, res, next) {
   }
 }
 
+async function exportBillingHistory(req, res, next) {
+  const range = parseDateRange(req.query);
+  if (range.error) return res.status(400).json({ message: range.error });
+  try {
+    return res.json(await getBillingHistoryExport(req.adminUser.user_id, range));
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function importBillingHistory(req, res, next) {
+  const normalized = normalizeBillingHistoryImport(req.body);
+  if (normalized.error) return res.status(400).json({ message: normalized.error });
+  try {
+    const result = await restoreBillingHistory(
+      normalized.value,
+      req.adminUser.user_id,
+      req.adminUser.id,
+      req.adminUser.name || req.adminUser.username || 'Shop Admin'
+    );
+    return res.status(201).json(result);
+  } catch (error) {
+    if (error.code === 'BILLING_IMPORT_DUPLICATE' || error.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ message: error.message || 'An invoice in this backup already exists' });
+    }
+    if (error.code === 'FUND_ADMIN_NOT_FOUND') {
+      return res.status(403).json({ message: 'A valid admin identity is required to restore billing history' });
+    }
+    return next(error);
+  }
+}
+
 async function getBillingByTackOrder(req, res, next) {
   const tackOrderId = validBillingId(req.params.tackOrderId);
   if (!tackOrderId) return res.status(400).json({ message: 'Invalid tack order ID' });
@@ -577,11 +782,14 @@ async function postBillingPayment(req, res, next) {
 }
 
 module.exports = {
+  exportBillingHistory,
   getBillings,
   getBillingByTackOrder,
+  importBillingHistory,
   mapSelectedProducts,
   normalizeExchangeItems,
   normalizeBilling,
+  normalizeBillingHistoryImport,
   postBillingPayment,
   putBilling,
   postBilling,

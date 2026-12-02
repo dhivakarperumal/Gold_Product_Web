@@ -35,3 +35,15 @@ interest use `loan_renewals`; billing transactions use `billings` and
 `billing_payments`. Overdue balances use each loan's due date, stored principal,
 and existing interest rules. A loan is reported as completed only after its
 gold-release record confirms settlement.
+
+## Billing history backup
+
+Authenticated shop admins can export billing history with
+`GET /api/billings/export` and restore a version 1 `gold-shop-billing-backup`
+workbook with `POST /api/billings/import`. Export is scoped to the current
+shop and may be filtered by `startDate` and `endDate`. Import restores invoices,
+recorded payment events, and their matching Funds entries in one transaction;
+invoice-number conflicts reject the entire restore. Source tack-order IDs are
+preserved only as workbook references and are not relinked. Bills without
+recorded payment events retain their paid and balance totals without
+fabricating payment events.

@@ -1,13 +1,19 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { mapSelectedProducts, normalizeBilling } = require('../src/controllers/billingController');
+const {
+  mapSelectedProducts,
+  normalizeBilling,
+  normalizeBillingHistoryImport
+} = require('../src/controllers/billingController');
 const { pool } = require('../src/config/db');
 const {
   createBilling,
+  exportBillingHistory,
   getBillingById,
   listBillings,
   deleteBilling,
   recordBillingPayment,
+  restoreBillingHistory,
   updateBilling
 } = require('../src/modules/billingModule');
 const { getTackOrderById } = require('../src/modules/tackOrderModule');
@@ -26,6 +32,36 @@ const billingInput = (overrides = {}) => ({
   exchanges: [],
   payment_type: 'FULL_PAYMENT',
   ...overrides
+});
+
+const billingHistoryBackup = () => ({
+  format: 'gold-shop-billing-backup',
+  version: 1,
+  bills: [{
+    invoice_no: 'BILL-HISTORY-001',
+    customers: billingInput().customers,
+    products: billingInput().products,
+    exchanges: [],
+    payment_type: 'FULL_PAYMENT',
+    sub_total: 15000,
+    discount_amount: 0,
+    gst_amount: 0,
+    gst_rate: 0,
+    tax_mode: 'Tax Exclusive',
+    total_amount: 15000,
+    paid_amount: 100,
+    balance_due: 14900,
+    created_at: '2026-01-01 10:00:00',
+    updated_at: null
+  }],
+  payments: [{
+    invoice_no: 'BILL-HISTORY-001',
+    payment_kind: 'PAYMENT',
+    amount: 100,
+    payment_method: 'Cash',
+    reference_number: 'CASH-001',
+    payment_date: '2026-01-01 10:10:00'
+  }]
 });
 
 const currentRates = {
@@ -319,6 +355,133 @@ test('lists only bills owned by the authenticated user', async () => {
   }
   assert.match(capturedQuery.query, /WHERE b\.user_id = \?/);
   assert.deepEqual(capturedQuery.values, ['shop-user-1']);
+});
+
+test('exports billing history and payment records only for the authenticated shop', async () => {
+  const originalExecute = pool.execute;
+  const queries = [];
+  pool.execute = async (query, values) => {
+    queries.push({ query, values });
+    return [[], []];
+  };
+  try {
+    const backup = await exportBillingHistory('shop-user-1');
+    assert.deepEqual(backup, {
+      format: 'gold-shop-billing-backup',
+      version: 1,
+      bills: [],
+      payments: []
+    });
+  } finally {
+    pool.execute = originalExecute;
+  }
+  assert.equal(queries.length, 2);
+  assert.ok(queries.every(({ query }) => /b\.user_id = \?/.test(query)));
+  assert.ok(queries.every(({ values }) => values[0] === 'shop-user-1'));
+});
+
+test('validates billing backup payment totals before restoring historical records', () => {
+  const backup = billingHistoryBackup();
+  const normalized = normalizeBillingHistoryImport(backup);
+  assert.equal(normalized.error, undefined);
+  assert.equal(normalized.value.bills[0].invoice_no, 'BILL-HISTORY-001');
+  assert.equal(normalized.value.payments[0].amount, 100);
+
+  const legacyBill = billingHistoryBackup();
+  legacyBill.bills[0].paid_amount = 500;
+  legacyBill.bills[0].balance_due = 14500;
+  legacyBill.payments = [];
+  assert.equal(normalizeBillingHistoryImport(legacyBill).error, undefined);
+
+  const mismatch = billingHistoryBackup();
+  mismatch.bills[0].paid_amount = 99;
+  assert.match(normalizeBillingHistoryImport(mismatch).error, /do not match its payment history/i);
+
+  const invalidLegacyBalance = {
+    ...legacyBill,
+    bills: [{ ...legacyBill.bills[0] }]
+  };
+  invalidLegacyBalance.bills[0].balance_due = 14000;
+  assert.match(normalizeBillingHistoryImport(invalidLegacyBalance).error, /do not match its payment history/i);
+
+  const duplicate = billingHistoryBackup();
+  duplicate.bills.push({ ...duplicate.bills[0] });
+  assert.match(normalizeBillingHistoryImport(duplicate).error, /duplicate invoice number/i);
+});
+
+test('restores bills, payment history, and matching funds entries atomically for the importing shop', async () => {
+  const originalGetConnection = pool.getConnection;
+  const queries = [];
+  let committed = false;
+  let rolledBack = false;
+  const connection = {
+    beginTransaction: async () => {},
+    commit: async () => { committed = true; },
+    rollback: async () => { rolledBack = true; },
+    release: () => {},
+    execute: async (query, values) => {
+      queries.push({ query, values });
+      if (query.startsWith('SELECT invoice_no FROM billings')) return [[], []];
+      if (query.includes('INSERT INTO billings')) return [{ insertId: 77 }, []];
+      return [{ affectedRows: 1 }, []];
+    }
+  };
+  pool.getConnection = async () => connection;
+  try {
+    const normalized = normalizeBillingHistoryImport(billingHistoryBackup());
+    const result = await restoreBillingHistory(
+      normalized.value,
+      'shop-user-1',
+      42,
+      'Shop Admin'
+    );
+    assert.deepEqual(result, { importedBills: 1, importedPayments: 1 });
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+  assert.equal(committed, true);
+  assert.equal(rolledBack, false);
+  const billInsert = queries.find(({ query }) => query.includes('INSERT INTO billings'));
+  assert.equal(billInsert.values[1], 'shop-user-1');
+  const paymentInsert = queries.find(({ query }) => query.includes('INSERT INTO billing_payments'));
+  assert.equal(paymentInsert.values[0], 77);
+  assert.equal(paymentInsert.values[7], 42);
+  const fundInsert = queries.find(({ query }) => query.includes('INSERT INTO funds'));
+  assert.equal(fundInsert.values[0], 'shop-user-1');
+  assert.equal(fundInsert.values[2], 'CREDIT');
+});
+
+test('rolls back a billing restore when an invoice already exists', async () => {
+  const originalGetConnection = pool.getConnection;
+  const queries = [];
+  let committed = false;
+  let rolledBack = false;
+  const connection = {
+    beginTransaction: async () => {},
+    commit: async () => { committed = true; },
+    rollback: async () => { rolledBack = true; },
+    release: () => {},
+    execute: async (query, values) => {
+      queries.push({ query, values });
+      if (query.startsWith('SELECT invoice_no FROM billings')) {
+        return [[{ invoice_no: 'BILL-HISTORY-001' }], []];
+      }
+      return [{ affectedRows: 1 }, []];
+    }
+  };
+  pool.getConnection = async () => connection;
+  try {
+    const normalized = normalizeBillingHistoryImport(billingHistoryBackup());
+    await assert.rejects(
+      restoreBillingHistory(normalized.value, 'shop-user-1', 42, 'Shop Admin'),
+      (error) => error.code === 'BILLING_IMPORT_DUPLICATE'
+    );
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+  assert.equal(committed, false);
+  assert.equal(rolledBack, true);
+  assert.equal(queries.some(({ query }) => query.includes('INSERT INTO billings')), false);
 });
 
 test('only returns a bill when it belongs to the authenticated user', async () => {
