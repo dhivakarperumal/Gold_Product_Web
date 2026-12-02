@@ -1305,7 +1305,7 @@ export default function CreateLoan() {
               Continue <FiArrowLeft className="rotate-180" />
             </button>
           ) : (
-            <button type="submit" disabled={saving || compressingGoldImage || loadingCustomer || !customer || creationBlocked || interestTypes.length === 0} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20 disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" disabled={saving || compressingGoldImage || loadingCustomer} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20 disabled:cursor-not-allowed disabled:opacity-50">
               <FiCheck /> {saving ? (loanRecord ? "Updating Loan..." : "Saving Loan...") : (loanRecord ? "Update Loan" : "Save Loan")}
             </button>
           )}
