@@ -591,6 +591,8 @@ async function postLoan(req, res, next) {
       updated_by: req.adminUser.user_id
     }, {
       idempotencyKey,
+      allowExistingUnfinishedLoan: req.body.allow_existing_loan === true
+        || req.body.allow_existing_loan === 'true',
       fundCreatedByUserId: req.adminUser.user_id,
       fundAdminName: req.adminUser.name || req.adminUser.username
     });

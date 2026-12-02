@@ -1052,6 +1052,7 @@ function validateLoanDisbursement(amount, availableBalance) {
 
 async function createLoan(loan, {
   idempotencyKey = crypto.randomUUID(),
+  allowExistingUnfinishedLoan = false,
   fundCreatedByUserId = null,
   fundAdminName = null
 } = {}) {
@@ -1124,16 +1125,13 @@ async function createLoan(loan, {
        LIMIT 1 FOR UPDATE`,
       [canonicalCustomerId]
     );
-    if (existingCustomerLoans.length && existingCustomerLoans[0].loan_status !== 'Completed') {
+    if (existingCustomerLoans.length
+      && existingCustomerLoans[0].loan_status !== 'Completed'
+      && !allowExistingUnfinishedLoan) {
       const error = new Error(
         `Customer already has an unfinished loan (${existingCustomerLoans[0].loan_number}). Complete and release it before creating another loan.`
       );
       error.code = 'CUSTOMER_HAS_UNFINISHED_LOAN';
-      throw error;
-    }
-    if (existingCustomerLoans.length) {
-      const error = new Error('This customer already has loan history and cannot be selected for a new loan.');
-      error.code = 'CUSTOMER_HAS_LOAN_HISTORY';
       throw error;
     }
     const fundBalance = await getFundBalance(connection, fundCreatedByUserId, true);

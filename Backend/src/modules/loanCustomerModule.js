@@ -335,6 +335,7 @@ async function ensureLoanCustomerCodeUniquePerCreator() {
 }
 
 async function listLoanCustomers(search = '', dateRange = {}, createdByUserId, {
+  excludeLoanHistory = false,
   excludeActiveLoans = false,
   ownerShopId
 } = {}) {
