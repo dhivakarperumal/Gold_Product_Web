@@ -7,6 +7,7 @@ const {
   getLoanById,
   listGoldReleaseEligible,
   listLoans,
+  listLoansForCustomer,
   recordLoanReviewAction,
   releaseGold,
   renewLoan,
@@ -45,6 +46,24 @@ test('leaves loan visibility unrestricted when no admin owner is requested', asy
 
   assert.doesNotMatch(statement.sql, /l\.gold_shop_id = \?/);
   assert.deepEqual(statement.values, []);
+});
+
+test('returns complete customer loan records within the requested shop', async (context) => {
+  const originalExecute = pool.execute;
+  let statement;
+  pool.execute = async (sql, values) => {
+    statement = { sql, values };
+    return [[{ id: 42, gross_weight: '10.000', gold_valuation: '50000.00' }]];
+  };
+  context.after(() => { pool.execute = originalExecute; });
+
+  const loans = await listLoansForCustomer(7, 'admin-user-uuid');
+
+  assert.equal(loans[0].gross_weight, '10.000');
+  assert.equal(loans[0].gold_valuation, '50000.00');
+  assert.match(statement.sql, /SELECT l\.\*/);
+  assert.match(statement.sql, /l\.gold_shop_id = \?/);
+  assert.deepEqual(statement.values, [7, 'admin-user-uuid']);
 });
 
 test('scopes direct loan and gold-image lookups to the requesting admin', async (context) => {

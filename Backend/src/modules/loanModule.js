@@ -1000,10 +1000,7 @@ async function getLoanByIdFrom(connection, id, ownerShopId) {
 async function listLoansForCustomer(customerId, ownerShopId) {
   const ownerCondition = ownerShopId ? ' AND l.gold_shop_id = ?' : '';
   const [rows] = await pool.execute(
-    `SELECT l.id, l.loan_number, l.customer_id, l.gold_pledge_number, l.jewellery_type, l.metal_type,
-      l.gold_purity, l.net_gold_weight, l.principal_amount, l.outstanding_principal,
-      l.interest_type, l.interest_rate, l.loan_date, l.maturity_date, l.loan_status,
-      l.release_status, l.processing_fee, l.other_charges, l.created_at
+    `SELECT l.*
      FROM loans l JOIN loan_customers c ON c.id = l.customer_id
      WHERE l.customer_id = ?${ownerCondition}
      ORDER BY l.created_at DESC, l.id DESC`,
@@ -1087,6 +1084,10 @@ async function createLoan(loan, {
       error.code = 'CUSTOMER_NOT_FOUND';
       throw error;
     }
+    await connection.execute(
+      'SELECT id FROM loan_customers WHERE id = ? FOR UPDATE',
+      [canonicalCustomerId]
+    );
     const [types] = await connection.execute(
       'SELECT enabled FROM interest_types WHERE type_key = ? FOR UPDATE',
       [loan.interest_type]
@@ -1096,7 +1097,6 @@ async function createLoan(loan, {
       error.code = 'INTEREST_TYPE_UNAVAILABLE';
       throw error;
     }
-    const fundBalance = await getFundBalance(connection, fundCreatedByUserId, true);
     const [existingDisbursements] = await connection.execute(
       `SELECT related_reference FROM funds
        WHERE created_by = ? AND idempotency_key = ? AND transaction_type = 'DEBIT'
@@ -1110,6 +1110,20 @@ async function createLoan(loan, {
         return existingLoan;
       }
     }
+    const [existingCustomerLoans] = await connection.execute(
+      `SELECT id, loan_number, loan_status FROM loans
+       WHERE customer_id = ? AND loan_status <> 'Completed'
+       LIMIT 1 FOR UPDATE`,
+      [canonicalCustomerId]
+    );
+    if (existingCustomerLoans.length) {
+      const error = new Error(
+        `Customer already has an unfinished loan (${existingCustomerLoans[0].loan_number}). Complete and release it before creating another loan.`
+      );
+      error.code = 'CUSTOMER_HAS_UNFINISHED_LOAN';
+      throw error;
+    }
+    const fundBalance = await getFundBalance(connection, fundCreatedByUserId, true);
     const disbursementAmount = validateLoanDisbursement(loan.principal_amount, fundBalance);
     const [loanSequences] = await connection.execute(
       `SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(loan_number, '-', -1) AS UNSIGNED)), 0) AS max_number

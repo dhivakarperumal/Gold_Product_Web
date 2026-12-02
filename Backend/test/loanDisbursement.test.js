@@ -7,6 +7,7 @@ function fakeConnection({
   balance = '100.00',
   failOnFundInsert = false,
   replayLoanId = null,
+  activeLoan = null,
   loanSequences = new Map(),
   goldShopId = 1
 } = {}) {
@@ -38,7 +39,7 @@ function fakeConnection({
     async execute(sql, params = []) {
       state.statements.push(sql);
       if (sql.includes('FROM loan_customers WHERE id = ?')) {
-        return [[{ id: 1, full_name: 'Test Customer', canonical_id: 1 }]];
+        return [[{ id: Number(params[0]), full_name: 'Test Customer', canonical_id: Number(params[0]) }]];
       }
       if (sql.includes('FROM customer_shops WHERE customer_id = ?')) return [[{ customer_id: params[0] }]];
       if (sql.includes('FROM interest_types WHERE type_key = ?')) return [[{ enabled: 1 }]];
@@ -49,6 +50,9 @@ function fakeConnection({
       if (sql.includes('AS balance')) return [[{ balance }]];
       if (sql.includes('FROM funds') && sql.includes('idempotency_key = ?')) {
         return [replayLoanId ? [{ related_reference: String(replayLoanId) }] : []];
+      }
+      if (sql.includes("loan_status <> 'Completed'")) {
+        return [activeLoan ? [activeLoan] : []];
       }
       if (sql.includes('MAX(CAST(SUBSTRING_INDEX(loan_number')) {
         return [[{ max_number: loanSequences.get(params[0]) || 0 }]];
@@ -97,7 +101,7 @@ function createConcurrentPool(shared) {
         },
         async execute(sql, params = []) {
           if (sql.includes('FROM loan_customers WHERE id = ?')) {
-            return [[{ id: 1, full_name: 'Test Customer', canonical_id: 1 }]];
+            return [[{ id: Number(params[0]), full_name: 'Test Customer', canonical_id: Number(params[0]) }]];
           }
           if (sql.includes('FROM customer_shops WHERE customer_id = ?')) return [[{ customer_id: params[0] }]];
           if (sql.includes('FROM interest_types WHERE type_key = ?')) return [[{ enabled: 1 }]];
@@ -116,11 +120,23 @@ function createConcurrentPool(shared) {
             const transaction = shared.fundEntries.find((entry) => entry.idempotency_key === params[1]);
             return [transaction ? [{ related_reference: transaction.related_reference }] : []];
           }
+          if (sql.includes("loan_status <> 'Completed'")) {
+            const activeLoan = [...shared.loans.values()].find((loan) => (
+              String(loan.customer_id) === String(params[0]) && loan.loan_status !== 'Completed'
+            ));
+            return [activeLoan ? [activeLoan] : []];
+          }
           if (sql.includes('MAX(CAST(SUBSTRING_INDEX(loan_number')) {
             return [[{ max_number: shared.loanSequences.get(params[0]) || 0 }]];
           }
           if (sql.startsWith('INSERT INTO loans')) {
-            local.loan = { id: ++shared.nextLoanId, loan_number: '', principal_amount: params[0] };
+            local.loan = {
+              id: ++shared.nextLoanId,
+              customer_id: params[2],
+              loan_number: '',
+              principal_amount: params[0],
+              loan_status: 'Active'
+            };
             return [{ insertId: local.loan.id }];
           }
           if (sql.startsWith('UPDATE loans SET loan_number')) {
@@ -269,6 +285,28 @@ test('rolls back a loan when its disbursement exceeds the admin balance', async 
   assert.equal(state.released, true);
 });
 
+test('rejects a second loan until the customer loan is completed', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const { connection, state } = fakeConnection({
+    activeLoan: { id: 24, loan_number: 'GL-20261001-000024', loan_status: 'Active' }
+  });
+  pool.getConnection = async () => connection;
+  context.after(() => { pool.getConnection = originalGetConnection; });
+
+  await assert.rejects(createLoan(loanDetails(), {
+    idempotencyKey: 'loan-request-active-customer',
+    fundCreatedByUserId: 'admin-user-uuid',
+    fundAdminName: 'Admin One'
+  }), {
+    code: 'CUSTOMER_HAS_UNFINISHED_LOAN',
+    message: /Complete and release it/
+  });
+
+  assert.equal(state.loanInsertParams, null);
+  assert.equal(state.fundInserts.length, 0);
+  assert.equal(state.rolledBack, true);
+});
+
 test('rolls back loan creation if the fund ledger write fails', async (context) => {
   const originalGetConnection = pool.getConnection;
   const { connection, state } = fakeConnection({ failOnFundInsert: true });
@@ -288,7 +326,10 @@ test('rolls back loan creation if the fund ledger write fails', async (context) 
 
 test('returns the original loan for a repeated disbursement key', async (context) => {
   const originalGetConnection = pool.getConnection;
-  const { connection, state } = fakeConnection({ replayLoanId: 25 });
+  const { connection, state } = fakeConnection({
+    replayLoanId: 25,
+    activeLoan: { id: 25, loan_number: 'GL-20261020-000025', loan_status: 'Active' }
+  });
   pool.getConnection = async () => connection;
   context.after(() => { pool.getConnection = originalGetConnection; });
 
@@ -321,8 +362,8 @@ test('serializes concurrent loans so they cannot spend the same admin balance', 
   };
 
   const results = await Promise.allSettled([
-    createLoan(loanDetails('60.00'), { ...options, idempotencyKey: 'loan-request-5a' }),
-    createLoan(loanDetails('60.00'), { ...options, idempotencyKey: 'loan-request-5b' })
+    createLoan({ ...loanDetails('60.00'), customer_id: '1' }, { ...options, idempotencyKey: 'loan-request-5a' }),
+    createLoan({ ...loanDetails('60.00'), customer_id: '2' }, { ...options, idempotencyKey: 'loan-request-5b' })
   ]);
 
   assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
