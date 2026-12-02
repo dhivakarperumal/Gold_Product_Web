@@ -9,6 +9,7 @@ import DateRangeFilter from "../Components/DateRangeFilter";
 import { isLoanReviewDue } from "./loanPolicy";
 import { formatCurrency } from "../../utils/currency";
 import useAdminCachedList, { invalidateAdminListCache } from "../useAdminCachedList";
+import LoanStickerPrint from "./LoanStickerPrint";
 
 const rateText = (value) => {
   if (value == null || value === "") return "—";
@@ -50,6 +51,7 @@ export default function AllLoans() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [viewMode, setViewMode] = useState("table");
+  const [stickerPrintOpen, setStickerPrintOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
   const now = new Date();
@@ -156,10 +158,15 @@ export default function AllLoans() {
             <h1 className="mt-3 text-2xl font-black tracking-tight sm:text-3xl">All Loans</h1>
             <p className="mt-2 text-sm text-emerald-50/90 sm:text-base">Track customer loans, outstanding balances, repayment status, and maturity.</p>
           </div>
-          <Link to="/admin/loans/createloan" className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-extrabold text-[#064A41] shadow-lg shadow-black/10 transition hover:-translate-y-0.5 hover:bg-emerald-50 focus:outline-none focus:ring-4 focus:ring-white/30">
-            <FiPlus size={17} />
-            Create New Loan
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setStickerPrintOpen(true)} className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl border border-white/40 bg-white/10 px-4 py-3 text-sm font-extrabold text-white transition hover:bg-white/20 focus:outline-none focus:ring-4 focus:ring-white/30">
+              <FiPrinter size={17} /> Loan Sticker Print
+            </button>
+            <Link to="/admin/loans/createloan" className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-extrabold text-[#064A41] shadow-lg shadow-black/10 transition hover:-translate-y-0.5 hover:bg-emerald-50 focus:outline-none focus:ring-4 focus:ring-white/30">
+              <FiPlus size={17} />
+              Create New Loan
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -315,6 +322,7 @@ export default function AllLoans() {
           </div>
         </nav>
       )}
+      {stickerPrintOpen && <LoanStickerPrint onClose={() => setStickerPrintOpen(false)} />}
     </main>
   );
 }
