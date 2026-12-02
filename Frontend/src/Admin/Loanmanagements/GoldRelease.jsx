@@ -604,7 +604,7 @@ export default function GoldRelease() {
               <Info label="Grace period" value={`${loan.grace_period_days || 0} days`} />
               <Info label="Interest-free period" value={`${loan.interest_free_days || 0} days`} />
               <Info label="Processing fee" value={money(loan.processing_fee)} /><Info label="Other charges" value={money(loan.other_charges)} />
-              <Info label={loan.interest_type === "fixed" ? "Fixed interest amount / period" : "Interest amount at maturity"} value={loan.fixed_interest_amount == null ? "—" : money(loan.fixed_interest_amount)} />
+              <Info label="Fixed interest amount" value={loan.fixed_interest_amount == null ? "—" : money(loan.fixed_interest_amount)} />
               <Info label="Late payment rate" value={loan.late_payment_interest_rate == null ? "—" : `${Number(loan.late_payment_interest_rate).toFixed(2)}%`} />
               <Info label="Minimum interest" value={loan.minimum_interest_amount == null ? "—" : money(loan.minimum_interest_amount)} />
               <Info label="Maximum interest" value={loan.maximum_interest_amount == null ? "—" : money(loan.maximum_interest_amount)} />
@@ -636,7 +636,7 @@ export default function GoldRelease() {
             <div className="border-b border-slate-100 px-5 py-4"><h2 className="flex items-center gap-2 font-extrabold text-slate-800"><span className="grid h-9 w-9 place-items-center rounded-lg bg-sky-50 text-sky-700"><FiCalendar /></span>Payment and renewal history</h2><p className="mt-1 text-xs text-slate-500">Every recorded renewal payment and principal allocation for this loan.</p></div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[850px] text-left text-sm">
-                <thead><tr className="bg-gradient-to-r from-[#003B3B] to-[#075B50] text-[10px] font-extrabold uppercase tracking-[0.1em] text-white">{["Date", "Period start", "Payment", "Interest due", "Interest paid", "Principal paid", "Balance before", "Balance after", "Previous maturity", "New maturity"].map((label) => <th key={label} className="whitespace-nowrap px-4 py-3.5 first:pl-5">{label}</th>)}</tr></thead>
+                <thead><tr className="bg-gradient-to-r from-[#003B3B] to-[#075B50] text-[10px] font-extrabold uppercase tracking-[0.1em] text-white">{["Date", "Period start", "Payment", "Interest accrued", "Interest paid", "Principal paid", "Balance before", "Balance after", "Previous maturity", "New maturity"].map((label) => <th key={label} className="whitespace-nowrap px-4 py-3.5 first:pl-5">{label}</th>)}</tr></thead>
                 <tbody className="divide-y divide-emerald-100/80">
                   {historyLoading ? <tr><td colSpan="10" className="px-4 py-10 text-center text-sm font-medium text-slate-400">Loading payment history...</td></tr>
                     : !paymentHistory.length ? <tr><td colSpan="10" className="px-4 py-10 text-center text-sm text-slate-400">No renewal payments are recorded for this loan.</td></tr>
@@ -703,7 +703,7 @@ export default function GoldRelease() {
             <Info label="Grace period" value={`${loan.grace_period_days || 0} days`} />
             <Info label="Interest-free period" value={`${loan.interest_free_days || 0} days`} />
             <Info label="Late payment rate" value={loan.late_payment_interest_rate == null ? "—" : `${Number(loan.late_payment_interest_rate).toFixed(2)}%`} />
-            <Info label={loan.interest_type === "fixed" ? "Fixed interest amount / period" : "Interest amount at maturity"} value={loan.fixed_interest_amount == null ? "—" : money(loan.fixed_interest_amount)} />
+            <Info label="Fixed interest amount" value={loan.fixed_interest_amount == null ? "—" : money(loan.fixed_interest_amount)} />
             <Info label="Minimum interest" value={loan.minimum_interest_amount == null ? "—" : money(loan.minimum_interest_amount)} />
             <Info label="Maximum interest" value={loan.maximum_interest_amount == null ? "—" : money(loan.maximum_interest_amount)} />
             <Info label="Processing fee" value={money(loan.processing_fee)} /><Info label="Other charges" value={money(loan.other_charges)} />
@@ -768,7 +768,7 @@ export default function GoldRelease() {
         <div className="border-b border-slate-100 px-5 py-4"><h2 className="flex items-center gap-2 font-bold text-slate-800"><FiCalendar /> Payment and renewal history</h2><p className="mt-1 text-xs text-slate-500">Payment allocation and balance changes for this loan.</p></div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[850px] text-left text-sm">
-            <thead><tr className="bg-[#064A41] text-[11px] font-bold uppercase tracking-wide text-emerald-50/90">{["Date", "Period start", "Payment", "Interest due", "Interest paid", "Principal paid", "Balance before", "Balance after", "Previous maturity", "New maturity"].map((label) => <th key={label} className="whitespace-nowrap px-4 py-3 first:pl-5">{label}</th>)}</tr></thead>
+            <thead><tr className="bg-[#064A41] text-[11px] font-bold uppercase tracking-wide text-emerald-50/90">{["Date", "Period start", "Payment", "Interest accrued", "Interest paid", "Principal paid", "Balance before", "Balance after", "Previous maturity", "New maturity"].map((label) => <th key={label} className="whitespace-nowrap px-4 py-3 first:pl-5">{label}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {historyLoading ? <tr><td colSpan="10" className="px-4 py-10 text-center text-slate-400">Loading payment history...</td></tr>
                 : !paymentHistory.length ? <tr><td colSpan="10" className="px-4 py-10 text-center text-slate-400">No renewal payments are recorded for this loan.</td></tr>

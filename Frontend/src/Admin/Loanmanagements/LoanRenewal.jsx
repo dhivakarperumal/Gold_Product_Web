@@ -146,7 +146,7 @@ export function LoanPaymentModal({ loan: loanRow, onClose, onLoanUpdated }) {
                 <div className="rounded-2xl border border-slate-200 bg-white p-4">
                   <h4 className="mb-3 text-xs font-extrabold uppercase tracking-[0.12em] text-slate-500">Amount breakdown</h4>
                   <div className="space-y-3 text-sm">
-                    <div className="flex justify-between gap-3 text-slate-600"><span>Regular interest due</span><strong className="text-slate-800">{money(preview.regular_interest)}</strong></div>
+                    <div className="flex justify-between gap-3 text-slate-600"><span>Regular interest accrued</span><strong className="text-slate-800">{money(preview.regular_interest)}</strong></div>
                     <div className="flex justify-between gap-3 text-slate-600"><span>Overdue interest / late fee</span><strong className="text-rose-700">{money(preview.late_payment_fee)}</strong></div>
                     <div className="flex justify-between gap-3 text-xs text-slate-500"><span>Saved late-payment rate</span><strong>{rateText(loan.late_payment_interest_rate)}</strong></div>
                     <div className="flex justify-between gap-3 border-t border-slate-100 pt-3 text-slate-600"><span>Total interest and late fee</span><strong className="text-slate-800">{money(preview.accrued_interest)}</strong></div>
@@ -157,13 +157,13 @@ export function LoanPaymentModal({ loan: loanRow, onClose, onLoanUpdated }) {
                   </div>
                   {maturityPreview && (
                     <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs">
-                      <p className="mb-2 font-extrabold text-amber-900">{loan.interest_type === "fixed" ? "Estimated at maturity" : "Maturity amount"} · no further payments</p>
-                      <p className="flex justify-between gap-3 text-amber-900"><span>{loan.interest_type === "fixed" ? "Estimated interest" : "Interest amount"}</span><strong>{money(maturityPreview.accrued_interest)}</strong></p>
-                      <p className="mt-1 flex justify-between gap-3 font-bold text-amber-950"><span>{loan.interest_type === "fixed" ? "Estimated total" : "Total at maturity"}</span><strong>{money(maturityPreview.total_due)}</strong></p>
-                      <p className="mt-2 text-[10px] leading-4 text-amber-800">Total includes configured processing and other charges.</p>
+                      <p className="mb-2 font-extrabold text-amber-900">Estimated at maturity · no further payments</p>
+                      <p className="flex justify-between gap-3 text-amber-900"><span>Estimated interest</span><strong>{money(maturityPreview.accrued_interest)}</strong></p>
+                      <p className="mt-1 flex justify-between gap-3 font-bold text-amber-950"><span>Estimated total</span><strong>{money(maturityPreview.total_due)}</strong></p>
+                      <p className="mt-2 text-[10px] leading-4 text-amber-800">Estimated total includes configured processing and other charges.</p>
                     </div>
                   )}
-                  <p className="mt-3 text-[11px] leading-relaxed text-slate-500">The saved loan interest is due regardless of payment date. Overdue extra interest uses the saved late-payment rate. Processing and other charges are not included in this total.</p>
+                  <p className="mt-3 text-[11px] leading-relaxed text-slate-500">Overdue extra interest uses the loan&apos;s saved late-payment rate. Total due is principal plus accrued interest and overdue charges; processing and other charges are not included.</p>
                 </div>
               </section>
 
@@ -436,7 +436,7 @@ export default function LoanRenewal() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1020px] border-separate border-spacing-0 text-left">
               <thead><tr className="bg-gradient-to-r from-[#003B3B] to-[#075B50] text-[10px] font-extrabold uppercase tracking-[0.1em] text-white">
-                {["Loan Number", "Customer", "Mobile", "Principal", "Interest due & total due", "Maturity amounts", "Rate", "Maturity", "Actions"].map((label) =>
+                {["Loan Number", "Customer", "Mobile", "Principal", "Accrued interest & total due", "Maturity estimate", "Rate", "Maturity", "Actions"].map((label) =>
                   <th key={label} className="whitespace-nowrap px-4 py-4 first:pl-5">{label}</th>)}
               </tr></thead>
               <tbody className="divide-y divide-emerald-100/80">
@@ -509,10 +509,10 @@ export default function LoanRenewal() {
                   <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
                     <Info label="Principal balance" value={money(item.outstanding_principal ?? item.principal_amount)} />
                     <Info label="Original principal" value={money(item.principal_amount)} />
-                    <Info label="Interest due" value={item.current_preview ? money(item.current_preview.accrued_interest) : "—"} />
+                    <Info label="Interest accrued" value={item.current_preview ? money(item.current_preview.accrued_interest) : "—"} />
                     <Info label="Total due today" value={item.current_preview ? money(item.current_preview.total_due) : "—"} />
-                    <Info label={item.interest_type === "fixed" ? "Interest at maturity (est.)" : "Interest amount at maturity"} value={item.maturity_preview ? money(item.maturity_preview.accrued_interest) : "—"} />
-                    <Info label={item.interest_type === "fixed" ? "Total at maturity (est.)" : "Total at maturity"} value={item.maturity_preview ? money(item.maturity_preview.total_due) : "—"} />
+                    <Info label="Interest at maturity (est.)" value={item.maturity_preview ? money(item.maturity_preview.accrued_interest) : "—"} />
+                    <Info label="Total at maturity (est.)" value={item.maturity_preview ? money(item.maturity_preview.total_due) : "—"} />
                     <Info label="Interest rate" value={`${rateText(item.interest_rate)} / ${String(item.interest_frequency || "").replaceAll("_", " ")}`} />
                     <Info label="Maturity" value={dateText(item.maturity_date)} />
                   </dl>
@@ -691,18 +691,18 @@ export default function LoanRenewal() {
             <div className="mb-4 flex items-center gap-2"><span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-50 text-[#008577]"><FiCalendar /></span><div><h2 className="font-bold text-slate-800">Payment and renewal</h2><p className="text-xs text-slate-500">Renewal date: {dateText(preview.renewal_date)}</p></div></div>
             <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
               <div className="flex justify-between gap-3 text-slate-600"><span>Current principal</span><strong className="text-slate-800">{money(preview.current_principal)}</strong></div>
-              <div className="flex justify-between gap-3 text-slate-600"><span>Regular interest due</span><strong className="text-slate-800">{money(preview.regular_interest)}</strong></div>
+              <div className="flex justify-between gap-3 text-slate-600"><span>Regular interest accrued</span><strong className="text-slate-800">{money(preview.regular_interest)}</strong></div>
               <div className="flex justify-between gap-3 text-slate-600"><span>Late payment fee</span><strong className="text-rose-700">{money(preview.late_payment_fee)}</strong></div>
               <div className="flex justify-between gap-3 border-t border-slate-200 pt-2 text-slate-600"><span>Total interest and late fee</span><strong className="text-slate-800">{money(preview.accrued_interest)}</strong></div>
               <div className="flex justify-between gap-3 border-t border-slate-200 pt-2 font-bold text-slate-800"><span>Total due</span><span>{money(preview.total_due)}</span></div>
-              <p className="pt-1 text-[11px] leading-relaxed text-slate-500">The saved loan interest is due regardless of payment date. Processing and other charges are not included in this total.</p>
+              <p className="pt-1 text-[11px] leading-relaxed text-slate-500">Total due is current principal plus accrued interest. Processing and other charges are not included.</p>
             </div>
             {maturityPreview && (
               <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs">
-                <p className="mb-2 font-extrabold text-amber-900">{loan.interest_type === "fixed" ? "Estimated at maturity" : "Maturity amount"} · no further payments</p>
-                <p className="flex justify-between gap-3 text-amber-900"><span>{loan.interest_type === "fixed" ? "Estimated interest" : "Interest amount"}</span><strong>{money(maturityPreview.accrued_interest)}</strong></p>
-                <p className="mt-1 flex justify-between gap-3 font-bold text-amber-950"><span>{loan.interest_type === "fixed" ? "Estimated total" : "Total at maturity"}</span><strong>{money(maturityPreview.total_due)}</strong></p>
-                <p className="mt-2 text-[10px] leading-4 text-amber-800">Total includes configured processing and other charges.</p>
+                <p className="mb-2 font-extrabold text-amber-900">Estimated at maturity · no further payments</p>
+                <p className="flex justify-between gap-3 text-amber-900"><span>Estimated interest</span><strong>{money(maturityPreview.accrued_interest)}</strong></p>
+                <p className="mt-1 flex justify-between gap-3 font-bold text-amber-950"><span>Estimated total</span><strong>{money(maturityPreview.total_due)}</strong></p>
+                <p className="mt-2 text-[10px] leading-4 text-amber-800">Estimated total includes configured processing and other charges.</p>
               </div>
             )}
             <form onSubmit={handleRenewal} className="mt-4 space-y-3">
@@ -745,7 +745,7 @@ export default function LoanRenewal() {
               </button>
               {!active && <p className="text-center text-xs font-semibold text-slate-500">This loan is not active and cannot be renewed.</p>}
               {active && amount > preview.total_due && <p className="text-xs text-rose-600">Payment cannot exceed the total due.</p>}
-              {active && paymentAmount && amount + 0.001 < preview.minimum_payment && <p className="text-xs text-rose-600">Payment must cover the saved interest due before the loan can renew.</p>}
+              {active && paymentAmount && amount + 0.001 < preview.minimum_payment && <p className="text-xs text-rose-600">Payment must cover the accrued interest before the loan can renew.</p>}
                 </>
               )}
             </form>

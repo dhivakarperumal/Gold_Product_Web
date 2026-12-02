@@ -424,7 +424,7 @@ export default function LoanCustomerDetails() {
                 ["Outstanding Principal", formatCurrency(loan.outstanding_principal)],
                 ["Interest Method", loan.interest_type],
                 ["Interest Rate", loan.interest_rate == null ? "—" : `${loan.interest_rate}%`],
-                [loan.interest_type === "fixed" ? "Fixed Interest Amount / Period" : "Interest Amount at Maturity", formatCurrency(loan.fixed_interest_amount)],
+                ["Fixed Interest Amount", formatCurrency(loan.fixed_interest_amount)],
                 ["Interest Frequency", loan.interest_frequency?.replaceAll("_", " ")],
                 ["Processing Fee", formatCurrency(loan.processing_fee)],
                 ["Other Charges", formatCurrency(loan.other_charges)],

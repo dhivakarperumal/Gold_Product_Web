@@ -636,9 +636,7 @@ function makeMaturityEstimate(loan) {
   );
   const rate = Number(loan.interest_rate || 0) / 100;
   let interest;
-  if (loan.interest_type !== 'fixed' && loan.fixed_interest_amount != null) {
-    interest = Number(loan.fixed_interest_amount);
-  } else if (loan.interest_type === 'fixed') {
+  if (loan.interest_type === 'fixed') {
     interest = Number(loan.fixed_interest_amount || 0) * periods;
   } else if (loan.interest_type === 'compound') {
     const compoundPeriods = conventionPeriods(
@@ -692,10 +690,7 @@ function withMaturityInterestSnapshot(loan) {
   if (loan.interest_type === 'fixed') return loan;
   return {
     ...loan,
-    fixed_interest_amount: makeMaturityEstimate({
-      ...loan,
-      fixed_interest_amount: null
-    }).accrued_interest.toFixed(2)
+    fixed_interest_amount: makeMaturityEstimate(loan).accrued_interest.toFixed(2)
   };
 }
 
@@ -709,9 +704,7 @@ function calculateRenewalInterest(loan, periodStart, renewalDate, principal) {
   const rate = Number(loan.interest_rate || 0) / 100;
   let interest;
   if (loan.interest_type === 'fixed') {
-    interest = makeMaturityEstimate(loan).accrued_interest;
-  } else if (loan.fixed_interest_amount != null) {
-    interest = Number(loan.fixed_interest_amount);
+    interest = Number(loan.fixed_interest_amount || 0) * periods;
   } else if (loan.interest_type === 'compound') {
     const compoundPeriods = periodsBetween(
       start,

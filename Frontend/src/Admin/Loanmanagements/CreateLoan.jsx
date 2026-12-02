@@ -328,11 +328,9 @@ export default function CreateLoan() {
           throw new Error("The server returned invalid customer or interest-method data.");
         }
         setCustomers(customerResponse.data);
-        const allowedInterestTypes = interestResponse.data.filter((type) => (
-          (type.type_key === "simple" && type.enabled)
-          || (loanResponse && type.type_key === loanResponse.data.interest_type)
-        ));
-        setInterestTypes(allowedInterestTypes);
+        setInterestTypes(interestResponse.data.filter((type) => (
+          type.enabled || (loanResponse && type.type_key === loanResponse.data.interest_type)
+        )));
         if (!loanResponse) {
           setLoanRecord(null);
           setCustomer(null);
@@ -344,7 +342,7 @@ export default function CreateLoan() {
           setOtherJewelleryType("");
           setForm({
             ...initialLoan(),
-            interest_type: allowedInterestTypes.find((type) => type.type_key === "simple" && type.enabled)?.type_key || ""
+            interest_type: interestResponse.data.find((type) => type.enabled)?.type_key || ""
           });
           if (preselectedCustomerId) {
             const customerDetails = customerResponse.data.find(
@@ -587,10 +585,7 @@ export default function CreateLoan() {
   };
 
   const handleReset = () => {
-    setForm({
-      ...initialLoan(),
-      interest_type: interestTypes.find((type) => type.enabled)?.type_key || ""
-    });
+    setForm(initialLoan());
     setActiveLoanTab(0);
     setLoanAmountError("");
     loanRequestKey.current = null;
@@ -1140,7 +1135,7 @@ export default function CreateLoan() {
                   ["Applicable Rate", form.interest_type === "fixed"
                     ? `${formatLoanCurrency(Number(form.fixed_interest_amount || 0))} / ${form.interest_frequency.replaceAll("_", " ")}`
                     : `${Number(form.interest_rate || 0)}% / ${form.interest_frequency.replaceAll("_", " ")}`],
-                  ["Interest Amount at Maturity", formatLoanCurrency(estimate.interest)],
+                  ["Accrued Interest at Maturity", formatLoanCurrency(estimate.interest)],
                   ["Processing Fee", formatLoanCurrency(estimate.fee)],
                   ["Other Charges", formatLoanCurrency(estimate.charges)],
                   ["Payments Received", formatLoanCurrency(0)],
