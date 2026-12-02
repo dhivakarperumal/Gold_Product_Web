@@ -536,6 +536,9 @@ async function postLoan(req, res, next) {
     if (cleanupStatus) return res.status(cleanupStatus).json({ message: 'The uploaded file is not a valid PNG or JPG image' });
     return;
   }
+  if (!req.file) {
+    return res.status(400).json({ message: 'A pledged gold image is required to create a loan' });
+  }
   const { loan, loanAmountMode, error } = normalizeLoan(req.body || {});
   if (error) {
     const cleanupStatus = await rejectUploadedImage(req, next, 400);

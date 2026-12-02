@@ -237,6 +237,20 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
   return <div className={`loan-sticker-overlay${standalone ? " loan-sticker-page" : ""}`} role="presentation" onMouseDown={(event) => {
     if (!standalone && event.target === event.currentTarget && !previewOpen) onClose();
   }}>
+    {standalone && !previewOpen && <section aria-label="Sticker print page heading" className="relative mb-4 w-full overflow-hidden rounded-[24px] bg-gradient-to-r from-[#064A41] via-[#08695B] to-[#087E6F] px-5 py-6 text-white shadow-[0_16px_40px_rgba(0,59,59,0.18)] sm:px-8 sm:py-7">
+      <div className="pointer-events-none absolute -right-10 -top-20 h-64 w-64 rounded-full border border-white/10" />
+      <div className="pointer-events-none absolute -right-1 -top-12 h-48 w-48 rounded-full border border-white/10" />
+      <div className="relative flex flex-wrap items-center justify-between gap-5">
+        <div className="min-w-0">
+          <p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-emerald-100">Loan Management · Printing</p>
+          <h1 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">Loan Identification Sticker Print</h1>
+          <p className="mt-2 max-w-2xl text-sm text-emerald-50/90">Select loans, preview sticker layouts, and print or download identification stickers.</p>
+        </div>
+        <button type="button" onClick={onClose} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-white/40 bg-white/10 px-4 py-3 text-sm font-extrabold text-white transition hover:bg-white/20 focus:outline-none focus:ring-4 focus:ring-white/30">
+          <ArrowLeft size={16} /> Back to All Loans
+        </button>
+      </div>
+    </section>}
     <section className={`loan-sticker-dialog${standalone ? " loan-sticker-page-dialog" : ""}`} role={standalone ? undefined : "dialog"} aria-modal={standalone ? undefined : true} aria-label={standalone ? "Loan Identification Sticker Print" : undefined} aria-labelledby={standalone ? undefined : "loan-sticker-title"}>
       {!standalone && <header className="loan-sticker-header">
         <div>
@@ -247,11 +261,6 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
       </header>}
 
       {!previewOpen ? <div className="space-y-4 p-4 sm:p-6">
-        {standalone && <div className="flex justify-end">
-          <button type="button" onClick={onClose} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-900">
-            <ArrowLeft size={16} /> Back to All Loans
-          </button>
-        </div>}
         <div className="grid gap-3 sm:grid-cols-2" role="group" aria-label="Sticker printing option">
           <button type="button" onClick={() => changeMode("customer")} aria-pressed={mode === "customer"} className={`rounded-xl border p-4 text-left transition ${mode === "customer" ? "border-emerald-700 bg-emerald-50 ring-2 ring-emerald-700/10" : "border-slate-200 hover:border-emerald-300"}`}>
             <span className="block font-bold text-slate-900">Particular Customer</span><span className="mt-1 block text-xs text-slate-500">Choose a customer and select their loans.</span>

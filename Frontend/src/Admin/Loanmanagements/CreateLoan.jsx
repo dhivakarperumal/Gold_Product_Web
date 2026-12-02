@@ -555,6 +555,10 @@ export default function CreateLoan() {
       toast.error("Enter the jewellery type.");
       return;
     }
+    if (!loanRecord && !goldImageFile) {
+      toast.error("Upload or take a photo of the pledged gold before creating the loan.");
+      return;
+    }
     if (!loanRecord && !(appliedGoldRate > 0)) {
       toast.error("An active daily gold rate for the selected purity is required before creating a loan.");
       return;
@@ -1058,7 +1062,7 @@ export default function CreateLoan() {
               {loanAmountError && <p role="alert" className="mt-2 text-xs font-semibold text-rose-600">{loanAmountError}</p>}
             </div>
             <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4">
-              <p className={labelClass}>Gold Image <span className="font-normal text-slate-400">(optional, PNG or JPG up to 5 MB)</span></p>
+              <p className={labelClass}>Gold Image <span className="font-normal text-slate-400">({loanRecord ? "optional" : "required for new loans"}, PNG or JPG up to 5 MB)</span></p>
               {compressingGoldImage && <p role="status" className="mt-2 text-xs font-medium text-emerald-700">Optimizing image for faster upload and viewing...</p>}
               <input
                 ref={goldImageInput}
