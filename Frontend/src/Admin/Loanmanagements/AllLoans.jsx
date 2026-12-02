@@ -16,6 +16,11 @@ const rateText = (value) => {
   const rate = Number(value);
   return Number.isFinite(rate) ? rate.toFixed(2) : "—";
 };
+const interestAmountText = (loan) => {
+  const amount = loan.maturity_interest_amount
+    ?? (loan.interest_type === "fixed" ? null : loan.fixed_interest_amount);
+  return amount == null || !Number.isFinite(Number(amount)) ? "—" : formatCurrency(amount);
+};
 const dateText = (value) => {
   if (!value) return "—";
   const text = String(value);
@@ -242,7 +247,7 @@ export default function AllLoans() {
                         <td className="whitespace-nowrap px-4 py-4 font-bold text-[#064A41]">{loan.loan_number}</td>
                         <td className="px-4 py-4"><div className="flex min-w-[145px] items-center gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-xs font-bold uppercase text-[#087263] ring-1 ring-inset ring-emerald-800/5">{String(loan.customer_name || "?").trim().charAt(0)}</span><span className="min-w-0"><span className="block truncate font-semibold text-slate-800">{loan.customer_name || "—"}</span><span className="mt-0.5 block text-xs text-slate-400">{loan.customer_code || "—"}</span></span></div></td>
                         <td className="whitespace-nowrap px-4 py-4 tabular-nums text-slate-600">{formatCurrency(loan.principal_amount)}</td>
-                        <td className="whitespace-nowrap px-4 py-4 tabular-nums text-slate-600">{loan.maturity_interest_amount == null ? "—" : formatCurrency(loan.maturity_interest_amount)}</td>
+                        <td className="whitespace-nowrap px-4 py-4 tabular-nums text-slate-600">{interestAmountText(loan)}</td>
                         <td className="whitespace-nowrap px-4 py-4 font-bold tabular-nums text-slate-800" title={`Original loan amount: ${formatCurrency(loan.principal_amount)}`}>{formatCurrency(loan.outstanding_principal ?? loan.principal_amount)}</td>
                         <td className="whitespace-nowrap px-4 py-4 text-slate-600"><span className="font-semibold text-slate-800">{rateText(loan.interest_rate)}%</span></td>
                         <td className="whitespace-nowrap px-4 py-4">
@@ -281,7 +286,7 @@ export default function AllLoans() {
                     <p className="mt-2 text-xs text-slate-500">{loan.customer_mobile || "Mobile number unavailable"}</p>
                     <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
                       <div><dt className="text-xs font-medium text-slate-400">Principal</dt><dd className="mt-1 font-semibold text-slate-700">{formatCurrency(loan.principal_amount)}</dd></div>
-                      <div><dt className="text-xs font-medium text-slate-400">Interest Amount</dt><dd className="mt-1 font-semibold text-slate-700">{loan.maturity_interest_amount == null ? "—" : formatCurrency(loan.maturity_interest_amount)}</dd></div>
+                      <div><dt className="text-xs font-medium text-slate-400">Interest Amount</dt><dd className="mt-1 font-semibold text-slate-700">{interestAmountText(loan)}</dd></div>
                       <div><dt className="text-xs font-medium text-slate-400">Outstanding Balance</dt><dd className="mt-1 font-bold text-[#064A41]">{formatCurrency(loan.outstanding_principal ?? loan.principal_amount)}</dd></div>
                       <div><dt className="text-xs text-slate-500">Maturity</dt><dd className={`mt-1 font-semibold ${isOverdueActiveLoan(loan, todayUtc) ? "text-rose-700" : "text-slate-700"}`}>{dateText(loan.maturity_date)}{isOverdueActiveLoan(loan, todayUtc) && <span className="ml-2 text-[10px] font-bold uppercase text-rose-700">Overdue</span>}{isLoanReviewDue(loan, todayUtc) && <span className="ml-2 text-[10px] font-bold uppercase text-amber-800">Review</span>}</dd></div>
                       <div><dt className="text-xs font-medium text-slate-400">Rate</dt><dd className="mt-1 font-semibold text-slate-700">{rateText(loan.interest_rate)}%</dd></div>
