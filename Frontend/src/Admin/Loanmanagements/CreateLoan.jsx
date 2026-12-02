@@ -14,6 +14,13 @@ function formatLoanCurrency(value) {
   return formatCurrency(value);
 }
 
+function confirmExistingLoan(customer, loan) {
+  const loanDescription = loan.loan_status === "Active" ? "an active loan" : "an unfinished loan";
+  return window.confirm(
+    `${customer.full_name} already has ${loanDescription} (${loan.loan_number}). Create another loan for this customer?`
+  );
+}
+
 const INTEREST_FREQUENCIES = [
   ["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"],
   ["quarterly", "Quarterly"], ["half_yearly", "Half-Yearly"], ["yearly", "Yearly"],
@@ -236,7 +243,7 @@ export default function CreateLoan() {
   const [customerQuery, setCustomerQuery] = useState("");
   const [customer, setCustomer] = useState(null);
   const [customerLoans, setCustomerLoans] = useState([]);
-  const [customerLoanWarning, setCustomerLoanWarning] = useState(null);
+  const [allowExistingUnfinishedLoan, setAllowExistingUnfinishedLoan] = useState(false);
   const [availableFundBalance, setAvailableFundBalance] = useState(null);
   const [fundBalanceLoading, setFundBalanceLoading] = useState(true);
   const [fundBalanceError, setFundBalanceError] = useState("");
@@ -299,7 +306,7 @@ export default function CreateLoan() {
   useEffect(() => {
     let active = true;
     Promise.all([
-      api.get("/customers", { params: { excludeActiveLoans: true } }),
+      api.get("/customers"),
       api.get("/loans/interest-types"),
       id ? api.get(`/loans/${id}`) : Promise.resolve(null)
     ])
@@ -317,6 +324,7 @@ export default function CreateLoan() {
           setCustomer(null);
           setCustomerQuery("");
           setCustomerLoans([]);
+          setAllowExistingUnfinishedLoan(false);
           setLoanAmountMode("auto");
           setOtherJewelleryType("");
           setForm({
@@ -329,10 +337,12 @@ export default function CreateLoan() {
             ) || (await api.get(`/customers/${preselectedCustomerId}`)).data;
             const customerLoanResponse = await api.get(`/customers/${customerDetails.id}/loans`);
             if (!active) return;
+            const unfinishedLoan = customerLoanResponse.data.find((loan) => loan.loan_status !== "Completed");
+            if (unfinishedLoan && !confirmExistingLoan(customerDetails, unfinishedLoan)) return;
             setCustomer(customerDetails);
             setCustomerQuery(`${customerDetails.customer_code || customerDetails.id} · ${customerDetails.full_name}`);
             setCustomerLoans(customerLoanResponse.data);
-            if (customerLoanResponse.data.length > 0) setCustomerLoanWarning(customerLoanResponse.data[0]);
+            setAllowExistingUnfinishedLoan(Boolean(unfinishedLoan));
           }
           return;
         }
@@ -351,6 +361,7 @@ export default function CreateLoan() {
         setCustomer(customerDetails.data);
         setCustomerQuery(`${customerDetails.data.customer_code || customerDetails.data.id} · ${customerDetails.data.full_name}`);
         setCustomerLoans(customerLoanResponse.data);
+        setAllowExistingUnfinishedLoan(false);
         setForm({
           ...initialLoan(),
           ...Object.fromEntries(Object.keys(initialLoan()).map((field) => {
@@ -485,9 +496,10 @@ export default function CreateLoan() {
     [form, loanAmountMode, calculatedLoanAmount]
   );
   const selectCustomer = async (selected) => {
-    setCustomer(selected);
-    setCustomerQuery(`${selected.customer_code || selected.id} · ${selected.full_name}`);
-    setCustomerLoanWarning(null);
+    setCustomer(null);
+    setCustomerQuery("");
+    setCustomerLoans([]);
+    setAllowExistingUnfinishedLoan(false);
     setShowCustomerMenu(false);
     setLoadingCustomer(true);
     try {
@@ -495,10 +507,12 @@ export default function CreateLoan() {
         api.get(`/customers/${selected.id}`),
         api.get(`/customers/${selected.id}/loans`)
       ]);
-      setCustomer(customerResponse.data);
-      setCustomerLoans(loansResponse.data);
       const unfinishedLoan = loansResponse.data.find((loan) => loan.loan_status !== "Completed");
-      if (!loanRecord && unfinishedLoan) setCustomerLoanWarning(unfinishedLoan);
+      if (unfinishedLoan && !confirmExistingLoan(customerResponse.data, unfinishedLoan)) return;
+      setCustomer(customerResponse.data);
+      setCustomerQuery(`${customerResponse.data.customer_code || customerResponse.data.id} · ${customerResponse.data.full_name}`);
+      setCustomerLoans(loansResponse.data);
+      setAllowExistingUnfinishedLoan(Boolean(unfinishedLoan));
     } catch (error) {
       console.error("Failed to load selected customer details:", error);
       toast.error(error.response?.data?.message || "Could not load customer details and loan history.");
@@ -549,7 +563,7 @@ export default function CreateLoan() {
     setCustomer(null);
     setCustomerQuery("");
     setCustomerLoans([]);
-    setCustomerLoanWarning(null);
+    setAllowExistingUnfinishedLoan(false);
     setGoldImageFile(null);
     if (selectedGoldImagePreview.current) URL.revokeObjectURL(selectedGoldImagePreview.current);
     selectedGoldImagePreview.current = "";
@@ -647,7 +661,10 @@ export default function CreateLoan() {
         gold_valuation: estimatedGoldValuation.toFixed(2),
         principal_amount: loanAmountMode === "auto" ? calculatedLoanAmount : form.principal_amount,
         loan_amount_mode: loanAmountMode,
-        ...(!loanRecord ? { idempotency_key: loanRequestKey.current } : {})
+        ...(!loanRecord ? {
+          idempotency_key: loanRequestKey.current,
+          allow_existing_loan: allowExistingUnfinishedLoan
+        } : {})
       };
       let payload = loanData;
       if (goldImageFile) {
@@ -762,7 +779,7 @@ export default function CreateLoan() {
 
   const activeLoans = customerLoans.filter((loan) => loan.loan_status === "Active");
   const unfinishedLoans = customerLoans.filter((loan) => loan.loan_status !== "Completed");
-  const creationBlocked = !loanRecord && unfinishedLoans.length > 0;
+  const creationBlocked = !loanRecord && unfinishedLoans.length > 0 && !allowExistingUnfinishedLoan;
 
   const loadingForm = loadingCustomers || loadedFor !== id;
   if (loadingForm) {
@@ -855,6 +872,7 @@ export default function CreateLoan() {
                     setCustomerQuery(event.target.value);
                     setCustomer(null);
                     setCustomerLoans([]);
+                    setAllowExistingUnfinishedLoan(false);
                     setShowCustomerMenu(true);
                   }}
                   autoComplete="off"
@@ -872,7 +890,7 @@ export default function CreateLoan() {
                   <p className="p-3 text-sm text-rose-600">{customerLoadError}</p>
                 ) : customers.length === 0 ? (
                   <div className="p-3 text-sm text-slate-600">
-                    <p>No customers without active loans are available.</p>
+                    <p>No registered customers are available.</p>
                     <Link to="/admin/loans/customermanagement" className="mt-2 inline-flex items-center gap-1 font-bold text-[#008577]">
                       <FiUserPlus /> Add New Customer
                     </Link>
@@ -933,9 +951,9 @@ export default function CreateLoan() {
                       <p className="mt-1 text-sm font-semibold leading-relaxed text-slate-700">{[customer.address, customer.city, customer.district, customer.state, customer.pincode].filter(Boolean).join(", ") || "Address not provided"}</p>
                     </div>
                   </div>
-                  {creationBlocked && (
-                    <p role="alert" className="mx-4 mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800 sm:mx-5">
-                      This customer has an unfinished loan ({unfinishedLoans[0].loan_number}). Complete it before issuing another loan.
+                  {allowExistingUnfinishedLoan && unfinishedLoans.length > 0 && (
+                    <p role="status" className="mx-4 mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800 sm:mx-5">
+                      Admin confirmation received. This customer already has an unfinished loan ({unfinishedLoans[0].loan_number}); a new loan can be created.
                     </p>
                   )}
                   <div className="grid gap-4 border-t border-slate-100 bg-slate-50/40 p-4 sm:p-5 lg:grid-cols-2">

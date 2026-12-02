@@ -310,6 +310,28 @@ test('rejects a second loan until the customer loan is completed', async (contex
   )));
 });
 
+test('allows an admin-confirmed second loan for a customer with an unfinished loan', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const { connection, state } = fakeConnection({
+    activeLoan: { id: 24, loan_number: 'GL-20261001-000024', loan_status: 'Active' }
+  });
+  pool.getConnection = async () => connection;
+  context.after(() => { pool.getConnection = originalGetConnection; });
+
+  const result = await createLoan(loanDetails(), {
+    idempotencyKey: 'loan-request-confirmed-active-customer',
+    allowExistingUnfinishedLoan: true,
+    fundCreatedByUserId: 'admin-user-uuid',
+    fundAdminName: 'Admin One'
+  });
+
+  assert.equal(result.id, 25);
+  assert.ok(state.loanInsertParams);
+  assert.equal(state.fundInserts.length, 1);
+  assert.equal(state.committed, true);
+  assert.equal(state.rolledBack, false);
+});
+
 test('allows a customer with completed loan history to receive a new loan', async (context) => {
   const originalGetConnection = pool.getConnection;
   const { connection, state } = fakeConnection({
