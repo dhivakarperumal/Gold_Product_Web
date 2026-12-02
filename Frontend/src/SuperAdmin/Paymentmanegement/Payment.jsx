@@ -194,10 +194,13 @@ export default function PaymentManagement() {
   const [rejectTarget, setRejectTarget] = useState(null); // payment to reject
   const [rejectionReason, setRejectionReason] = useState("");
   const [rejecting, setRejecting] = useState(false);
-
-  const [refundTarget, setRefundTarget] = useState(null); // payment to refund
-  const [refundForm, setRefundForm] = useState({ refundAmount: "", reason: "" });
-  const [refunding, setRefunding] = useState(false);
+  const [renewTarget, setRenewTarget] = useState(null);
+  const [renewForm, setRenewForm] = useState({
+    planId: "",
+    duration: "monthly",
+    startDate: new Date().toISOString().slice(0, 10)
+  });
+  const [renewing, setRenewing] = useState(false);
 
   // Copy helper
   const [copiedId, setCopiedId] = useState(null);
@@ -340,41 +343,37 @@ export default function PaymentManagement() {
     }
   };
 
-  // Open Refund Modal
-  const openRefundModal = (payment) => {
-    setRefundTarget(payment);
-    const maxRefundable = payment.amount - (payment.refundAmount || 0);
-    setRefundForm({
-      refundAmount: maxRefundable > 0 ? String(maxRefundable) : "",
-      reason: ""
+  const openRenewModal = (payment) => {
+    const matchingPlan = plans.find((plan) => plan.plan_name === payment.planName);
+    setRenewTarget(payment);
+    setRenewForm({
+      planId: String(matchingPlan?.id || plans[0]?.id || ""),
+      duration: payment.subscriptionDuration || "monthly",
+      startDate: new Date().toISOString().slice(0, 10)
     });
   };
 
-  // Submit Refund
-  const handleRefundSubmit = async (e) => {
+  const handleRenewSubmit = async (e) => {
     e.preventDefault();
-    if (!refundForm.refundAmount || Number(refundForm.refundAmount) <= 0) {
-      toast.error("Enter a valid refund amount");
+    if (!renewTarget || !renewForm.planId) {
+      toast.error("Please select a subscription plan");
       return;
     }
-    if (!refundForm.reason.trim()) {
-      toast.error("Please provide a reason for the refund");
-      return;
-    }
-    setRefunding(true);
+    setRenewing(true);
     try {
-      const res = await api.post(`/super-admin/payments/${refundTarget.id}/refund`, {
-        refundAmount: Number(refundForm.refundAmount),
-        reason: refundForm.reason.trim()
+      const res = await api.post(`/super-admin/gold-shops/${renewTarget.shopId}/subscription`, {
+        planId: Number(renewForm.planId),
+        duration: renewForm.duration,
+        startDate: renewForm.startDate
       });
-      toast.success(res.data.message || "Refund processed successfully!");
-      setRefundTarget(null);
+      toast.success(res.data.message || "Subscription renewal payment created");
+      setRenewTarget(null);
       loadOverview();
       loadPayments();
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to process refund");
+      toast.error(err.response?.data?.message || "Failed to renew subscription");
     } finally {
-      setRefunding(false);
+      setRenewing(false);
     }
   };
 
@@ -792,6 +791,17 @@ export default function PaymentManagement() {
                           <Eye className="h-4 w-4" />
                         </button>
 
+                        <button
+                          type="button"
+                          onClick={() => openRenewModal(p)}
+                          aria-label={`Renew subscription for ${p.shopName}`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[10px] font-extrabold text-amber-800 shadow-sm transition hover:bg-amber-100"
+                          title="Renew Subscription"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          <span>Renew</span>
+                        </button>
+
                         {p.paymentStatus === "pending" && (
                           <button
                             type="button"
@@ -818,18 +828,6 @@ export default function PaymentManagement() {
                           </button>
                         )}
 
-                        {p.paymentStatus === "paid" && (
-                          <button
-                            type="button"
-                            onClick={() => openRefundModal(p)}
-                            aria-label={`Refund payment for ${p.shopName}`}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-2 text-[10px] font-extrabold text-purple-700 shadow-sm transition hover:bg-purple-100"
-                            title="Process Refund"
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            <span>Refund</span>
-                          </button>
-                        )}
                       </div>
                     </td>
                   </tr>
@@ -1091,7 +1089,92 @@ export default function PaymentManagement() {
         </div>
       )}
 
-      {/* ── 4C. REJECT PAYMENT DIALOG ────────────────────────────────────────── */}
+      {/* ── 4C. RENEW SUBSCRIPTION DIALOG ───────────────────────────────────── */}
+      {renewTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="relative w-full max-w-lg rounded-3xl border border-slate-100 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+                  <RefreshCw className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Renew Subscription</h3>
+                  <p className="mt-0.5 text-[10px] text-slate-500">{renewTarget.shopName}</p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setRenewTarget(null)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100" aria-label="Close renewal dialog">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleRenewSubmit} className="mt-4 space-y-4 text-xs">
+              <label className="block font-semibold text-slate-700">
+                Subscription plan <span className="text-rose-500">*</span>
+                <CustomSelect
+                  required
+                  value={renewForm.planId}
+                  onChange={(e) => setRenewForm((current) => ({ ...current, planId: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800"
+                >
+                  {plans.map((plan) => (
+                    <option key={plan.id} value={plan.id}>{plan.plan_name}</option>
+                  ))}
+                </CustomSelect>
+              </label>
+
+              <label className="block font-semibold text-slate-700">
+                Billing period
+                <CustomSelect
+                  required
+                  value={renewForm.duration}
+                  onChange={(e) => setRenewForm((current) => ({ ...current, duration: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800"
+                >
+                  <option value="monthly">Monthly</option>
+                  <option value="quarterly">Quarterly</option>
+                  <option value="half_yearly">Half-yearly</option>
+                  <option value="yearly">Yearly</option>
+                </CustomSelect>
+              </label>
+
+              <label className="block font-semibold text-slate-700">
+                Start date
+                <input
+                  type="date"
+                  required
+                  value={renewForm.startDate}
+                  onChange={(e) => setRenewForm((current) => ({ ...current, startDate: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-slate-800"
+                />
+              </label>
+
+              {(() => {
+                const selectedPlan = plans.find((plan) => String(plan.id) === String(renewForm.planId));
+                const amount = selectedPlan ? Number(selectedPlan[`${renewForm.duration}_price`] || 0) : 0;
+                return (
+                  <div className="rounded-xl border border-amber-100 bg-amber-50 p-4">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wide text-amber-700">Amount to pay</p>
+                    <p className="mt-1 text-2xl font-black text-amber-950">{formatCurrency(amount)}</p>
+                  </div>
+                );
+              })()}
+
+              <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
+                <button type="button" onClick={() => setRenewTarget(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 font-semibold text-slate-600 hover:bg-slate-50">
+                  Cancel
+                </button>
+                <button type="submit" disabled={renewing || !plans.length} className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 font-bold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50">
+                  {renewing && <RefreshCw className="h-4 w-4 animate-spin" />}
+                  {renewing ? "Processing..." : "Renew & Pay"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── 4D. REJECT PAYMENT DIALOG ────────────────────────────────────────── */}
       {rejectTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
           <div className="relative w-full max-w-lg rounded-3xl bg-white shadow-2xl border border-slate-100 p-6 space-y-4">
@@ -1151,95 +1234,6 @@ export default function PaymentManagement() {
         </div>
       )}
 
-      {/* ── 4D. REFUND PAYMENT DIALOG ────────────────────────────────────────── */}
-      {refundTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="relative w-full max-w-lg rounded-3xl bg-white shadow-2xl border border-slate-100 p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-purple-50 text-purple-700">
-                  <RotateCcw className="h-5 w-5" />
-                </span>
-                <h3 className="text-base font-bold text-slate-900">Process Refund</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRefundTarget(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="rounded-xl bg-purple-50/60 p-3 text-xs text-purple-900 border border-purple-100 flex justify-between items-center">
-              <div>
-                <span className="text-[10px] uppercase font-bold text-purple-700">Total Paid</span>
-                <p className="font-bold font-sans text-sm">{formatCurrency(refundTarget.amount)}</p>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-purple-700">Already Refunded</span>
-                <p className="font-bold font-sans text-sm">{formatCurrency(refundTarget.refundAmount || 0)}</p>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-purple-700">Max Refundable</span>
-                <p className="font-bold font-sans text-sm text-emerald-800">
-                  {formatCurrency(refundTarget.amount - (refundTarget.refundAmount || 0))}
-                </p>
-              </div>
-            </div>
-
-            <form onSubmit={handleRefundSubmit} className="space-y-4 text-xs">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">
-                  Refund Amount (₹) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="1"
-                  max={refundTarget.amount - (refundTarget.refundAmount || 0)}
-                  required
-                  placeholder="Enter refund amount"
-                  value={refundForm.refundAmount}
-                  onChange={(e) => setRefundForm({ ...refundForm, refundAmount: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-800 font-bold focus:border-purple-600 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">
-                  Refund Reason <span className="text-rose-500">*</span>
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  placeholder="Provide reason for issuing refund..."
-                  value={refundForm.reason}
-                  onChange={(e) => setRefundForm({ ...refundForm, reason: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 p-3 text-slate-800 focus:border-purple-600 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setRefundTarget(null)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-600 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={refunding}
-                  className="rounded-xl bg-purple-700 px-5 py-2 font-bold text-white shadow-sm hover:bg-purple-800 disabled:opacity-50"
-                >
-                  {refunding ? "Processing..." : "Process Refund"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

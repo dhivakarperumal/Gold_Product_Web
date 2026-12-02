@@ -22,6 +22,7 @@ const enquiryRouter = require('./enquiryRouter');
 const superAdminGoldShopRouter = require('./superAdminGoldShopRouter');
 const shopSubscriptionRouter = require('./shopSubscriptionRouter');
 const tackOrderRouter = require('./tackOrderRouter');
+const adminReportsRouter = require('./adminReportsRouter');
 
 const router = express.Router();
 
@@ -35,6 +36,7 @@ router.use('/enquiries', enquiryRouter);
 router.use('/super-admin', superAdminGoldShopRouter);
 router.use('/subscriptions', shopSubscriptionRouter);
 router.use('/tack-orders', tackOrderRouter);
+router.use('/reports', adminReportsRouter);
 router.use('/auth', authRouter);
 router.use('/categories', categoryRouter);
 router.use('/metals', metalRouter);

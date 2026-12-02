@@ -70,6 +70,39 @@ async function createRazorpayOrder(order) {
   return response;
 }
 
+async function createRazorpayPlan(plan) {
+  const response = await razorpayRequest('/plans', { method: 'POST', body: plan });
+  if (!response?.id || response.item?.amount !== plan.item.amount) {
+    throw new RazorpayClientError(502, 'Razorpay returned an invalid subscription plan.');
+  }
+  return response;
+}
+
+async function createRazorpaySubscription(subscription) {
+  const response = await razorpayRequest('/subscriptions', { method: 'POST', body: subscription });
+  if (!response?.id || response.plan_id !== subscription.plan_id) {
+    throw new RazorpayClientError(502, 'Razorpay returned an invalid subscription.');
+  }
+  return response;
+}
+
+async function getRazorpaySubscription(subscriptionId) {
+  if (!/^sub_[A-Za-z0-9]+$/.test(String(subscriptionId || ''))) {
+    throw new RazorpayClientError(400, 'Razorpay subscription ID is invalid.');
+  }
+  return razorpayRequest(`/subscriptions/${encodeURIComponent(subscriptionId)}`);
+}
+
+async function cancelRazorpaySubscription(subscriptionId, cancelAtCycleEnd = true) {
+  if (!/^sub_[A-Za-z0-9]+$/.test(String(subscriptionId || ''))) {
+    throw new RazorpayClientError(400, 'Razorpay subscription ID is invalid.');
+  }
+  return razorpayRequest(`/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, {
+    method: 'POST',
+    body: { cancel_at_cycle_end: cancelAtCycleEnd }
+  });
+}
+
 async function getRazorpayPayment(paymentId) {
   if (!/^pay_[A-Za-z0-9]+$/.test(String(paymentId || ''))) {
     throw new RazorpayClientError(400, 'Razorpay payment ID is invalid.');
@@ -91,10 +124,39 @@ function verifyCheckoutSignature(orderId, paymentId, signature) {
   return signaturesMatch(expected, signature);
 }
 
+function verifySubscriptionCheckoutSignature(subscriptionId, paymentId, signature) {
+  const { keySecret } = razorpayCredentials();
+  const expected = crypto.createHmac('sha256', keySecret)
+    .update(`${paymentId}|${subscriptionId}`)
+    .digest('hex');
+  return signaturesMatch(expected, signature);
+}
+
+function razorpayWebhookSecret() {
+  const secret = String(process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+  if (!secret) {
+    throw new RazorpayClientError(503, 'Razorpay webhooks are not configured. Set the webhook secret before accepting recurring subscriptions.');
+  }
+  return secret;
+}
+
+function verifyRazorpayWebhookSignature(body, signature) {
+  const secret = razorpayWebhookSecret();
+  const expected = crypto.createHmac('sha256', secret).update(body).digest('hex');
+  return signaturesMatch(expected, signature);
+}
+
 module.exports = {
   RazorpayClientError,
+  cancelRazorpaySubscription,
+  createRazorpayPlan,
   createRazorpayOrder,
+  createRazorpaySubscription,
   getRazorpayPayment,
+  getRazorpaySubscription,
+  razorpayWebhookSecret,
   razorpayCredentials,
-  verifyCheckoutSignature
+  verifyRazorpayWebhookSignature,
+  verifyCheckoutSignature,
+  verifySubscriptionCheckoutSignature
 };
