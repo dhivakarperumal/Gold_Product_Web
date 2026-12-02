@@ -1,0 +1,90 @@
+.loan-sticker-overlay {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(15 23 42 / 62%);
+}
+
+.loan-sticker-dialog {
+  width: min(100%, 900px);
+  max-height: min(92vh, 900px);
+  overflow: auto;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 24px 70px rgb(0 0 0 / 28%);
+}
+
+.loan-sticker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.5rem;
+  background: linear-gradient(110deg, #064a41, #087e6f);
+  color: #fff;
+}
+
+.loan-sticker-sheet {
+  display: grid;
+  align-content: start;
+}
+
+.loan-sticker-card {
+  display: flex;
+  align-items: center;
+  gap: 2mm;
+  width: 70mm;
+  height: 40mm;
+  overflow: hidden;
+  padding: 2.5mm;
+  border: 0.25mm solid #174b3e;
+  border-radius: 1.5mm;
+  background: #fff;
+  color: #111;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.loan-sticker-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.65mm;
+  overflow: hidden;
+}
+
+.loan-sticker-shop,
+.loan-sticker-number,
+.loan-sticker-customer,
+.loan-sticker-line {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.loan-sticker-shop,
+.loan-sticker-number {
+  color: #075e4e;
+  font-weight: 800;
+}
+
+.loan-sticker-shop {
+  font-size: 7.5pt;
+}
+
+.loan-sticker-number,
+.loan-sticker-customer {
+  font-size: 8.5pt;
+}
+
+.loan-sticker-line {
+  font-size: 7pt;
+  line-height: 1.15;
+}
+
