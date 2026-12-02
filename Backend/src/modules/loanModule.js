@@ -1131,11 +1131,6 @@ async function createLoan(loan, {
       error.code = 'CUSTOMER_HAS_UNFINISHED_LOAN';
       throw error;
     }
-    if (existingCustomerLoans.length) {
-      const error = new Error('This customer already has loan history and cannot be selected for a new loan.');
-      error.code = 'CUSTOMER_HAS_LOAN_HISTORY';
-      throw error;
-    }
     const fundBalance = await getFundBalance(connection, fundCreatedByUserId, true);
     const disbursementAmount = validateLoanDisbursement(loan.principal_amount, fundBalance);
     const [loanSequences] = await connection.execute(

@@ -497,7 +497,8 @@ export default function CreateLoan() {
       ]);
       setCustomer(customerResponse.data);
       setCustomerLoans(loansResponse.data);
-      if (!loanRecord && loansResponse.data.length > 0) setCustomerLoanWarning(loansResponse.data[0]);
+      const unfinishedLoan = loansResponse.data.find((loan) => loan.loan_status !== "Completed");
+      if (!loanRecord && unfinishedLoan) setCustomerLoanWarning(unfinishedLoan);
     } catch (error) {
       console.error("Failed to load selected customer details:", error);
       toast.error(error.response?.data?.message || "Could not load customer details and loan history.");
@@ -570,7 +571,7 @@ export default function CreateLoan() {
     }
     if (creationBlocked) {
       setActiveLoanTab(0);
-      toast.error("This customer already has loan history and cannot receive a new loan.");
+      toast.error("This customer has an unfinished loan and cannot receive a new loan yet.");
       return;
     }
     const invalidTab = LOAN_FORM_TAB_SECTIONS.findIndex((sectionIndexes) => sectionIndexes.some(
@@ -688,7 +689,7 @@ export default function CreateLoan() {
       return false;
     }
     if (activeLoanTab === 0 && creationBlocked) {
-      toast.error("This customer already has loan history and cannot receive a new loan.");
+      toast.error("This customer has an unfinished loan and cannot receive a new loan yet.");
       return false;
     }
     const invalidControl = LOAN_FORM_TAB_SECTIONS[activeLoanTab]
@@ -760,7 +761,8 @@ export default function CreateLoan() {
   };
 
   const activeLoans = customerLoans.filter((loan) => loan.loan_status === "Active");
-  const creationBlocked = !loanRecord && customerLoans.length > 0;
+  const unfinishedLoans = customerLoans.filter((loan) => loan.loan_status !== "Completed");
+  const creationBlocked = !loanRecord && unfinishedLoans.length > 0;
 
   const loadingForm = loadingCustomers || loadedFor !== id;
   if (loadingForm) {
@@ -933,7 +935,7 @@ export default function CreateLoan() {
                   </div>
                   {creationBlocked && (
                     <p role="alert" className="mx-4 mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800 sm:mx-5">
-                      This customer already has loan history ({customerLoans[0].loan_number}). Only customers with no previous loans can receive a new loan.
+                      This customer has an unfinished loan ({unfinishedLoans[0].loan_number}). Complete it before issuing another loan.
                     </p>
                   )}
                   <div className="grid gap-4 border-t border-slate-100 bg-slate-50/40 p-4 sm:p-5 lg:grid-cols-2">
@@ -1332,10 +1334,10 @@ export default function CreateLoan() {
               </span>
               <div>
                 <h2 id="unfinished-customer-loan-title" className="text-lg font-extrabold text-slate-900">
-                  Customer already has a loan
+                  Customer has an unfinished loan
                 </h2>
                 <p id="unfinished-customer-loan-description" className="mt-2 text-sm leading-relaxed text-slate-600">
-                  {customer?.full_name} has existing loan <strong className="text-slate-800">{customerLoanWarning.loan_number}</strong> with status <strong className="capitalize text-slate-800">{customerLoanWarning.loan_status}</strong>. Only customers with no previous loans can receive a new loan.
+                  {customer?.full_name} has unfinished loan <strong className="text-slate-800">{customerLoanWarning.loan_number}</strong> with status <strong className="capitalize text-slate-800">{customerLoanWarning.loan_status}</strong>. Complete it before creating another loan.
                 </p>
               </div>
             </div>

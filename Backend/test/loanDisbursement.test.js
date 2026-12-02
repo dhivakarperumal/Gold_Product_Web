@@ -310,7 +310,7 @@ test('rejects a second loan until the customer loan is completed', async (contex
   )));
 });
 
-test('rejects a customer with completed loan history from receiving a new loan', async (context) => {
+test('allows a customer with completed loan history to receive a new loan', async (context) => {
   const originalGetConnection = pool.getConnection;
   const { connection, state } = fakeConnection({
     activeLoan: { id: 24, loan_number: 'GL-20261001-000024', loan_status: 'Completed' }
@@ -318,18 +318,17 @@ test('rejects a customer with completed loan history from receiving a new loan',
   pool.getConnection = async () => connection;
   context.after(() => { pool.getConnection = originalGetConnection; });
 
-  await assert.rejects(createLoan(loanDetails(), {
+  const result = await createLoan(loanDetails(), {
     idempotencyKey: 'loan-request-completed-customer',
     fundCreatedByUserId: 'admin-user-uuid',
     fundAdminName: 'Admin One'
-  }), {
-    code: 'CUSTOMER_HAS_LOAN_HISTORY',
-    message: /already has loan history/
   });
 
-  assert.equal(state.loanInsertParams, null);
-  assert.equal(state.fundInserts.length, 0);
-  assert.equal(state.rolledBack, true);
+  assert.equal(result.id, 25);
+  assert.ok(state.loanInsertParams);
+  assert.equal(state.fundInserts.length, 1);
+  assert.equal(state.committed, true);
+  assert.equal(state.rolledBack, false);
 });
 
 test('rolls back loan creation if the fund ledger write fails', async (context) => {
