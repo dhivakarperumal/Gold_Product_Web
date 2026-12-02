@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { FiArrowLeft, FiCalendar, FiCheckCircle, FiDownload, FiEdit2, FiFileText, FiMapPin, FiPhone, FiShield, FiUser } from "react-icons/fi";
+import { FiArrowLeft, FiCheckCircle, FiChevronDown, FiDownload, FiEdit2, FiFileText, FiMapPin, FiPhone, FiShield, FiUser } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import api, { getPrivateFile } from "../../api";
 import { formatCurrency } from "../../utils/currency";
@@ -38,6 +38,7 @@ export default function LoanCustomerDetails() {
   const [customer, setCustomer] = useState(null);
   const [documents, setDocuments] = useState([]);
   const [loans, setLoans] = useState([]);
+  const [expandedLoanIds, setExpandedLoanIds] = useState(() => new Set());
   const [photoPreview, setPhotoPreview] = useState({ reference: "", url: "" });
   const [guarantorPhotoPreview, setGuarantorPhotoPreview] = useState({ reference: "", url: "" });
   const [unavailablePhotoRef, setUnavailablePhotoRef] = useState("");
@@ -144,7 +145,7 @@ export default function LoanCustomerDetails() {
   }
 
   const address = [customer.address, customer.city, customer.district, customer.state, customer.pincode].filter(Boolean).join(", ");
-  const activeLoans = loans.filter((loan) => loan.loan_status === "Active");
+  const activeLoans = loans.filter((loan) => loan.loan_status !== "Completed");
   const photoUrl = photoPreview.reference === customer.photo_url ? photoPreview.url : "";
   const guarantorPhotoUrl = guarantorPhotoPreview.reference === customer.guarantor_photo_url
     ? guarantorPhotoPreview.url
@@ -281,27 +282,97 @@ export default function LoanCustomerDetails() {
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-100 text-violet-700"><FiMapPin /></span>
           Loan History
         </h2>
-        <p className="mb-4 ml-12 text-xs font-medium text-slate-500">{activeLoans.length} active loan{activeLoans.length === 1 ? "" : "s"} · {loans.length} total</p>
+        <p className="mb-4 ml-12 text-xs font-medium text-slate-500">{activeLoans.length} unfinished loan{activeLoans.length === 1 ? "" : "s"} · {loans.length} total</p>
         {loans.length === 0 ? (
           <p className="rounded-lg bg-white p-4 text-sm text-slate-500">No loans found for this customer.</p>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-200/80 bg-white shadow-sm">
-            <table className="w-full min-w-[650px] border-separate border-spacing-0 text-left">
-              <thead><tr className="bg-gradient-to-r from-[#064A41] to-[#087568] text-[11px] font-bold uppercase tracking-wide text-white">
-                {["Loan Number", "Pledge Number", "Principal", "Maturity", "Status"].map((heading) => <th key={heading} className="px-4 py-3">{heading}</th>)}
-              </tr></thead>
-              <tbody className="divide-y divide-slate-100">
-                {loans.map((loan) => (
-                  <tr key={loan.id} className="text-sm transition-colors odd:bg-white even:bg-emerald-50/35 hover:bg-emerald-50/80">
-                    <td className="px-4 py-3 font-semibold text-[#008577]">{loan.loan_number}</td>
-                    <td className="px-4 py-3">{loan.gold_pledge_number}</td>
-                    <td className="px-4 py-3">{formatCurrency(loan.principal_amount)}</td>
-                    <td className="px-4 py-3"><span className="inline-flex items-center gap-1"><FiCalendar /> {formatDate(loan.maturity_date)}</span></td>
-                    <td className="px-4 py-3"><span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700"><FiCheckCircle size={13} />{loan.loan_status}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="space-y-4">
+            {loans.map((loan) => {
+              const detailsId = `loan-details-${loan.id}`;
+              const isExpanded = expandedLoanIds.has(String(loan.id));
+              const weightUnit = loan.rate_unit === "carat" ? "ct" : "g";
+              const goldDetails = [
+                ["Jewellery / Item", loan.jewellery_type],
+                ["Metal", loan.metal_type],
+                ["Purity", loan.gold_purity],
+                ["Gross Weight", loan.gross_weight == null ? "—" : `${loan.gross_weight} ${weightUnit}`],
+                ["Stone Weight", loan.stone_weight == null ? "—" : `${loan.stone_weight} ${weightUnit}`],
+                ["Net Pledged Weight", loan.net_gold_weight == null ? "—" : `${loan.net_gold_weight} ${weightUnit}`],
+                ["Gold Valuation", formatCurrency(loan.gold_valuation)],
+                ["Rate at Loan Date", loan.gold_rate_per_gram == null
+                  ? "—"
+                  : `${formatCurrency(loan.gold_rate_per_gram)} / ${weightUnit}`],
+                ["Rate Date", formatDate(loan.gold_rate_date)]
+              ];
+              const financeDetails = [
+                ["Loan Amount", formatCurrency(loan.principal_amount)],
+                ["Outstanding Principal", formatCurrency(loan.outstanding_principal)],
+                ["Interest Method", loan.interest_type],
+                ["Interest Rate", loan.interest_rate == null ? "—" : `${loan.interest_rate}%`],
+                ["Fixed Interest Amount", formatCurrency(loan.fixed_interest_amount)],
+                ["Interest Frequency", loan.interest_frequency?.replaceAll("_", " ")],
+                ["Processing Fee", formatCurrency(loan.processing_fee)],
+                ["Other Charges", formatCurrency(loan.other_charges)],
+                ["Payment Frequency", loan.payment_frequency],
+                ["Loan Date", formatDate(loan.loan_date)],
+                ["Interest Starts", formatDate(loan.interest_calculation_start_date)],
+                ["Maturity Date", formatDate(loan.maturity_date)]
+              ];
+              const releaseDetails = [
+                ["Release Status", loan.release_status],
+                ["Gold Released To", loan.gold_released_to],
+                ["Released At", formatDate(loan.gold_released_at, true)],
+                ["Created At", formatDate(loan.created_at, true)]
+              ];
+              return (
+                <article key={loan.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                  <header className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-[#064A41] to-[#087568] px-4 py-3 text-white">
+                    <div>
+                      <p className="text-sm font-extrabold">{loan.loan_number}</p>
+                      <p className="mt-0.5 text-xs text-emerald-100">Pledge Number: {loan.gold_pledge_number || "—"}</p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold">
+                        <FiCheckCircle size={13} /> {loan.loan_status}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`${isExpanded ? "Hide" : "Show"} details for loan ${loan.loan_number}`}
+                        aria-expanded={isExpanded}
+                        aria-controls={detailsId}
+                        onClick={() => setExpandedLoanIds((current) => {
+                          const next = new Set(current);
+                          if (isExpanded) next.delete(String(loan.id));
+                          else next.add(String(loan.id));
+                          return next;
+                        })}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/25 text-white transition hover:bg-white/15 focus:outline-none focus:ring-2 focus:ring-white/70"
+                      >
+                        <FiChevronDown className={`transition-transform ${isExpanded ? "rotate-180" : ""}`} />
+                      </button>
+                      <Link to={`/admin/loans/details/${loan.id}`} className="rounded-lg bg-white px-3 py-2 text-xs font-bold text-[#064A41] hover:bg-emerald-50">
+                        Open Loan
+                      </Link>
+                    </div>
+                  </header>
+                  <div id={detailsId} hidden={!isExpanded} className="space-y-4 p-4">
+                    {[
+                      ["Pledged Gold / Item", goldDetails],
+                      ["Loan & Repayment", financeDetails],
+                      ["Release & Record", releaseDetails]
+                    ].map(([title, details]) => (
+                      <section key={title}>
+                        <h3 className="mb-2 text-xs font-extrabold uppercase tracking-wide text-slate-500">{title}</h3>
+                        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                          {details.map(([label, value]) => <Detail key={label} label={label} value={value} />)}
+                        </div>
+                      </section>
+                    ))}
+                    {loan.notes && <Detail label="Loan Notes" value={loan.notes} />}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </section>

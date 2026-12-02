@@ -1,7 +1,7 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { FiArrowLeft, FiCalendar, FiCamera, FiCheck, FiChevronDown, FiPrinter, FiSearch, FiUploadCloud, FiUserPlus } from "react-icons/fi";
+import { FiAlertCircle, FiArrowLeft, FiCalendar, FiCamera, FiCheck, FiChevronDown, FiPrinter, FiSearch, FiUploadCloud, FiUserPlus } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import imageCompression from "browser-image-compression";
 import api, { getPrivateFile } from "../../api";
@@ -225,6 +225,7 @@ export default function CreateLoan() {
   const [customerQuery, setCustomerQuery] = useState("");
   const [customer, setCustomer] = useState(null);
   const [customerLoans, setCustomerLoans] = useState([]);
+  const [customerLoanWarning, setCustomerLoanWarning] = useState(null);
   const [availableFundBalance, setAvailableFundBalance] = useState(null);
   const [fundBalanceLoading, setFundBalanceLoading] = useState(true);
   const [fundBalanceError, setFundBalanceError] = useState("");
@@ -461,6 +462,7 @@ export default function CreateLoan() {
   const selectCustomer = async (selected) => {
     setCustomer(selected);
     setCustomerQuery(`${selected.customer_code || selected.id} · ${selected.full_name}`);
+    setCustomerLoanWarning(null);
     setShowCustomerMenu(false);
     setLoadingCustomer(true);
     try {
@@ -470,6 +472,8 @@ export default function CreateLoan() {
       ]);
       setCustomer(customerResponse.data);
       setCustomerLoans(loansResponse.data);
+      const unfinishedLoan = loansResponse.data.find((loan) => loan.loan_status !== "Completed");
+      if (!loanRecord && unfinishedLoan) setCustomerLoanWarning(unfinishedLoan);
     } catch (error) {
       console.error("Failed to load selected customer details:", error);
       toast.error(error.response?.data?.message || "Could not load customer details and loan history.");
@@ -519,6 +523,7 @@ export default function CreateLoan() {
     setCustomer(null);
     setCustomerQuery("");
     setCustomerLoans([]);
+    setCustomerLoanWarning(null);
     setGoldImageFile(null);
     if (selectedGoldImagePreview.current) URL.revokeObjectURL(selectedGoldImagePreview.current);
     selectedGoldImagePreview.current = "";
@@ -530,6 +535,10 @@ export default function CreateLoan() {
     event.preventDefault();
     if (!customer || loadingCustomer) {
       toast.error("Select a registered customer before saving the loan.");
+      return;
+    }
+    if (creationBlocked) {
+      toast.error("Complete and release the customer's current loan before creating another loan.");
       return;
     }
     const gross = Number(form.gross_weight);
@@ -613,7 +622,7 @@ export default function CreateLoan() {
       navigate(`/admin/loans/details/${response.data.id}`);
     } catch (error) {
       console.error(loanRecord ? "Failed to update loan:" : "Failed to create loan:", error);
-      if (!loanRecord && error.response?.status === 409) {
+      if (!loanRecord && error.response?.status === 409 && error.response?.data?.available_balance != null) {
         setLoanAmountError(error.response?.data?.message || "Insufficient available funds.");
       }
       toast.error(error.response?.data?.message || `Could not ${loanRecord ? "update" : "create"} loan. Please try again.`);
@@ -669,6 +678,8 @@ export default function CreateLoan() {
   };
 
   const activeLoans = customerLoans.filter((loan) => loan.loan_status === "Active");
+  const unfinishedLoans = customerLoans.filter((loan) => loan.loan_status !== "Completed");
+  const creationBlocked = !loanRecord && unfinishedLoans.length > 0;
 
   const loadingForm = loadingCustomers || loadedFor !== id;
   if (loadingForm) {
@@ -806,6 +817,11 @@ export default function CreateLoan() {
                       <p className="mt-1 text-sm font-semibold leading-relaxed text-slate-700">{[customer.address, customer.city, customer.district, customer.state, customer.pincode].filter(Boolean).join(", ") || "Address not provided"}</p>
                     </div>
                   </div>
+                  {creationBlocked && (
+                    <p role="alert" className="mx-4 mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800 sm:mx-5">
+                      This customer already has an unfinished loan ({unfinishedLoans[0].loan_number}). Complete and release it before issuing another loan.
+                    </p>
+                  )}
                   <div className="grid gap-4 border-t border-slate-100 bg-slate-50/40 p-4 sm:p-5 lg:grid-cols-2">
                     <div>
                       <h3 className="mb-2 text-[10px] font-extrabold uppercase tracking-[0.12em] text-slate-500">Active loans <span className="ml-1 rounded-full bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200">{activeLoans.length}</span></h3>
@@ -1107,11 +1123,53 @@ export default function CreateLoan() {
         <div className="sticky bottom-3 z-10 order-6 flex flex-wrap justify-end gap-2 rounded-2xl border border-slate-200/90 bg-white/95 p-3 shadow-xl shadow-slate-900/10 backdrop-blur-md sm:p-4 lg:col-span-2">
           <button type="button" onClick={() => navigate("/admin/loans/allloans")} disabled={saving} className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
           {!loanRecord && <button type="button" onClick={handleReset} disabled={saving} className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50">Reset</button>}
-          <button type="submit" disabled={saving || compressingGoldImage || loadingCustomer || !customer || interestTypes.length === 0} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20 disabled:cursor-not-allowed disabled:opacity-50">
+          <button type="submit" disabled={saving || compressingGoldImage || loadingCustomer || !customer || creationBlocked || interestTypes.length === 0} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20 disabled:cursor-not-allowed disabled:opacity-50">
             <FiCheck /> {saving ? (loanRecord ? "Updating Loan..." : "Saving Loan...") : (loanRecord ? "Update Loan" : "Save Loan")}
           </button>
         </div>
       </form>
+      {customerLoanWarning && (
+        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm">
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="unfinished-customer-loan-title"
+            aria-describedby="unfinished-customer-loan-description"
+            className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-5 shadow-2xl sm:p-6"
+          >
+            <div className="flex items-start gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                <FiAlertCircle size={23} />
+              </span>
+              <div>
+                <h2 id="unfinished-customer-loan-title" className="text-lg font-extrabold text-slate-900">
+                  Customer already has a loan
+                </h2>
+                <p id="unfinished-customer-loan-description" className="mt-2 text-sm leading-relaxed text-slate-600">
+                  {customer?.full_name} has loan <strong className="text-slate-800">{customerLoanWarning.loan_number}</strong> with status <strong className="capitalize text-slate-800">{customerLoanWarning.loan_status}</strong>. Complete the loan and release the pledged gold before creating another one.
+                </p>
+              </div>
+            </div>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <Link
+                to={`/admin/loans/details/${customerLoanWarning.id}`}
+                onClick={() => setCustomerLoanWarning(null)}
+                className="inline-flex min-h-10 items-center rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"
+              >
+                View current loan
+              </Link>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setCustomerLoanWarning(null)}
+                className="min-h-10 rounded-lg bg-[#064A41] px-4 py-2 text-sm font-bold text-white hover:bg-[#043D37]"
+              >
+                Okay
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   );
 }

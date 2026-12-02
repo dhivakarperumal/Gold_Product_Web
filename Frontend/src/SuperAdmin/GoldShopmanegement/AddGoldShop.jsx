@@ -586,6 +586,7 @@ export default function AddGoldShop({
             id={`gold-shop-tab-${id}`}
             aria-selected={isActive}
             aria-controls={`gold-shop-panel-${id}`}
+            disabled={shopDetailsLoading || Boolean(shopDetailsError)}
             onClick={() => { setActiveTab(id); setFormError(""); }}
             className={registrationMode
               ? `inline-flex min-w-0 items-center justify-center gap-0.5 whitespace-nowrap rounded-lg px-0.5 py-2 text-center text-[8px] font-semibold transition sm:gap-2 sm:px-2 sm:py-3 sm:text-xs ${isActive ? "bg-white text-emerald-900 shadow-sm" : "text-white/90 hover:bg-emerald-800 hover:text-white"}`
@@ -632,13 +633,12 @@ export default function AddGoldShop({
 
         <form noValidate onSubmit={(event) => submit(event)} className={`flex flex-1 flex-col ${registrationMode ? "lg:min-h-0 lg:overflow-hidden" : "min-h-0 overflow-hidden"}`}>
           {registrationMode && <div className="shrink-0 px-1 pb-2 pt-2 sm:px-2">{tabNavigation}</div>}
-          <div className={`min-h-0 ${registrationMode ? "space-y-3 px-1 pt-1 sm:px-2 lg:flex lg:flex-1 lg:flex-col lg:overflow-y-auto" : "flex flex-1 flex-col items-center justify-center overflow-y-auto p-4 sm:p-6"}`}>
-          <div className={registrationMode ? "space-y-3" : "my-auto w-full space-y-3"}>
+          {!registrationMode && <div className="shrink-0 border-b border-stone-200 px-4 py-3 sm:px-6">{tabNavigation}</div>}
+          <div className={`min-h-0 ${registrationMode ? "space-y-3 px-1 pt-1 sm:px-2 lg:flex lg:flex-1 lg:flex-col lg:overflow-y-auto" : "flex flex-1 flex-col overflow-y-auto p-4 sm:p-6"}`}>
+          <div className={registrationMode ? "space-y-3" : "w-full space-y-3"}>
           {shopDetailsLoading && <p role="status" className="rounded-xl bg-stone-100 px-4 py-3 text-sm text-stone-600">Loading full shop details…</p>}
           {shopDetailsError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">Could not load full shop details. Close the form and try again.</p>}
           <fieldset disabled={shopDetailsLoading || Boolean(shopDetailsError)} className="contents">
-          {!registrationMode && tabNavigation}
-
           {(!registrationMode || formError) && (
             <p role="alert" aria-live="polite" className={`flex h-9 items-center overflow-hidden rounded-xl border px-3 text-xs ${formError ? "border-rose-200 bg-rose-50 text-rose-800" : "invisible border-transparent"}`}>{formError || " "}</p>
           )}
