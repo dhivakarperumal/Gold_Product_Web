@@ -28,7 +28,8 @@ import {
   Coins,
   CheckCircle2,
   MessageCircle,
-  ClipboardList
+  ClipboardList,
+  Printer
 } from "lucide-react";
 
 /* ================= NAV ITEMS ================= */
@@ -73,6 +74,7 @@ const navItems = [
         label: "All Loans",
         icon: Files
       },
+      { path: "/admin/loans/stickerprint", label: "Sticker Print", icon: Printer },
       { path: "/admin/loans/overdueloans", label: "Overdue Loans", icon: Clock3 },
       
       { path: "/admin/loans/loanreniwel", label: "Loan Renewal", icon: RefreshCw },

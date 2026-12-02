@@ -6,6 +6,8 @@
   place-items: center;
   padding: 1rem;
   background: rgb(15 23 42 / 62%);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
 
 .loan-sticker-dialog {
@@ -15,6 +17,28 @@
   border-radius: 1rem;
   background: #fff;
   box-shadow: 0 24px 70px rgb(0 0 0 / 28%);
+}
+
+.loan-sticker-page {
+  position: relative;
+  z-index: auto;
+  inset: auto;
+  display: block;
+  min-height: 100%;
+  padding: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.loan-sticker-page-dialog {
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+  border: 1px solid #e2e8f0;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 7%);
 }
 
 .loan-sticker-header {

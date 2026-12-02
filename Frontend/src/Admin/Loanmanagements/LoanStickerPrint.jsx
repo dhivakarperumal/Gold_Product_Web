@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, LoaderCircle, Printer, Search, X } from "lucide-react";
+import { ArrowLeft, Download, LoaderCircle, Printer, Search, X } from "lucide-react";
 import { toast } from "react-hot-toast";
 import api from "../../api";
 import { useAuth } from "../../PrivateRouter/AuthContext";
@@ -26,18 +26,20 @@ function stickerCss(width, height, paper) {
   return `${pageRule}
     *{box-sizing:border-box}
     html,body{margin:0;padding:0;background:#fff;color:#111;font-family:Arial,sans-serif}
-    .loan-sticker-sheet{display:grid;grid-template-columns:${paper === "a4" ? `repeat(auto-fill,${width}mm)` : `${width}mm`};gap:2mm;align-content:start}
-    .loan-sticker-card{position:relative;display:flex;align-items:center;gap:2mm;width:${width}mm;height:${height}mm;overflow:hidden;padding:2.5mm;border:0.25mm solid #174b3e;background:#fff;break-inside:avoid;page-break-inside:avoid}
+    p{margin:0;padding:0}
+    .loan-sticker-sheet{display:grid;width:100%;grid-template-columns:${paper === "a4" ? `repeat(auto-fill,${width}mm)` : `${width}mm`};gap:2mm;align-content:start}
+    .loan-sticker-card{position:relative;display:flex;align-items:center;gap:2mm;width:${width}mm;height:${height}mm;overflow:hidden;padding:2.5mm;border:0.25mm solid #174b3e;border-radius:1.5mm;background:#fff;color:#111;break-inside:avoid;page-break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .loan-sticker-copy{display:flex;min-width:0;flex:1;flex-direction:column;justify-content:center;gap:.65mm;overflow:hidden}
-    .loan-sticker-shop{overflow:hidden;color:#075e4e;font-size:7.5pt;font-weight:700;text-overflow:ellipsis;white-space:nowrap}
-    .loan-sticker-number{overflow:hidden;color:#075e4e;font-size:8.5pt;font-weight:800;text-overflow:ellipsis;white-space:nowrap}
-    .loan-sticker-customer{overflow:hidden;font-size:8.5pt;font-weight:800;text-overflow:ellipsis;white-space:nowrap}
-    .loan-sticker-line{overflow:hidden;font-size:7pt;line-height:1.15;text-overflow:ellipsis;white-space:nowrap}
-    @media print{body{width:auto}.loan-sticker-sheet{gap:2mm}.loan-sticker-card{margin:0}}
+    .loan-sticker-shop,.loan-sticker-number,.loan-sticker-customer,.loan-sticker-line{display:block;max-width:100%;margin:0;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .loan-sticker-shop{color:#075e4e;font-size:7.5pt;font-weight:800}
+    .loan-sticker-number{color:#075e4e;font-size:8.5pt;font-weight:800}
+    .loan-sticker-customer{font-size:8.5pt;font-weight:800}
+    .loan-sticker-line{font-size:7pt;line-height:1.15}
+    @media print{html,body{width:auto}.loan-sticker-sheet{gap:2mm}.loan-sticker-card{margin:0}}
   `;
 }
 
-export default function LoanStickerPrint({ onClose }) {
+export default function LoanStickerPrint({ onClose, standalone = false }) {
   const { user } = useAuth();
   const [loans, setLoans] = useState([]);
   const [shopNames, setShopNames] = useState({});
@@ -232,19 +234,24 @@ export default function LoanStickerPrint({ onClose }) {
     </article>
   );
 
-  return <div className="loan-sticker-overlay" role="presentation" onMouseDown={(event) => {
-    if (event.target === event.currentTarget && !previewOpen) onClose();
+  return <div className={`loan-sticker-overlay${standalone ? " loan-sticker-page" : ""}`} role="presentation" onMouseDown={(event) => {
+    if (!standalone && event.target === event.currentTarget && !previewOpen) onClose();
   }}>
-    <section className="loan-sticker-dialog" role="dialog" aria-modal="true" aria-labelledby="loan-sticker-title">
-      <header className="loan-sticker-header">
+    <section className={`loan-sticker-dialog${standalone ? " loan-sticker-page-dialog" : ""}`} role={standalone ? undefined : "dialog"} aria-modal={standalone ? undefined : true} aria-label={standalone ? "Loan Identification Sticker Print" : undefined} aria-labelledby={standalone ? undefined : "loan-sticker-title"}>
+      {!standalone && <header className="loan-sticker-header">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-100">Loan Management</p>
           <h2 id="loan-sticker-title" className="mt-1 text-xl font-black">Loan Identification Sticker Print</h2>
         </div>
         <button type="button" onClick={onClose} aria-label="Close sticker printing" className="rounded-lg p-2 text-white/80 hover:bg-white/10 hover:text-white"><X size={20} /></button>
-      </header>
+      </header>}
 
       {!previewOpen ? <div className="space-y-4 p-4 sm:p-6">
+        {standalone && <div className="flex justify-end">
+          <button type="button" onClick={onClose} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-700 hover:bg-emerald-50 hover:text-emerald-900">
+            <ArrowLeft size={16} /> Back to All Loans
+          </button>
+        </div>}
         <div className="grid gap-3 sm:grid-cols-2" role="group" aria-label="Sticker printing option">
           <button type="button" onClick={() => changeMode("customer")} aria-pressed={mode === "customer"} className={`rounded-xl border p-4 text-left transition ${mode === "customer" ? "border-emerald-700 bg-emerald-50 ring-2 ring-emerald-700/10" : "border-slate-200 hover:border-emerald-300"}`}>
             <span className="block font-bold text-slate-900">Particular Customer</span><span className="mt-1 block text-xs text-slate-500">Choose a customer and select their loans.</span>
