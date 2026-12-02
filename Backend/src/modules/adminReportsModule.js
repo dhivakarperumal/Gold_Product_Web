@@ -3,7 +3,8 @@ const { makeRenewalPreview } = require('./loanModule');
 
 const PAYMENT_METHODS = new Set(['Cash', 'UPI', 'Card', 'Bank Transfer', 'Cheque', 'Other']);
 const LOAN_STATUSES = new Set(['Active', 'Pending', 'Inactive', 'Suspended', 'Completed', 'Overdue']);
-const REPORT_TYPES = new Set(['all', 'active', 'pending', 'overdue', 'billing', 'completed']);
+const DEALER_STATUSES = new Set(['Active', 'Inactive', 'On Hold']);
+const REPORT_TYPES = new Set(['all', 'active', 'pending', 'overdue', 'billing', 'completed', 'dealer']);
 const DEFAULT_PAGE_SIZE = 25;
 const MAX_PAGE_SIZE = 100;
 
@@ -32,7 +33,7 @@ function parseReportFilters(query, role) {
   const status = query.status == null ? '' : String(query.status);
   const allowedStatuses = type === 'billing'
     ? new Set(['Paid', 'Partial', 'Pending'])
-    : LOAN_STATUSES;
+    : type === 'dealer' ? DEALER_STATUSES : LOAN_STATUSES;
   if (status && !allowedStatuses.has(status)) {
     return { error: 'Select a valid status' };
   }
@@ -334,6 +335,129 @@ async function getBillingReport(filters, adminUser) {
   };
 }
 
+function buildDealerReportParts(filters, adminUser) {
+  const purchaseConditions = ["p.document_type = 'invoice'"];
+  const purchaseValues = [];
+  appendDateFilters(purchaseConditions, purchaseValues, 'p.document_date', filters);
+  const paymentConditions = ['reversal.payment_id IS NULL'];
+  const paymentValues = [];
+  appendDateFilters(paymentConditions, paymentValues, 'dp.payment_date', filters);
+  const from = `
+    FROM dealers d
+    JOIN dealer_categories c ON c.id = d.category_id
+    JOIN users dealer_owner ON dealer_owner.id = d.created_by
+    LEFT JOIN gold_shops dealer_owner_shop ON dealer_owner_shop.id = dealer_owner.gold_shop_id
+    LEFT JOIN (
+      SELECT p.dealer_id, COUNT(*) AS invoice_count,
+        SUM(p.total) AS purchase_amount,
+        SUM(GREATEST(p.total - p.paid_amount, 0)) AS invoice_balance,
+        SUM(CASE WHEN COALESCE(p.due_date, DATE_ADD(p.document_date, INTERVAL owner.payment_terms_days DAY)) < CURRENT_DATE()
+          THEN GREATEST(p.total - p.paid_amount, 0) ELSE 0 END) AS overdue_amount,
+        MAX(p.document_date) AS last_purchase_date
+      FROM dealer_purchases p
+      JOIN dealers owner ON owner.id = p.dealer_id
+      WHERE ${purchaseConditions.join(' AND ')}
+      GROUP BY p.dealer_id
+    ) purchases ON purchases.dealer_id = d.id
+    LEFT JOIN (
+      SELECT dp.dealer_id, COUNT(*) AS payment_count,
+        SUM(dp.amount) AS payment_amount,
+        MAX(dp.payment_date) AS last_payment_date
+      FROM dealer_payments dp
+      LEFT JOIN dealer_payment_reversals reversal ON reversal.payment_id = dp.id
+      WHERE ${paymentConditions.join(' AND ')}
+      GROUP BY dp.dealer_id
+    ) payments ON payments.dealer_id = d.id
+    LEFT JOIN (
+      SELECT dealer_id, SUM(payable_delta) AS payable_balance,
+        SUM(receivable_delta) AS receivable_balance
+      FROM dealer_financial_ledger
+      GROUP BY dealer_id
+    ) balances ON balances.dealer_id = d.id
+  `;
+  const conditions = [];
+  const values = [];
+  if (adminUser.role === 'admin') {
+    conditions.push('dealer_owner.gold_shop_id = ? AND dealer_owner_shop.deleted_at IS NULL');
+    values.push(adminUser.gold_shop_id || -1);
+  } else if (filters.shopId) {
+    conditions.push('dealer_owner.gold_shop_id = ? AND dealer_owner_shop.deleted_at IS NULL');
+    values.push(filters.shopId);
+  } else {
+    conditions.push("(dealer_owner.role = 'superadmin' OR (dealer_owner_shop.id IS NOT NULL AND dealer_owner_shop.deleted_at IS NULL))");
+  }
+  if (filters.status) {
+    conditions.push('d.status = ?');
+    values.push(filters.status);
+  }
+  if (filters.search) {
+    const term = `%${filters.search}%`;
+    conditions.push(`(d.dealer_code LIKE ? OR d.name LIKE ? OR d.contact_person LIKE ?
+      OR d.phone LIKE ? OR d.email LIKE ? OR CAST(d.id AS CHAR) LIKE ?)`);
+    values.push(term, term, term, term, term, term);
+  }
+  return {
+    from,
+    where: conditions.length ? `WHERE ${conditions.join(' AND ')}` : '',
+    dateValues: [...purchaseValues, ...paymentValues],
+    values
+  };
+}
+
+async function getDealerReport(filters, adminUser) {
+  const { from, where, dateValues, values } = buildDealerReportParts(filters, adminUser);
+  const queryValues = [...dateValues, ...values];
+  const [summaryRows] = await pool.execute(`
+    SELECT COUNT(*) AS total_dealers,
+      COALESCE(SUM(COALESCE(purchases.invoice_count, 0)), 0) AS purchase_invoices,
+      COALESCE(SUM(COALESCE(purchases.purchase_amount, 0)), 0) AS purchase_amount,
+      COALESCE(SUM(COALESCE(payments.payment_count, 0)), 0) AS payments_made,
+      COALESCE(SUM(COALESCE(payments.payment_amount, 0)), 0) AS payment_amount,
+      COALESCE(SUM(COALESCE(purchases.invoice_balance, 0)), 0) AS invoice_balance,
+      COALESCE(SUM(COALESCE(purchases.overdue_amount, 0)), 0) AS overdue_amount,
+      COALESCE(SUM(COALESCE(balances.payable_balance, 0)), 0) AS payable_balance,
+      COALESCE(SUM(COALESCE(balances.receivable_balance, 0)), 0) AS receivable_balance
+    ${from}
+    ${where}
+  `, queryValues);
+  const [[countRow]] = await pool.execute(
+    `SELECT COUNT(*) AS total ${from} ${where}`,
+    queryValues
+  );
+  const [rows] = await pool.execute(`
+    SELECT d.id, d.dealer_code, d.name AS dealer_name, c.name AS category_name,
+      COALESCE(dealer_owner_shop.shop_name, 'Super Admin') AS shop_name,
+      d.phone, d.status,
+      COALESCE(purchases.invoice_count, 0) AS invoice_count,
+      COALESCE(purchases.purchase_amount, 0) AS purchase_amount,
+      COALESCE(purchases.invoice_balance, 0) AS invoice_balance,
+      COALESCE(purchases.overdue_amount, 0) AS overdue_amount,
+      COALESCE(payments.payment_count, 0) AS payment_count,
+      COALESCE(payments.payment_amount, 0) AS payment_amount,
+      COALESCE(balances.payable_balance, 0) AS payable_balance,
+      COALESCE(balances.receivable_balance, 0) AS receivable_balance,
+      purchases.last_purchase_date, payments.last_payment_date
+    ${from}
+    ${where}
+    ORDER BY d.name, d.id
+    LIMIT ? OFFSET ?
+  `, [...queryValues, filters.pageSize, filters.offset]);
+  const summary = Object.fromEntries(
+    Object.entries(summaryRows[0] || {}).map(([key, value]) => [key, Number(value || 0)])
+  );
+
+  return {
+    rows,
+    summary,
+    pagination: {
+      page: filters.page,
+      pageSize: filters.pageSize,
+      totalRecords: Number(countRow.total || 0),
+      totalPages: Math.ceil(Number(countRow.total || 0) / filters.pageSize)
+    }
+  };
+}
+
 async function listReportShops(adminUser) {
   if (adminUser.role === 'superadmin') {
     const [shops] = await pool.execute(
@@ -352,7 +476,9 @@ async function listReportShops(adminUser) {
 async function getAdminReport(filters, adminUser) {
   const report = filters.type === 'billing'
     ? await getBillingReport(filters, adminUser)
-    : await getLoanReport(filters, adminUser);
+    : filters.type === 'dealer'
+      ? await getDealerReport(filters, adminUser)
+      : await getLoanReport(filters, adminUser);
   const shops = await listReportShops(adminUser);
   const shop = filters.shopId ? shops.find((item) => Number(item.id) === filters.shopId) : null;
 
@@ -364,9 +490,12 @@ async function getAdminReport(filters, adminUser) {
       pending: 'Pending Loans',
       overdue: 'Overdue Loans',
       billing: 'Billing Reports',
-      completed: 'Completed Loans'
+      completed: 'Completed Loans',
+      dealer: 'Dealer Reports'
     }[filters.type],
-    shopName: shop?.shop_name || (adminUser.role === 'admin'
+    shopName: filters.type === 'dealer'
+      ? shop?.shop_name || (adminUser.role === 'admin' ? shops[0]?.shop_name || 'Dealer Reports' : 'All Authorized Dealers')
+      : shop?.shop_name || (adminUser.role === 'admin'
       ? shops[0]?.shop_name || 'Gold Shop'
       : 'All Authorized Gold Shops'),
     ...report,

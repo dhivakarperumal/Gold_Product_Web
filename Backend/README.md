@@ -24,7 +24,7 @@ years; shops must set up a new subscription after that limit.
 ## Admin reports
 
 `GET /api/reports` is available to authenticated admins and superadmins. Use
-`type=all|active|pending|overdue|billing|completed` with optional `search`,
+`type=all|active|pending|overdue|billing|completed|dealer` with optional `search`,
 `shopId`, `startDate`, `endDate`, `status`, `paymentMethod`, `page`, and
 `pageSize` query parameters. Responses include filtered summary values, paginated
 rows, authorized shop options, and pagination metadata.
@@ -35,6 +35,12 @@ interest use `loan_renewals`; billing transactions use `billings` and
 `billing_payments`. Overdue balances use each loan's due date, stored principal,
 and existing interest rules. A loan is reported as completed only after its
 gold-release record confirms settlement.
+
+The dealer report summarizes invoice and payment activity by dealer, plus
+current payable/receivable ledger balances. Date filters apply to invoice and
+payment dates; reversed payments are excluded. Shop admins are scoped to dealers
+created by an admin belonging to their shop, and superadmins may select a shop
+or view the combined dealer report.
 
 ## Billing history backup
 

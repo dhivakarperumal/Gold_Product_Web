@@ -31,6 +31,7 @@ import {
   RefreshCw,
   Search,
   Share2,
+  Store,
   Wallet
 } from "lucide-react";
 import { toast } from "react-hot-toast";
@@ -45,7 +46,8 @@ const TABS = [
   { id: "pending", label: "Pending Loans", icon: Clock3 },
   { id: "overdue", label: "Overdue Loans", icon: CircleAlert },
   { id: "billing", label: "Billing Reports", icon: Receipt },
-  { id: "completed", label: "Completed Loans", icon: BadgeCheck }
+  { id: "completed", label: "Completed Loans", icon: BadgeCheck },
+  { id: "dealer", label: "Dealer Reports", icon: Store }
 ];
 
 const PAYMENT_METHODS = ["Cash", "UPI", "Card", "Bank Transfer", "Cheque", "Other"];
@@ -62,6 +64,26 @@ const INITIAL_FILTERS = {
 const inputClass = "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100";
 
 function getColumns(type) {
+  if (type === "dealer") {
+    return [
+      { label: "Dealer Code", key: "dealer_code", weight: 0.9 },
+      { label: "Dealer Name", key: "dealer_name", weight: 1.3 },
+      { label: "Gold Shop", key: "shop_name", weight: 1.2 },
+      { label: "Category", key: "category_name", weight: 1.1 },
+      { label: "Mobile", key: "phone", weight: 0.9 },
+      { label: "Status", key: "status", weight: 0.8 },
+      { label: "Invoices", key: "invoice_count", number: true, weight: 0.7 },
+      { label: "Purchase Amount", key: "purchase_amount", currency: true, total: true, weight: 1 },
+      { label: "Invoice Balance", key: "invoice_balance", currency: true, total: true, weight: 1 },
+      { label: "Payments", key: "payment_count", number: true, weight: 0.7 },
+      { label: "Payments Made", key: "payment_amount", currency: true, total: true, weight: 1 },
+      { label: "Payable Balance", key: "payable_balance", currency: true, total: true, weight: 1 },
+      { label: "Receivable Balance", key: "receivable_balance", currency: true, total: true, weight: 1 },
+      { label: "Overdue Invoices", key: "overdue_amount", currency: true, total: true, weight: 1 },
+      { label: "Last Invoice", key: "last_purchase_date", date: true, weight: 1 },
+      { label: "Last Payment", key: "last_payment_date", date: true, weight: 1 }
+    ];
+  }
   if (type === "billing") {
     return [
       { label: "Bill ID", key: "invoice_no", weight: 1.15 },
@@ -187,6 +209,17 @@ function summaryCards(type, summary) {
       ["Total Completed Loan Amount", summary.completed_loan_amount, "currency", Banknote],
       ["Total Interest Collected", summary.completed_interest_amount, "currency", CreditCard],
       ["Total Amount Recovered", summary.completed_recovered_amount, "currency", Wallet]
+    ],
+    dealer: [
+      ["Total Dealers", summary.total_dealers, "count", Store],
+      ["Purchase Invoices", summary.purchase_invoices, "count", Receipt],
+      ["Purchase Amount", summary.purchase_amount, "currency", Banknote],
+      ["Payments Made", summary.payments_made, "count", CreditCard],
+      ["Payments Received", summary.payment_amount, "currency", CreditCard],
+      ["Invoice Balance", summary.invoice_balance, "currency", Wallet],
+      ["Payable Balance", summary.payable_balance, "currency", Banknote],
+      ["Receivable Balance", summary.receivable_balance, "currency", Wallet],
+      ["Overdue Invoice Balance", summary.overdue_amount, "currency", CircleAlert]
     ]
   };
   return cards[type] || cards.all;
@@ -524,7 +557,9 @@ const AdminReports = () => {
     const counts = pageRows.reduce((result, row) => {
       const status = activeTab === "billing"
         ? row.payment_status || "Unknown"
-        : row.report_status || row.loan_status || "Unknown";
+        : activeTab === "dealer"
+          ? row.status || "Unknown"
+          : row.report_status || row.loan_status || "Unknown";
       result[status] = (result[status] || 0) + 1;
       return result;
     }, {});
@@ -675,6 +710,8 @@ const AdminReports = () => {
   const openRow = (row) => {
     if (activeTab === "billing") {
       navigate("/admin/billings", { state: { viewBillingId: row.id } });
+    } else if (activeTab === "dealer") {
+      navigate("/admin/dealers");
     } else {
       navigate(`/admin/loans/details/${row.id}`);
     }
@@ -689,7 +726,7 @@ const AdminReports = () => {
           </div>
           <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Admin Reports</h1>
           <p className="mt-1 max-w-2xl text-sm text-emerald-50">
-            Explore verified loan, collection, settlement and billing records.
+            Explore verified loan, billing, and dealer account records.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -738,7 +775,7 @@ const AdminReports = () => {
         </div>
         <div className={`grid gap-3 sm:grid-cols-2 lg:grid-cols-3 ${activeTab === "billing" ? "2xl:grid-cols-5" : "2xl:grid-cols-4"}`}>
           <label className="relative block">
-            <span className="mb-1 block text-[11px] font-bold text-slate-500">Customer, mobile or ID</span>
+            <span className="mb-1 block text-[11px] font-bold text-slate-500">{activeTab === "dealer" ? "Dealer name, phone or code" : "Customer, mobile or ID"}</span>
             <Search size={15} className="absolute left-3 top-[34px] text-slate-400" />
             <input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} className={`${inputClass} pl-9`} placeholder="Search reports" />
           </label>
@@ -754,7 +791,11 @@ const AdminReports = () => {
             <span className="mb-1 block text-[11px] font-bold text-slate-500">Status</span>
             <select className={inputClass} value={filters.status} onChange={(event) => updateFilter("status", event.target.value)}>
               <option value="">All statuses</option>
-              {(activeTab === "billing" ? ["Paid", "Partial", "Pending"] : ["Active", "Pending", "Inactive", "Suspended", "Overdue", "Completed"]).map((status) => <option key={status} value={status}>{status}</option>)}
+              {(activeTab === "billing"
+                ? ["Paid", "Partial", "Pending"]
+                : activeTab === "dealer"
+                  ? ["Active", "Inactive", "On Hold"]
+                  : ["Active", "Pending", "Inactive", "Suspended", "Overdue", "Completed"]).map((status) => <option key={status} value={status}>{status}</option>)}
             </select>
           </label>
           {activeTab === "billing" ? (
@@ -846,7 +887,7 @@ const AdminReports = () => {
               <tbody>
                 {pageRows.map((row) => (
                   <tr key={`${row.id}-${row.payment_id || "bill"}`} onClick={() => openRow(row)} className="cursor-pointer border-b border-slate-100 transition hover:bg-emerald-50/60">
-                    {columns.map((column) => <td key={column.key} className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-700">{column.key === "loan_status" || column.key === "payment_status" || column.key === "release_status" ? <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${row.report_status === "Overdue" || row[column.key] === "Overdue" ? "bg-rose-100 text-rose-800" : row[column.key] === "Completed" || row[column.key] === "Released" || row[column.key] === "Paid" ? "bg-emerald-100 text-emerald-800" : row[column.key] === "Pending" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-700"}`}>{column.key === "loan_status" ? row.report_status || row[column.key] || "—" : row[column.key] || "—"}</span> : <span className={column.currency ? "font-bold tabular-nums text-slate-900" : ""}>{displayValue(row, column)}</span>}</td>)}
+                    {columns.map((column) => <td key={column.key} className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-700">{column.key === "loan_status" || column.key === "payment_status" || column.key === "release_status" || column.key === "status" ? <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${row.report_status === "Overdue" || row[column.key] === "Overdue" ? "bg-rose-100 text-rose-800" : row[column.key] === "Completed" || row[column.key] === "Released" || row[column.key] === "Paid" || row[column.key] === "Active" ? "bg-emerald-100 text-emerald-800" : row[column.key] === "Pending" || row[column.key] === "On Hold" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-700"}`}>{column.key === "loan_status" ? row.report_status || row[column.key] || "—" : row[column.key] || "—"}</span> : <span className={column.currency ? "font-bold tabular-nums text-slate-900" : ""}>{displayValue(row, column)}</span>}</td>)}
                     <td className="px-4 py-3.5"><button type="button" onClick={(event) => { event.stopPropagation(); openRow(row); }} className="rounded-lg border border-emerald-100 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-50">View</button></td>
                   </tr>
                 ))}
@@ -871,7 +912,10 @@ const AdminReports = () => {
           Existing billing records are not linked to loan records. Loan ID is shown as “—” rather than inferred from a bill or transaction.
         </p>
       )}
-      {activeTab !== "billing" && (
+      {activeTab === "dealer" && (
+        <p className="text-xs text-slate-500">Purchase and payment totals use the selected date range. Payable and receivable balances reflect each dealer’s full financial ledger; reversed payments are excluded.</p>
+      )}
+      {activeTab !== "billing" && activeTab !== "dealer" && (
         <p className="text-xs text-slate-500">Collections and interest paid come from recorded loan renewal entries. Outstanding balances use the stored principal and the existing loan interest rules.</p>
       )}
     </main>

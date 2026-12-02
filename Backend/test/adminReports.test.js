@@ -14,6 +14,9 @@ test('validates report tabs, dates, status, payment method and pagination', () =
     'Start date must be on or before end date'
   );
   assert.equal(parseReportFilters({ paymentMethod: 'Bitcoin' }, 'admin').error, 'Select a valid payment method');
+  assert.equal(parseReportFilters({ type: 'dealer', status: 'Unknown' }, 'admin').error, 'Select a valid status');
+  assert.equal(parseReportFilters({ type: 'dealer', status: 'On Hold' }, 'admin').error, undefined);
+  assert.equal(parseReportFilters({ type: 'dealer', shopId: '4' }, 'superadmin').value.shopId, 4);
   assert.equal(parseReportFilters({ page: '1.5' }, 'admin').error, 'Page must be a positive whole number');
   assert.equal(parseReportFilters({ pageSize: '101' }, 'admin').error, 'Page size must be between 1 and 100');
 
@@ -157,6 +160,73 @@ test('marks overdue loans only after their due date while a principal balance re
   for (const { sql } of reportQueries) {
     assert.match(sql, /l\.maturity_date < CURRENT_DATE\(\)/);
     assert.match(sql, /COALESCE\(l\.outstanding_principal, l\.principal_amount\) > 0/);
+  }
+});
+
+test('builds a dealer report with date-filtered invoice and payment totals', async (context) => {
+  const originalExecute = pool.execute;
+  const statements = [];
+  pool.execute = async (sql, values) => {
+    statements.push({ sql, values });
+    if (sql.includes('AS total_dealers')) {
+      return [[{
+        total_dealers: '1',
+        purchase_invoices: '2',
+        purchase_amount: '2500.50',
+        payments_made: '1',
+        payment_amount: '1000',
+        invoice_balance: '1500.50',
+        overdue_amount: '500',
+        payable_balance: '1200.50',
+        receivable_balance: '100'
+      }], []];
+    }
+    if (sql.startsWith('SELECT COUNT(*) AS total')) return [[{ total: 1 }], []];
+    if (sql.includes('FROM dealers d')) {
+      return [[{
+        id: 8,
+        dealer_code: 'DLR-0008',
+        dealer_name: 'Sample Dealer',
+        status: 'Active',
+        purchase_amount: '2500.50',
+        payment_amount: '1000',
+        payable_balance: '1200.50'
+      }], []];
+    }
+    return [[{ id: 2, shop_name: 'Shop Two' }], []];
+  };
+  context.after(() => { pool.execute = originalExecute; });
+
+  const parsed = parseReportFilters({
+    type: 'dealer',
+    status: 'Active',
+    search: 'Sample',
+    startDate: '2026-04-01',
+    endDate: '2026-04-30',
+    page: '1'
+  }, 'admin');
+  const report = await getAdminReport(parsed.value, {
+    role: 'admin',
+    user_id: 'owner-two',
+    gold_shop_id: 2
+  });
+
+  assert.equal(report.title, 'Dealer Reports');
+  assert.equal(report.shopName, 'Shop Two');
+  assert.equal(report.summary.purchase_amount, 2500.5);
+  assert.equal(report.summary.payment_amount, 1000);
+  assert.equal(report.rows[0].dealer_code, 'DLR-0008');
+  const dealerQueries = statements.filter(({ sql }) => sql.includes('FROM dealers d'));
+  assert.equal(dealerQueries.length, 3);
+  for (const { sql, values } of dealerQueries) {
+    assert.match(sql, /d\.status = \?/);
+    assert.match(sql, /p\.document_date >= \?/);
+    assert.match(sql, /dp\.payment_date >= \?/);
+    assert.match(sql, /reversal\.payment_id IS NULL/);
+    assert.match(sql, /dealer_owner\.gold_shop_id = \?/);
+    assert.ok(values.includes('Active'));
+    assert.ok(values.includes(2));
+    assert.ok(values.includes('%Sample%'));
   }
 });
 
