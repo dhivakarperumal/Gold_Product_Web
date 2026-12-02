@@ -8,6 +8,8 @@ const SHOP_ADDRESS = "No.58 Vaitheeshwaran Nagar, Tirupattur - 635653";
 const SHOP_PHONE = "9659133504";
 const TAMIL_LABELS = {
   "Fixed Interest Amount": "நிலையான வட்டி தொகை",
+  "Fixed Interest Amount / Period": "காலத்திற்கான நிலையான வட்டி தொகை",
+  "Interest Amount at Maturity": "முதிர்வு நேர வட்டி தொகை",
   "Custom Interest Period": "தனிப்பயன் வட்டி காலம்",
   "Compounding Frequency": "கூட்டு வட்டி இடைவெளி",
   "Grace Period": "சலுகைக் காலம்",
@@ -150,6 +152,9 @@ function createDocument(loan) {
   const fixedInterest = loan.fixed_interest_amount == null
     ? "—"
     : money(loan.fixed_interest_amount);
+  const fixedInterestLabel = loan.interest_type === "fixed"
+    ? "Fixed Interest Amount / Period"
+    : "Interest Amount at Maturity";
   const latePaymentTerms = loan.late_payment_interest_rate == null
     ? "No late-payment rate is configured for this loan."
     : `${rateText(loan.late_payment_interest_rate)}% of outstanding principal per ${titleCase(loan.interest_frequency)} period, applied as a simple, non-compounding charge from the day after maturity.`;
@@ -158,7 +163,7 @@ function createDocument(loan) {
     : `நிலுவையில் உள்ள அசல் தொகைக்கு ${titleCase(loan.interest_frequency)} காலத்திற்கு ${rateText(loan.late_payment_interest_rate)}% எளிய, கூட்டு சேராத தாமதக் கட்டணம் முதிர்வு தேதிக்கு அடுத்த நாளிலிருந்து விதிக்கப்படும்.`;
   const reviewDate = loanReviewDate(loan);
   const optionalTerms = [
-    ["Fixed Interest Amount", fixedInterest, fixedInterest],
+    [fixedInterestLabel, fixedInterest, fixedInterest],
     ["Custom Interest Period", loan.custom_period_days == null ? "—" : `${loan.custom_period_days} days`, loan.custom_period_days == null ? "—" : `${loan.custom_period_days} நாட்கள்`],
     ["Compounding Frequency", loan.compounding_frequency ? titleCase(loan.compounding_frequency) : "—", loan.compounding_frequency ? tamilFrequency(loan.compounding_frequency) : "—"],
     ["Grace Period", `${loan.grace_period_days || 0} days`, `${loan.grace_period_days || 0} நாட்கள்`],
