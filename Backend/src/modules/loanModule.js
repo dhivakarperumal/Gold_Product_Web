@@ -605,6 +605,18 @@ function calculateRenewalInterest(loan, periodStart, renewalDate, principal) {
   return Math.round(interest * 100) / 100;
 }
 
+function maturityInterestSnapshot(loan) {
+  if (loan.interest_type === 'fixed') return loan.fixed_interest_amount ?? null;
+  const periodStart = loan.interest_calculation_start_date || loan.loan_date;
+  if (!periodStart || !loan.maturity_date) return null;
+  return calculateRenewalInterest(
+    loan,
+    asDateString(periodStart),
+    asDateString(loan.maturity_date),
+    Number(loan.principal_amount)
+  ).toFixed(2);
+}
+
 function makeRenewalPreview(loan, renewalDate) {
   const principal = Number(loan.outstanding_principal ?? loan.principal_amount);
   const periodStartDate = asDateString(loan.interest_calculation_start_date);
@@ -1148,16 +1160,7 @@ async function createLoan(loan, {
       gold_shop_id: goldShopId,
       outstanding_principal: loan.principal_amount
     };
-    loanToInsert.fixed_interest_amount = loan.interest_type === 'fixed'
-      ? loan.fixed_interest_amount
-      : loan.interest_calculation_start_date && loan.maturity_date
-        ? calculateRenewalInterest(
-          loan,
-          asDateString(loan.interest_calculation_start_date),
-          asDateString(loan.maturity_date),
-          Number(loan.principal_amount)
-        ).toFixed(2)
-        : null;
+    loanToInsert.fixed_interest_amount = maturityInterestSnapshot(loan);
     const fields = Object.keys(loanToInsert).filter((field) => field !== 'customer_id');
     const columns = ['loan_number', 'gold_pledge_number', 'customer_id', ...fields];
     const temporaryNumber = `TEMP-${crypto.randomUUID()}`;
@@ -1206,6 +1209,7 @@ async function updateLoan(id, loan, ownerShopId) {
   const currentBalance = Number(existingLoan.outstanding_principal ?? existingLoan.principal_amount);
   const revisedLoan = {
     ...loan,
+    fixed_interest_amount: maturityInterestSnapshot(loan),
     outstanding_principal: Math.max(0, currentBalance + revisedPrincipal - originalPrincipal).toFixed(2)
   };
   const fields = Object.keys(revisedLoan);

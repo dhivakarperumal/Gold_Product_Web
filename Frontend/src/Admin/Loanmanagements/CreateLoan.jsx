@@ -88,6 +88,41 @@ function addMonthsToDate(value, months) {
   return `${targetYear}-${String(targetMonth).padStart(2, "0")}-${String(Math.min(day, lastDay)).padStart(2, "0")}`;
 }
 
+function addDaysToDate(value, days) {
+  const date = new Date(`${value}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function actualDaysBetween(start, end) {
+  return Math.max(0, Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000));
+}
+
+function monthPeriodsBetween(start, end) {
+  const [startYear, startMonth] = start.split("-").map(Number);
+  const [endYear, endMonth] = end.split("-").map(Number);
+  let fullMonths = (endYear - startYear) * 12 + endMonth - startMonth;
+  while (fullMonths > 0 && addMonthsToDate(start, fullMonths) > end) fullMonths -= 1;
+  const periodStart = addMonthsToDate(start, fullMonths);
+  const nextPeriod = addMonthsToDate(periodStart, 1);
+  return fullMonths + actualDaysBetween(periodStart, end) / Math.max(1, actualDaysBetween(periodStart, nextPeriod));
+}
+
+function periodsBetweenDates(start, end, frequency, customDays) {
+  const days = actualDaysBetween(start, end);
+  switch (frequency) {
+    case "daily": return days;
+    case "weekly": return days / 7;
+    case "quarterly": return monthPeriodsBetween(start, end) / 3;
+    case "half_yearly": return monthPeriodsBetween(start, end) / 6;
+    case "yearly":
+    case "annual": return monthPeriodsBetween(start, end) / 12;
+    case "custom_period": return days / Math.max(1, Number(customDays) || 30);
+    case "monthly":
+    default: return monthPeriodsBetween(start, end);
+  }
+}
+
 function initialLoan() {
   const today = localDate();
   return {
@@ -131,26 +166,22 @@ function elapsedDays(from, to, convention) {
   return Math.max(0, (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 }
 
-function periodCount(days, frequency, convention = "actual_365", customDays = 30) {
-  const yearDays = convention === "actual_365" ? 365 : 360;
-  const divisor = {
-    daily: 1, weekly: 7, monthly: yearDays / 12, quarterly: yearDays / 4,
-    half_yearly: yearDays / 2, yearly: yearDays, custom_period: Math.max(1, Number(customDays) || 30)
-  }[frequency] || yearDays / 12;
-  return days / divisor;
-}
-
 function calculateEstimate(form, interestType) {
   const principal = Number(form.principal_amount);
   const rate = Number(form.interest_rate);
   if (!interestType || !(principal > 0) || !(rate >= 0) || !form.interest_calculation_start_date || !form.maturity_date) return null;
   const days = elapsedDays(form.interest_calculation_start_date, form.maturity_date, form.day_count_convention);
   const eligibleDays = Math.max(0, days - Number(form.interest_free_days || 0) - Number(form.grace_period_days || 0));
-  const periods = periodCount(eligibleDays, form.interest_frequency, form.day_count_convention, form.custom_period_days);
+  const eligibleStartDate = addDaysToDate(
+    form.interest_calculation_start_date,
+    Number(form.interest_free_days || 0) + Number(form.grace_period_days || 0)
+  );
+  const interestStartDate = eligibleStartDate > form.maturity_date ? form.maturity_date : eligibleStartDate;
+  const periods = periodsBetweenDates(interestStartDate, form.maturity_date, form.interest_frequency, form.custom_period_days);
   let interest = 0;
   let basis = "Original principal";
   if (interestType === "compound") {
-    const compoundPeriods = periodCount(eligibleDays, form.compounding_frequency || "monthly", form.day_count_convention, form.custom_period_days);
+    const compoundPeriods = periodsBetweenDates(interestStartDate, form.maturity_date, form.compounding_frequency || "monthly", form.custom_period_days);
     const ratePerCompoundPeriod = rate / 100 * periods / Math.max(compoundPeriods, Number.EPSILON);
     interest = principal * ((1 + ratePerCompoundPeriod) ** compoundPeriods - 1);
     basis = `Original principal, compounded ${compoundPeriods.toFixed(2)} periods`;
@@ -158,7 +189,7 @@ function calculateEstimate(form, interestType) {
     interest = Number(form.fixed_interest_amount || 0) * periods;
     basis = "Configured fixed amount per interest period";
   } else if (interestType === "reducing_balance") {
-    const paymentPeriods = form.payment_frequency === "bullet" ? 1 : Math.max(1, periodCount(eligibleDays, form.payment_frequency, form.day_count_convention, form.custom_period_days));
+    const paymentPeriods = form.payment_frequency === "bullet" ? 1 : Math.max(1, periodsBetweenDates(interestStartDate, form.maturity_date, form.payment_frequency, form.custom_period_days));
     const principalPerPeriod = principal / paymentPeriods;
     for (let i = 0; i < paymentPeriods; i += 1) {
       const outstanding = Math.max(0, principal - principalPerPeriod * i);

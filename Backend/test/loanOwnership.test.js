@@ -143,12 +143,21 @@ test('applies owner scope atomically to loan updates and deletes', async (contex
   const ownerUserId = 'admin-user-uuid';
   await updateLoan(42, {
     principal_amount: '60.00',
+    interest_type: 'simple',
+    interest_rate: '3.0000',
+    interest_frequency: 'monthly',
+    interest_calculation_start_date: '2026-12-01',
+    maturity_date: '2027-11-01',
+    grace_period_days: 0,
+    interest_free_days: 0,
     updated_by: ownerUserId
   }, ownerUserId);
   assert.equal(await deleteLoan(42, ownerUserId), true);
 
   const updateStatement = statements.find((statement) => statement.sql.startsWith('UPDATE loans l'));
+  const updatedFields = [...updateStatement.sql.matchAll(/l\.`([^`]+)` = \?/g)].map(([, field]) => field);
   const deleteStatement = statements.find((statement) => statement.sql.startsWith('DELETE l FROM loans'));
+  assert.equal(updateStatement.values[updatedFields.indexOf('fixed_interest_amount')], '19.80');
   assert.match(updateStatement.sql, /l\.gold_shop_id = \?/);
   assert.match(updateStatement.sql, /l\.`updated_by` = \?/);
   assert.ok(updateStatement.values.includes(ownerUserId));
