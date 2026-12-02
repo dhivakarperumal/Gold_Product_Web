@@ -87,6 +87,18 @@ test('normalizes tack-order items and calculates total, advance, and balance fro
   assert.equal(result.tackOrder.balance_due, 160);
 });
 
+test('preserves a valid registered customer reference and rejects invalid IDs', () => {
+  const linkedInput = orderInput({
+    customer: { ...orderInput().customer, customer_id: '42' }
+  });
+  const result = normalizeTackOrder(linkedInput, [product]);
+  assert.equal(result.error, undefined);
+  assert.equal(result.tackOrder.customer.customer_id, '42');
+  assert.match(normalizeTackOrder(orderInput({
+    customer: { ...orderInput().customer, customer_id: 'not-an-id' }
+  }), [product]).error, /customer ID is invalid/i);
+});
+
 test('marks a tack order Paid when its full total is paid in advance', () => {
   const result = normalizeTackOrder(orderInput({ advance_amount: 210 }), [product]);
   assert.equal(result.error, undefined);
@@ -442,6 +454,23 @@ test('lists only tack orders owned by the authenticated shop', async () => {
   assert.match(capturedQuery.query, /COALESCE\(b\.paid_amount, GREATEST\(t\.total_amount - t\.balance_due, 0\)\) AS paid_amount/);
   assert.match(capturedQuery.query, /ORDER BY t\.created_at DESC, t\.id DESC/);
   assert.deepEqual(capturedQuery.values, ['shop-user-1']);
+});
+
+test('filters tack-order history by registered customer ID or phone within the shop', async () => {
+  const originalExecute = pool.execute;
+  let capturedQuery;
+  pool.execute = async (query, values) => {
+    capturedQuery = { query, values };
+    return [[], []];
+  };
+  try {
+    await listTackOrders('shop-user-1', { customerId: 42, phone: '9876543210' });
+  } finally {
+    pool.execute = originalExecute;
+  }
+  assert.match(capturedQuery.query, /JSON_EXTRACT\(t\.customer, '\$\.customer_id'\)/);
+  assert.match(capturedQuery.query, /JSON_EXTRACT\(t\.customer, '\$\.phone'\)/);
+  assert.deepEqual(capturedQuery.values, ['shop-user-1', '42', '9876543210']);
 });
 
 test('updates only unbilled tack orders and preserves the recorded advance', async () => {

@@ -8,6 +8,7 @@ const {
   updateTackOrder,
   updateTackOrderStatus
 } = require('../modules/tackOrderModule');
+const { getLoanCustomerById } = require('../modules/loanCustomerModule');
 const { calculateProductPricing } = require('../services/productPricing');
 
 const MAX_ITEMS = 100;
@@ -24,6 +25,24 @@ function normalizeText(value, field, maxLength, required = false) {
   if (required && !normalized) return { error: `${field} is required` };
   if (normalized.length > maxLength) return { error: `${field} must be ${maxLength} characters or fewer` };
   return { value: normalized };
+}
+
+function normalizeCustomerReferenceId(value) {
+  if (value == null || value === '') return { value: '' };
+  const id = String(value).trim();
+  const numericId = Number(id);
+  if (!/^\d+$/.test(id) || !Number.isSafeInteger(numericId) || numericId < 1) {
+    return { error: 'Selected customer ID is invalid' };
+  }
+  return { value: String(numericId) };
+}
+
+async function validateRegisteredCustomer(customer, userId) {
+  if (!customer.customer_id) return null;
+  const registeredCustomer = await getLoanCustomerById(customer.customer_id, userId);
+  if (!registeredCustomer) return 'Selected customer is not available in this shop';
+  customer.customer_id = String(registeredCustomer.id);
+  return null;
 }
 
 function parseTackOrderItems(value) {
@@ -80,9 +99,12 @@ function normalizeTackOrder(body, catalogProducts) {
   if (customer.pincode.value && !/^\d{6}$/.test(customer.pincode.value)) {
     return { error: 'Customer PIN code must contain 6 digits' };
   }
+  const customerId = normalizeCustomerReferenceId(rawCustomer.customer_id);
+  if (customerId.error) return customerId;
   const normalizedCustomer = Object.fromEntries(
     Object.entries(customer).map(([field, result]) => [field, result.value])
   );
+  if (customerId.value) normalizedCustomer.customer_id = customerId.value;
 
   if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > MAX_ITEMS) {
     return { error: `Add between 1 and ${MAX_ITEMS} products` };
@@ -241,6 +263,8 @@ async function postTackOrder(req, res, next) {
     );
     const { tackOrder, error } = normalizeTackOrder(req.body, catalogProducts);
     if (error) return res.status(400).json({ message: error });
+    const customerError = await validateRegisteredCustomer(tackOrder.customer, req.adminUser.user_id);
+    if (customerError) return res.status(400).json({ message: customerError });
     return res.status(201).json(await createTackOrder(tackOrder, req.adminUser.user_id));
   } catch (error) {
     return next(error);
@@ -276,6 +300,8 @@ async function putTackOrder(req, res, next) {
       advance_amount: existingOrder.advance_amount
     }, catalogProducts);
     if (error) return res.status(400).json({ message: error });
+    const customerError = await validateRegisteredCustomer(tackOrder.customer, req.adminUser.user_id);
+    if (customerError) return res.status(400).json({ message: customerError });
     const updatedOrder = await updateTackOrder(id, tackOrder, req.adminUser.user_id);
     if (!updatedOrder) return res.status(404).json({ message: 'Tack order not found' });
     return res.json(updatedOrder);
@@ -292,7 +318,16 @@ async function putTackOrder(req, res, next) {
 
 async function getTackOrders(req, res, next) {
   try {
-    const orders = await listTackOrders(req.adminUser.user_id);
+    const query = req.query || {};
+    let customerFilter = null;
+    if (query.customer_id != null && query.customer_id !== '') {
+      const customerId = normalizeCustomerReferenceId(query.customer_id);
+      if (customerId.error) return res.status(400).json({ message: customerId.error });
+      const customer = await getLoanCustomerById(customerId.value, req.adminUser.user_id);
+      if (!customer) return res.status(404).json({ message: 'Customer not found' });
+      customerFilter = { customerId: customer.id, phone: customer.mobile };
+    }
+    const orders = await listTackOrders(req.adminUser.user_id, customerFilter);
     return res.json(await addCatalogMetalTypes(orders, req.adminUser.user_id, { includeImages: true }));
   } catch (error) {
     return next(error);

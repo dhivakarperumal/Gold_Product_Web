@@ -381,11 +381,14 @@ const TackOrders = () => {
   const editTackOrder = location.state?.editTackOrder;
   const [cart, setCart] = useState(() => getInitialCart(editTackOrder));
   const [products, setProducts] = useState([]);
+  const [registeredCustomers, setRegisteredCustomers] = useState([]);
+  const [registeredCustomersLoading, setRegisteredCustomersLoading] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [metalFilter, setMetalFilter] = useState("ALL");
   const [retryCount, setRetryCount] = useState(0);
   const [orderStep, setOrderStep] = useState("products");
   const [customer, setCustomer] = useState(() => ({
+    customer_id: editTackOrder?.customer?.customer_id ? String(editTackOrder.customer.customer_id) : "",
     name: editTackOrder?.customer?.name || "",
     phone: editTackOrder?.customer?.phone || "",
     email: editTackOrder?.customer?.email || "",
@@ -405,6 +408,23 @@ const TackOrders = () => {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [editingOrderId] = useState(() => editTackOrder?.id || null);
+
+  useEffect(() => {
+    let active = true;
+    api.get("/customers")
+      .then(({ data }) => {
+        if (!Array.isArray(data)) throw new TypeError("The customers response must be an array");
+        if (active) setRegisteredCustomers(data);
+      })
+      .catch((fetchError) => {
+        console.error("Failed to fetch registered customers:", fetchError);
+        if (active) toast.error(fetchError.response?.data?.message || "Could not load saved customers.");
+      })
+      .finally(() => {
+        if (active) setRegisteredCustomersLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -488,6 +508,32 @@ const TackOrders = () => {
         && (metalFilter === "ALL" || product.metal_type === metalFilter);
     });
   }, [products, search, categoryFilter, metalFilter]);
+
+  const updateCustomerField = (field, value) => {
+    setCustomer((current) => ({ ...current, [field]: value, customer_id: "" }));
+  };
+  const selectRegisteredCustomer = (customerId) => {
+    if (!customerId) {
+      setCustomer((current) => ({ ...current, customer_id: "" }));
+      return;
+    }
+    const selected = registeredCustomers.find((item) => String(item.id) === customerId);
+    if (!selected) {
+      toast.error("That saved customer could not be found.");
+      return;
+    }
+    setCustomer({
+      customer_id: String(selected.id),
+      name: selected.full_name || "",
+      phone: selected.mobile || "",
+      email: selected.email || "",
+      city: selected.city || "",
+      district: selected.district || "",
+      state: selected.state || "",
+      pincode: selected.pincode || "",
+      address: selected.address || ""
+    });
+  };
 
   const addToCart = (product) => {
     const productId = Number(product.id);
@@ -921,6 +967,25 @@ const TackOrders = () => {
                 Customer details
               </li>
             </ol>
+            <label className="mb-4 block text-sm font-semibold text-slate-700">
+              Saved customer (optional)
+              <CustomSelect
+                value={customer.customer_id || ""}
+                onChange={(event) => selectRegisteredCustomer(event.target.value)}
+                disabled={registeredCustomersLoading}
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none transition focus:border-[#087768] focus:ring-4 focus:ring-emerald-800/10"
+              >
+                <option value="">{registeredCustomersLoading ? "Loading saved customers..." : "Manual entry / choose later"}</option>
+                {registeredCustomers.map((registeredCustomer) => (
+                  <option key={registeredCustomer.id} value={String(registeredCustomer.id)}>
+                    {registeredCustomer.full_name} · {registeredCustomer.mobile}
+                  </option>
+                ))}
+              </CustomSelect>
+              <span className="mt-1 block text-xs font-normal text-slate-500">
+                Choose a saved profile to fill the details, or enter a customer manually below.
+              </span>
+            </label>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="text-sm font-semibold text-slate-700">
                 Customer name *
@@ -928,7 +993,7 @@ const TackOrders = () => {
                   required
                   autoComplete="name"
                   value={customer.name}
-                  onChange={(event) => setCustomer({ ...customer, name: event.target.value })}
+                  onChange={(event) => updateCustomerField("name", event.target.value)}
                   placeholder="Enter customer name"
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none transition placeholder:text-slate-400 focus:border-[#087768] focus:ring-4 focus:ring-emerald-800/10"
                 />
@@ -940,7 +1005,7 @@ const TackOrders = () => {
                   type="tel"
                   autoComplete="tel"
                   value={customer.phone}
-                  onChange={(event) => setCustomer({ ...customer, phone: event.target.value })}
+                  onChange={(event) => updateCustomerField("phone", event.target.value)}
                   placeholder="Enter phone number"
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none transition placeholder:text-slate-400 focus:border-[#087768] focus:ring-4 focus:ring-emerald-800/10"
                 />
@@ -951,7 +1016,7 @@ const TackOrders = () => {
                   type="email"
                   autoComplete="email"
                   value={customer.email}
-                  onChange={(event) => setCustomer({ ...customer, email: event.target.value })}
+                  onChange={(event) => updateCustomerField("email", event.target.value)}
                   placeholder="Enter email address (optional)"
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none transition placeholder:text-slate-400 focus:border-[#087768] focus:ring-4 focus:ring-emerald-800/10"
                 />
@@ -961,7 +1026,7 @@ const TackOrders = () => {
                 <input
                   autoComplete="address-level2"
                   value={customer.city}
-                  onChange={(event) => setCustomer({ ...customer, city: event.target.value })}
+                  onChange={(event) => updateCustomerField("city", event.target.value)}
                   placeholder="Enter city"
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none transition placeholder:text-slate-400 focus:border-[#087768] focus:ring-4 focus:ring-emerald-800/10"
                 />
@@ -970,7 +1035,7 @@ const TackOrders = () => {
                 District
                 <input
                   value={customer.district}
-                  onChange={(event) => setCustomer({ ...customer, district: event.target.value })}
+                  onChange={(event) => updateCustomerField("district", event.target.value)}
                   placeholder="Enter district"
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none transition placeholder:text-slate-400 focus:border-[#087768] focus:ring-4 focus:ring-emerald-800/10"
                 />
@@ -980,7 +1045,7 @@ const TackOrders = () => {
                 <CustomSelect
                   autoComplete="address-level1"
                   value={customer.state}
-                  onChange={(event) => setCustomer({ ...customer, state: event.target.value })}
+                  onChange={(event) => updateCustomerField("state", event.target.value)}
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none transition placeholder:text-slate-400 focus:border-[#087768] focus:ring-4 focus:ring-emerald-800/10"
                 >
                   <option value="">Select state</option>
@@ -998,7 +1063,7 @@ const TackOrders = () => {
                   pattern="[0-9]{6}"
                   maxLength={6}
                   value={customer.pincode}
-                  onChange={(event) => setCustomer({ ...customer, pincode: event.target.value })}
+                  onChange={(event) => updateCustomerField("pincode", event.target.value)}
                   placeholder="6-digit PIN code"
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none transition placeholder:text-slate-400 focus:border-[#087768] focus:ring-4 focus:ring-emerald-800/10"
                 />
@@ -1009,7 +1074,7 @@ const TackOrders = () => {
                   rows={4}
                   autoComplete="street-address"
                   value={customer.address}
-                  onChange={(event) => setCustomer({ ...customer, address: event.target.value })}
+                  onChange={(event) => updateCustomerField("address", event.target.value)}
                   placeholder="Enter customer address (optional)"
                   className="mt-1 w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-normal outline-none transition placeholder:text-slate-400 focus:border-[#087768] focus:ring-4 focus:ring-emerald-800/10"
                 />
