@@ -1,7 +1,7 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { FiArrowLeft, FiCalendar, FiCamera, FiCheck, FiChevronDown, FiPrinter, FiSearch, FiUploadCloud, FiUserPlus } from "react-icons/fi";
+import { FiAlertCircle, FiArrowLeft, FiCalendar, FiCamera, FiCheck, FiChevronDown, FiPrinter, FiSearch, FiUploadCloud, FiUserPlus } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import imageCompression from "browser-image-compression";
 import api, { getPrivateFile } from "../../api";
@@ -12,13 +12,6 @@ import { formatCurrency } from "../../utils/currency";
 
 function formatLoanCurrency(value) {
   return formatCurrency(value);
-}
-
-function confirmExistingLoan(customer, loan) {
-  const loanDescription = loan.loan_status === "Active" ? "an active loan" : "an unfinished loan";
-  return window.confirm(
-    `${customer.full_name} already has ${loanDescription} (${loan.loan_number}). Create another loan for this customer?`
-  );
 }
 
 const INTEREST_FREQUENCIES = [
@@ -244,6 +237,7 @@ export default function CreateLoan() {
   const [customer, setCustomer] = useState(null);
   const [customerLoans, setCustomerLoans] = useState([]);
   const [allowExistingUnfinishedLoan, setAllowExistingUnfinishedLoan] = useState(false);
+  const [pendingCustomerConfirmation, setPendingCustomerConfirmation] = useState(null);
   const [availableFundBalance, setAvailableFundBalance] = useState(null);
   const [fundBalanceLoading, setFundBalanceLoading] = useState(true);
   const [fundBalanceError, setFundBalanceError] = useState("");
@@ -269,6 +263,24 @@ export default function CreateLoan() {
   const selectedGoldImagePreview = useRef("");
   const loanRequestKey = useRef(null);
   const { current: activeRateSet, loading: ratesLoading, error: ratesError } = useGoldRates();
+
+  const applyCustomerSelection = (selectedCustomer, loans, allowExistingLoan = false) => {
+    setCustomer(selectedCustomer);
+    setCustomerQuery(`${selectedCustomer.customer_code || selectedCustomer.id} · ${selectedCustomer.full_name}`);
+    setCustomerLoans(loans);
+    setAllowExistingUnfinishedLoan(allowExistingLoan);
+  };
+
+  const resolveCustomerConfirmation = (approved) => {
+    if (approved && pendingCustomerConfirmation) {
+      applyCustomerSelection(
+        pendingCustomerConfirmation.customer,
+        pendingCustomerConfirmation.loans,
+        true
+      );
+    }
+    setPendingCustomerConfirmation(null);
+  };
 
   const refreshAvailableFundBalance = useCallback(async () => {
     setFundBalanceLoading(true);
@@ -325,6 +337,7 @@ export default function CreateLoan() {
           setCustomerQuery("");
           setCustomerLoans([]);
           setAllowExistingUnfinishedLoan(false);
+          setPendingCustomerConfirmation(null);
           setLoanAmountMode("auto");
           setOtherJewelleryType("");
           setForm({
@@ -338,11 +351,15 @@ export default function CreateLoan() {
             const customerLoanResponse = await api.get(`/customers/${customerDetails.id}/loans`);
             if (!active) return;
             const unfinishedLoan = customerLoanResponse.data.find((loan) => loan.loan_status !== "Completed");
-            if (unfinishedLoan && !confirmExistingLoan(customerDetails, unfinishedLoan)) return;
-            setCustomer(customerDetails);
-            setCustomerQuery(`${customerDetails.customer_code || customerDetails.id} · ${customerDetails.full_name}`);
-            setCustomerLoans(customerLoanResponse.data);
-            setAllowExistingUnfinishedLoan(Boolean(unfinishedLoan));
+            if (unfinishedLoan) {
+              setPendingCustomerConfirmation({
+                customer: customerDetails,
+                loan: unfinishedLoan,
+                loans: customerLoanResponse.data
+              });
+              return;
+            }
+            applyCustomerSelection(customerDetails, customerLoanResponse.data);
           }
           return;
         }
@@ -500,6 +517,7 @@ export default function CreateLoan() {
     setCustomerQuery("");
     setCustomerLoans([]);
     setAllowExistingUnfinishedLoan(false);
+    setPendingCustomerConfirmation(null);
     setShowCustomerMenu(false);
     setLoadingCustomer(true);
     try {
@@ -508,11 +526,15 @@ export default function CreateLoan() {
         api.get(`/customers/${selected.id}/loans`)
       ]);
       const unfinishedLoan = loansResponse.data.find((loan) => loan.loan_status !== "Completed");
-      if (unfinishedLoan && !confirmExistingLoan(customerResponse.data, unfinishedLoan)) return;
-      setCustomer(customerResponse.data);
-      setCustomerQuery(`${customerResponse.data.customer_code || customerResponse.data.id} · ${customerResponse.data.full_name}`);
-      setCustomerLoans(loansResponse.data);
-      setAllowExistingUnfinishedLoan(Boolean(unfinishedLoan));
+      if (unfinishedLoan) {
+        setPendingCustomerConfirmation({
+          customer: customerResponse.data,
+          loan: unfinishedLoan,
+          loans: loansResponse.data
+        });
+        return;
+      }
+      applyCustomerSelection(customerResponse.data, loansResponse.data);
     } catch (error) {
       console.error("Failed to load selected customer details:", error);
       toast.error(error.response?.data?.message || "Could not load customer details and loan history.");
@@ -873,6 +895,7 @@ export default function CreateLoan() {
                     setCustomer(null);
                     setCustomerLoans([]);
                     setAllowExistingUnfinishedLoan(false);
+                    setPendingCustomerConfirmation(null);
                     setShowCustomerMenu(true);
                   }}
                   autoComplete="off"
@@ -1337,6 +1360,67 @@ export default function CreateLoan() {
           )}
         </div>
       </form>
+      {pendingCustomerConfirmation && (
+        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="existing-loan-confirmation-title"
+            aria-describedby="existing-loan-confirmation-description"
+            className="w-full max-w-lg overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/30"
+          >
+            <div className="h-2 bg-gradient-to-r from-amber-400 via-orange-400 to-rose-400" />
+            <div className="p-5 sm:p-7">
+              <div className="flex items-start gap-4">
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-amber-100 text-amber-700 ring-4 ring-amber-50">
+                  <FiAlertCircle size={24} />
+                </span>
+                <div className="min-w-0">
+                  <h2 id="existing-loan-confirmation-title" className="text-xl font-extrabold tracking-tight text-slate-900">
+                    Existing loan found
+                  </h2>
+                  <p id="existing-loan-confirmation-description" className="mt-2 text-sm leading-6 text-slate-600">
+                    <strong className="text-slate-900">{pendingCustomerConfirmation.customer.full_name}</strong> already has
+                    {" "}{pendingCustomerConfirmation.loan.loan_status === "Active" ? "an active" : "an unfinished"} loan.
+                    Do you want to continue creating another loan for this customer?
+                  </p>
+                </div>
+              </div>
+              <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50/80 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-amber-700">Current loan</p>
+                    <p className="mt-1 text-sm font-extrabold text-slate-900">{pendingCustomerConfirmation.loan.loan_number}</p>
+                  </div>
+                  <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold text-amber-800">
+                    {pendingCustomerConfirmation.loan.loan_status}
+                  </span>
+                </div>
+              </div>
+              <p className="mt-4 text-xs leading-5 text-slate-500">
+                Continuing will let you select this customer and create an additional loan. Choosing no will leave the customer unselected.
+              </p>
+              <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => resolveCustomerConfirmation(false)}
+                  className="min-h-11 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-4 focus:ring-slate-200"
+                >
+                  No, don't create
+                </button>
+                <button
+                  type="button"
+                  onClick={() => resolveCustomerConfirmation(true)}
+                  className="min-h-11 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20"
+                >
+                  Yes, continue
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   );
 }
