@@ -214,7 +214,11 @@ async function getCustomers(req, res, next) {
     return res.json(await listLoanCustomers(
       String(req.query.search || '').trim().slice(0, 100),
       {},
-      ownerUserId
+      ownerUserId,
+      {
+        excludeActiveLoans: req.query.excludeActiveLoans === 'true',
+        ownerShopId: loanOwnerShopId(req)
+      }
     ));
   } catch (error) {
     return next(error);

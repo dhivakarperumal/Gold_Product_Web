@@ -285,7 +285,7 @@ export default function CreateLoan() {
   useEffect(() => {
     let active = true;
     Promise.all([
-      api.get("/customers"),
+      api.get("/customers", { params: { excludeActiveLoans: true } }),
       api.get("/loans/interest-types"),
       id ? api.get(`/loans/${id}`) : Promise.resolve(null)
     ])
@@ -756,7 +756,7 @@ export default function CreateLoan() {
                   <p className="p-3 text-sm text-rose-600">{customerLoadError}</p>
                 ) : customers.length === 0 ? (
                   <div className="p-3 text-sm text-slate-600">
-                    <p>No customers are registered yet.</p>
+                    <p>No customers without active loans are available.</p>
                     <Link to="/admin/loans/customermanagement" className="mt-2 inline-flex items-center gap-1 font-bold text-[#008577]">
                       <FiUserPlus /> Add New Customer
                     </Link>
@@ -777,7 +777,7 @@ export default function CreateLoan() {
                     <span className="shrink-0 text-xs text-slate-400">ID {item.id}</span>
                   </button>
                 ))}
-                        {customers.length > 0 && (
+                {customers.length > 0 && (
                   <Link to="/admin/loans/customermanagement" className="flex items-center gap-2 border-t border-slate-100 px-3 py-2.5 text-sm font-bold text-[#008577] hover:bg-emerald-50">
                     <FiUserPlus /> + Add New Customer
                   </Link>

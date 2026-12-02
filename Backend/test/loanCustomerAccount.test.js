@@ -233,6 +233,29 @@ test('scopes loan customer reads and mutations to the creating admin', async () 
   }
 });
 
+test('excludes customers with active loans for the current shop when requested', async () => {
+  const originalExecute = pool.execute;
+  const calls = [];
+  pool.execute = async (sql, values) => {
+    calls.push({ sql, values });
+    return [[], []];
+  };
+
+  try {
+    await listLoanCustomers('', {}, 'admin-one', {
+      excludeActiveLoans: true,
+      ownerShopId: 17
+    });
+
+    assert.match(calls[0].sql, /NOT EXISTS\s*\(\s*SELECT 1 FROM loans active_loan/);
+    assert.match(calls[0].sql, /active_loan\.loan_status = 'Active'/);
+    assert.match(calls[0].sql, /active_loan\.gold_shop_id = \?/);
+    assert.deepEqual(calls[0].values.slice(-3), ['admin-one', 'admin-one', 17]);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
 test('scopes customer KYC document queries to the linked shop', async (context) => {
   const originalExecute = pool.execute;
   const statements = [];

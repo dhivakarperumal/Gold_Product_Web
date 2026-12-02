@@ -334,7 +334,10 @@ async function ensureLoanCustomerCodeUniquePerCreator() {
   }
 }
 
-async function listLoanCustomers(search = '', dateRange = {}, createdByUserId) {
+async function listLoanCustomers(search = '', dateRange = {}, createdByUserId, {
+  excludeActiveLoans = false,
+  ownerShopId
+} = {}) {
   const term = `%${search}%`;
   const conditions = ['canonical_customer_id IS NULL',
     `(? = '' OR CAST(id AS CHAR) LIKE ? OR customer_code LIKE ? OR full_name LIKE ? OR mobile LIKE ?
@@ -351,6 +354,15 @@ async function listLoanCustomers(search = '', dateRange = {}, createdByUserId) {
       )
     )`);
     values.push(createdByUserId, createdByUserId);
+  }
+  if (excludeActiveLoans) {
+    const loanOwnerCondition = ownerShopId ? ' AND active_loan.gold_shop_id = ?' : '';
+    conditions.push(`NOT EXISTS (
+      SELECT 1 FROM loans active_loan
+      WHERE active_loan.customer_id = loan_customers.id
+        AND active_loan.loan_status = 'Active'${loanOwnerCondition}
+    )`);
+    if (ownerShopId) values.push(ownerShopId);
   }
   addDateRangeCondition(conditions, values, 'created_at', dateRange);
   const [rows] = await pool.execute(
