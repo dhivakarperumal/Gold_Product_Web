@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { FiArrowLeft, FiCheckCircle, FiChevronDown, FiDownload, FiEdit2, FiFileText, FiMapPin, FiPhone, FiShield, FiUser } from "react-icons/fi";
+import { FiArrowLeft, FiCheckCircle, FiChevronDown, FiCreditCard, FiDownload, FiEdit2, FiFileText, FiMapPin, FiPhone, FiShield, FiShoppingBag, FiUser } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import api, { getPrivateFile } from "../../api";
 import { formatCurrency } from "../../utils/currency";
@@ -34,6 +34,15 @@ function parseArray(value) {
   }
 }
 
+const CUSTOMER_DETAIL_TABS = [
+  { id: "personal", label: "Personal & Contact", Icon: FiUser },
+  { id: "guarantor", label: "Guarantor / Surety", Icon: FiShield },
+  { id: "kyc", label: "KYC Documents", Icon: FiFileText },
+  { id: "loans", label: "Loan History", Icon: FiMapPin },
+  { id: "orders", label: "Take Order History", Icon: FiShoppingBag },
+  { id: "billing", label: "Billing History", Icon: FiCreditCard }
+];
+
 function Detail({ label, value }) {
   return (
     <div className="group min-w-0 rounded-xl border border-slate-200/80 bg-white p-4 shadow-[0_2px_8px_rgba(15,23,42,0.03)] transition hover:border-emerald-200 hover:shadow-sm">
@@ -47,6 +56,7 @@ export default function LoanCustomerDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [customer, setCustomer] = useState(null);
+  const [activeTab, setActiveTab] = useState("personal");
   const [documents, setDocuments] = useState([]);
   const [loans, setLoans] = useState([]);
   const [tackOrders, setTackOrders] = useState([]);
@@ -182,51 +192,83 @@ export default function LoanCustomerDetails() {
   const guarantorPhotoUrl = guarantorPhotoPreview.reference === customer.guarantor_photo_url
     ? guarantorPhotoPreview.url
     : "";
+  const tabCounts = {
+    kyc: documents.length,
+    loans: loans.length,
+    orders: tackOrders.length,
+    billing: billings.length
+  };
 
   return (
     <main className="mx-auto max-w-[1400px] space-y-5 p-3 text-slate-800 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={() => navigate("/admin/loans/customermanagement", { state: { editCustomerId: customer.id } })}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg"
-        >
-          <FiEdit2 /> Edit Customer
-        </button>
-      </div>
-
-      <section className="relative overflow-hidden rounded-2xl border border-emerald-100 bg-gradient-to-r from-white via-white to-emerald-50/80 p-5 shadow-[0_8px_28px_rgba(15,23,42,0.06)] sm:p-7">
-        <Link to="/admin/loans/customermanagement" className="relative z-10 mb-5 inline-flex min-h-9 items-center gap-2 rounded-lg border border-emerald-200 bg-white/70 px-3.5 py-2 text-sm font-semibold text-[#064A41] transition hover:bg-white focus:outline-none focus:ring-4 focus:ring-emerald-700/15">
-          <FiArrowLeft /> Customer Management
-        </Link>
-        <div className="pointer-events-none absolute -right-12 -top-20 h-56 w-56 rounded-full bg-emerald-100/50 blur-3xl" />
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center">
-          <div className="relative flex h-24 w-24 shrink-0 items-center justify-center self-start rounded-3xl bg-gradient-to-br from-emerald-100 to-teal-50 text-4xl font-black text-[#008577] ring-4 ring-white shadow-md sm:self-auto">
+      <section aria-label="Customer profile overview" className="relative overflow-hidden rounded-[24px] bg-gradient-to-r from-[#064A41] via-[#08695B] to-[#087E6F] px-5 py-6 text-white shadow-[0_16px_40px_rgba(0,59,59,0.18)] sm:px-8 sm:py-7">
+        <div className="pointer-events-none absolute -right-10 -top-20 h-64 w-64 rounded-full border border-white/10" />
+        <div className="pointer-events-none absolute -right-1 -top-12 h-48 w-48 rounded-full border border-white/10" />
+        <div className="relative flex flex-wrap items-center justify-between gap-5">
+          <div className="flex w-full min-w-0 items-center gap-4 xl:w-auto xl:flex-1">
+          <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-2xl font-black text-white ring-2 ring-white/30 shadow-md sm:h-20 sm:w-20 sm:text-3xl">
             {photoUrl ? (
-              <img src={photoUrl} alt={`${customer.full_name} profile`} className="h-full w-full rounded-3xl object-cover" />
+              <img src={photoUrl} alt={`${customer.full_name} profile`} className="h-full w-full rounded-2xl object-cover" />
             ) : (
               customer.full_name?.trim().charAt(0).toUpperCase() || <FiUser />
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-[10px] font-black uppercase tracking-[0.16em] text-[#008577]">
-              <FiUser size={12} /> Customer Profile
-            </p>
-            <h1 className="mt-2 break-words text-2xl font-black tracking-tight text-[#003B3B] sm:text-3xl">{customer.full_name}</h1>
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-500">
-              <span>Customer Code: <strong className="font-bold text-slate-700">{customer.customer_code || "—"}</strong></span>
-              <span>Customer ID: <strong className="font-bold text-slate-700">{customer.id}</strong></span>
+            <p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-emerald-100">Loan Management · Customer Profile</p>
+            <h1 className="mt-2 break-words text-2xl font-black tracking-tight sm:text-3xl">{customer.full_name}</h1>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-emerald-50/90">
+              <span>Customer Code: <strong className="font-bold text-white">{customer.customer_code || "—"}</strong></span>
+              <span>Customer ID: <strong className="font-bold text-white">{customer.id}</strong></span>
               <span className="inline-flex items-center gap-1"><FiPhone size={13} /> {customer.mobile || "Mobile unavailable"}</span>
             </div>
-            {unavailablePhotoRef === customer.photo_url && <p className="mt-2 text-xs font-medium text-amber-700">Profile photo unavailable. Showing customer initials instead.</p>}
+            {unavailablePhotoRef === customer.photo_url && <p className="mt-2 text-xs font-medium text-amber-100">Profile photo unavailable. Showing customer initials instead.</p>}
           </div>
-          <span className={`inline-flex w-fit shrink-0 items-center gap-2 rounded-full px-3.5 py-2 text-xs font-extrabold ${customer.kyc_status === "Verified" ? "bg-emerald-100 text-emerald-800" : customer.kyc_status === "Rejected" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>
-            <FiShield size={14} /> KYC {customer.kyc_status}
-          </span>
+          </div>
+          <div className="flex w-full flex-wrap items-center gap-2 xl:w-auto xl:justify-end">
+            <span className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-extrabold ${customer.kyc_status === "Verified" ? "bg-emerald-100 text-emerald-900" : customer.kyc_status === "Rejected" ? "bg-rose-100 text-rose-900" : "bg-amber-100 text-amber-900"}`}>
+              <FiShield size={14} /> KYC {customer.kyc_status}
+            </span>
+            <Link to="/admin/loans/customermanagement" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/40 bg-white/10 px-4 py-3 text-sm font-extrabold text-white transition hover:bg-white/20 focus:outline-none focus:ring-4 focus:ring-white/30">
+              <FiArrowLeft /> Customer Management
+            </Link>
+            <button
+              type="button"
+              onClick={() => navigate("/admin/loans/customermanagement", { state: { editCustomerId: customer.id } })}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-extrabold text-[#064A41] shadow-lg shadow-black/10 transition hover:-translate-y-0.5 hover:bg-emerald-50 focus:outline-none focus:ring-4 focus:ring-white/30"
+            >
+              <FiEdit2 /> Edit Customer
+            </button>
+          </div>
         </div>
       </section>
 
-      <section className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
+      <div className="grid items-start gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
+        <nav aria-label="Customer details sections" className="flex gap-2 overflow-x-auto pb-2 md:sticky md:top-4 md:flex-col md:overflow-visible md:pb-0">
+          {CUSTOMER_DETAIL_TABS.map(({ id: tabId, label, Icon }) => (
+            <button
+              key={tabId}
+              type="button"
+              aria-current={activeTab === tabId ? "page" : undefined}
+              aria-controls="customer-details-panel"
+              onClick={() => setActiveTab(tabId)}
+              className={`flex min-h-11 shrink-0 items-center gap-3 rounded-xl border px-3.5 py-3 text-left text-sm font-bold transition md:w-full ${activeTab === tabId
+                ? "border-[#064A41] bg-[#064A41] text-white shadow-md shadow-emerald-950/10"
+                : "border-slate-200 bg-white text-slate-600 hover:border-emerald-200 hover:bg-emerald-50/70 hover:text-[#064A41]"
+                }`}
+            >
+              <Icon size={17} className="shrink-0" />
+              <span className="min-w-0 flex-1">{label}</span>
+              {tabCounts[tabId] != null && (
+                <span className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${activeTab === tabId ? "bg-white/15 text-white" : "bg-slate-100 text-slate-500"}`}>
+                  {tabCounts[tabId]}
+                </span>
+              )}
+            </button>
+          ))}
+        </nav>
+
+        <div id="customer-details-panel" aria-live="polite" className="min-w-0 space-y-4">
+      <section hidden={activeTab !== "personal"} className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
         <h2 className="mb-4 flex items-center gap-3 text-base font-extrabold text-[#003B3B]">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-100 text-[#008577]"><FiUser /></span>
           Personal & Contact Details
@@ -251,7 +293,7 @@ export default function LoanCustomerDetails() {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
+      <section hidden={activeTab !== "guarantor"} className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
         <h2 className="mb-4 flex items-center gap-3 text-base font-extrabold text-[#003B3B]">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-100 text-sky-700"><FiShield /></span>
           Guarantor / Surety Details
@@ -278,7 +320,7 @@ export default function LoanCustomerDetails() {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
+      <section hidden={activeTab !== "kyc"} className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
         <h2 className="mb-4 flex items-center gap-3 text-base font-extrabold text-[#003B3B]">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-700"><FiFileText /></span>
           KYC Documents <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-slate-500 ring-1 ring-slate-200">{documents.length}</span>
@@ -309,7 +351,7 @@ export default function LoanCustomerDetails() {
         )}
       </section>
 
-      <section className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
+      <section hidden={activeTab !== "loans"} className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
         <h2 className="mb-2 flex items-center gap-3 text-base font-extrabold text-[#003B3B]">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-100 text-violet-700"><FiMapPin /></span>
           Loan History
@@ -409,7 +451,7 @@ export default function LoanCustomerDetails() {
         )}
       </section>
 
-      <section className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
+      <section hidden={activeTab !== "orders"} className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
         <h2 className="mb-4 flex items-center gap-3 text-base font-extrabold text-[#003B3B]">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-100 text-teal-700"><FiFileText /></span>
           Take Order History <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-slate-500 ring-1 ring-slate-200">{tackOrders.length}</span>
@@ -462,7 +504,7 @@ export default function LoanCustomerDetails() {
         )}
       </section>
 
-      <section className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
+      <section hidden={activeTab !== "billing"} className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
         <h2 className="mb-4 flex items-center gap-3 text-base font-extrabold text-[#003B3B]">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700"><FiFileText /></span>
           Billing History <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-slate-500 ring-1 ring-slate-200">{billings.length}</span>
@@ -513,6 +555,8 @@ export default function LoanCustomerDetails() {
           </div>
         )}
       </section>
+        </div>
+      </div>
     </main>
   );
 }
