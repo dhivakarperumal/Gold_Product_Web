@@ -256,6 +256,7 @@ export default function CreateLoan() {
   const [compressingGoldImage, setCompressingGoldImage] = useState(false);
   const [activeLoanTab, setActiveLoanTab] = useState(0);
   const loanTabRefs = useRef([]);
+  const customerSearchRef = useRef(null);
   const goldImageInput = useRef(null);
   const goldImageCameraInput = useRef(null);
   const selectedGoldImagePreview = useRef("");
@@ -562,10 +563,13 @@ export default function CreateLoan() {
       return;
     }
     if (!customer || loadingCustomer) {
-      toast.error("Select a registered customer before saving the loan.");
+      setActiveLoanTab(0);
+      toast.error("Choose a registered customer from the customer list before saving.");
+      requestAnimationFrame(() => customerSearchRef.current?.focus());
       return;
     }
     if (creationBlocked) {
+      setActiveLoanTab(0);
       toast.error("This customer already has loan history and cannot receive a new loan.");
       return;
     }
@@ -679,7 +683,8 @@ export default function CreateLoan() {
 
   const validateActiveLoanTab = () => {
     if (activeLoanTab === 0 && (!customer || loadingCustomer)) {
-      toast.error("Select a registered customer before continuing.");
+      toast.error("Choose a registered customer from the customer list before continuing.");
+      requestAnimationFrame(() => customerSearchRef.current?.focus());
       return false;
     }
     if (activeLoanTab === 0 && creationBlocked) {
@@ -838,6 +843,7 @@ export default function CreateLoan() {
               <div className="relative mt-1.5">
                 <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
+                  ref={customerSearchRef}
                   className={`${fieldClass} mt-0 pl-9 pr-10`}
                   value={customerQuery}
                   placeholder={loadingCustomers ? "Loading customers..." : "Select a Customer"}
