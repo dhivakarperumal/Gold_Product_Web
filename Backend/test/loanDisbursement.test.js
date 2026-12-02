@@ -202,18 +202,19 @@ test('records the loan disbursement as one owner-scoped fund debit', async (cont
 
 test('stores simple-interest maturity amount in fixed_interest_amount at loan creation', async (context) => {
   const originalGetConnection = pool.getConnection;
-  const { connection, state } = fakeConnection();
+  const { connection, state } = fakeConnection({ balance: '50000.00' });
   pool.getConnection = async () => connection;
   context.after(() => { pool.getConnection = originalGetConnection; });
 
   await createLoan({
-    ...loanDetails(),
+    ...loanDetails('33000.00'),
     interest_type: 'simple',
     interest_rate: '3.0000',
     interest_frequency: 'monthly',
     fixed_interest_amount: null,
-    interest_calculation_start_date: '2026-10-20',
-    maturity_date: '2026-11-20',
+    loan_date: '2026-12-01',
+    interest_calculation_start_date: '2026-12-01',
+    maturity_date: '2027-11-01',
     grace_period_days: 0,
     interest_free_days: 0,
     minimum_interest_amount: null,
@@ -228,7 +229,7 @@ test('stores simple-interest maturity amount in fixed_interest_amount at loan cr
   const columns = insert.slice(insert.indexOf('(') + 1, insert.indexOf(')'))
     .split(',')
     .map((column) => column.replaceAll('`', '').trim());
-  assert.equal(state.loanInsertParams[columns.indexOf('fixed_interest_amount')], '1.50');
+  assert.equal(state.loanInsertParams[columns.indexOf('fixed_interest_amount')], '10890.00');
 });
 
 test('stores an independent gold shop ID on loans created by Shops A-D', async (context) => {
