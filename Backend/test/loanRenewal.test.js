@@ -1,9 +1,11 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { pool } = require('../src/config/db');
 const { postLoanRenewal } = require('../src/controllers/loanController');
 const {
   allocateRenewalPayment,
   isLoanReviewDue,
+  listLoans,
   makeRenewalPreview
 } = require('../src/modules/loanModule');
 
@@ -53,6 +55,36 @@ test('calculates eleven monthly interest periods and the next eleven-month matur
   assert.equal(preview.accrued_interest, 11000);
   assert.equal(preview.total_due, 61000);
   assert.equal(preview.next_maturity_date, '2027-08-19');
+});
+
+test('includes current and maturity interest previews in the loan list', async (context) => {
+  const originalExecute = pool.execute;
+  pool.execute = async (sql) => {
+    assert.match(sql, /DATE_FORMAT\(CURRENT_DATE\(\), '%Y-%m-%d'\) AS preview_date/);
+    return [[{
+      id: 8,
+      principal_amount: '100000.00',
+      outstanding_principal: '100000.00',
+      interest_calculation_start_date: '2025-10-19',
+      maturity_date: '2026-09-19',
+      interest_type: 'simple',
+      interest_rate: '3.0000',
+      interest_frequency: 'monthly',
+      day_count_convention: 'actual_365',
+      grace_period_days: 0,
+      interest_free_days: 0,
+      preview_date: '2026-09-19'
+    }]];
+  };
+  context.after(() => { pool.execute = originalExecute; });
+
+  const [loan] = await listLoans({});
+
+  assert.equal(loan.current_preview.accrued_interest, 33000);
+  assert.equal(loan.current_preview.total_due, 133000);
+  assert.equal(loan.maturity_preview.accrued_interest, 33041.1);
+  assert.equal(loan.maturity_preview.total_due, 133041.1);
+  assert.equal(loan.preview_date, undefined);
 });
 
 test('applies the saved late-payment rate only after maturity and reports it separately', () => {

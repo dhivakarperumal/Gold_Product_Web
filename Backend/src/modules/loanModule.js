@@ -470,7 +470,8 @@ async function listLoans(dateRange = {}, ownerShopId) {
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const [rows] = await pool.execute(`
-    SELECT l.*, c.customer_code, c.full_name AS customer_name, c.mobile AS customer_mobile,
+    SELECT l.*, DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS preview_date,
+      c.customer_code, c.full_name AS customer_name, c.mobile AS customer_mobile,
       c.address AS customer_address, c.city AS customer_city, c.district AS customer_district,
       c.state AS customer_state, c.pincode AS customer_pincode, c.email AS customer_email,
       c.alternate_mobile AS customer_alternate_mobile, c.date_of_birth AS customer_date_of_birth,
@@ -481,7 +482,16 @@ async function listLoans(dateRange = {}, ownerShopId) {
     ${where}
     ORDER BY l.created_at DESC, l.id DESC
   `, values);
-  return rows;
+  return rows.map((row) => {
+    const { preview_date: previewDate, ...loan } = row;
+    const currentPreviewDate = asDateString(previewDate);
+    const maturityPreviewDate = asDateString(loan.maturity_date) || currentPreviewDate;
+    return {
+      ...loan,
+      current_preview: makeRenewalPreview(loan, currentPreviewDate),
+      maturity_preview: makeMaturityEstimate({ ...loan, maturity_date: maturityPreviewDate })
+    };
+  });
 }
 
 async function canAccessLoanGoldImage(reference, ownerShopId) {
@@ -570,6 +580,99 @@ function periodsBetween(start, end, frequency, customDays) {
     case 'monthly':
     default: return monthPeriodsBetween(start, end);
   }
+}
+
+function conventionDaysBetween(start, end, convention) {
+  if (!start || !end || end <= start) return 0;
+  if (convention === '30_360') {
+    const [startYear, startMonth, startDay] = start.split('-').map(Number);
+    const [endYear, endMonth, endDay] = end.split('-').map(Number);
+    return Math.max(0, (endYear - startYear) * 360 + (endMonth - startMonth) * 30
+      + Math.min(endDay, 30) - Math.min(startDay, 30));
+  }
+  return daysBetween(start, end);
+}
+
+function conventionPeriods(days, frequency, convention, customDays) {
+  const yearDays = convention === 'actual_365' ? 365 : 360;
+  const divisors = {
+    daily: 1,
+    weekly: 7,
+    monthly: yearDays / 12,
+    quarterly: yearDays / 4,
+    half_yearly: yearDays / 2,
+    yearly: yearDays,
+    custom_period: Math.max(1, Number(customDays) || 30)
+  };
+  return days / (divisors[frequency] || yearDays / 12);
+}
+
+function makeMaturityEstimate(loan) {
+  const principal = Number(loan.outstanding_principal ?? loan.principal_amount);
+  const periodStart = asDateString(loan.interest_calculation_start_date);
+  const maturityDate = asDateString(loan.maturity_date);
+  const convention = loan.day_count_convention || 'actual_365';
+  const elapsedDays = conventionDaysBetween(periodStart, maturityDate, convention);
+  const eligibleDays = Math.max(
+    0,
+    elapsedDays - Number(loan.interest_free_days || 0) - Number(loan.grace_period_days || 0)
+  );
+  const periods = conventionPeriods(
+    eligibleDays,
+    loan.interest_frequency,
+    convention,
+    loan.custom_period_days
+  );
+  const rate = Number(loan.interest_rate || 0) / 100;
+  let interest;
+  if (loan.interest_type === 'fixed') {
+    interest = Number(loan.fixed_interest_amount || 0) * periods;
+  } else if (loan.interest_type === 'compound') {
+    const compoundPeriods = conventionPeriods(
+      eligibleDays,
+      loan.compounding_frequency || 'monthly',
+      convention,
+      loan.custom_period_days
+    );
+    interest = principal * (
+      (1 + (rate * periods / Math.max(compoundPeriods, Number.EPSILON))) ** compoundPeriods - 1
+    );
+  } else if (loan.interest_type === 'reducing_balance') {
+    const paymentPeriods = loan.payment_frequency === 'bullet'
+      ? 1
+      : Math.max(1, conventionPeriods(
+        eligibleDays,
+        loan.payment_frequency,
+        convention,
+        loan.custom_period_days
+      ));
+    const principalPerPeriod = principal / paymentPeriods;
+    interest = 0;
+    for (let index = 0; index < paymentPeriods; index += 1) {
+      const outstanding = Math.max(0, principal - principalPerPeriod * index);
+      interest += outstanding * rate * (periods / paymentPeriods);
+    }
+  } else {
+    interest = principal * rate * periods;
+  }
+  if (Number(loan.minimum_interest_amount) > 0) {
+    interest = Math.max(interest, Number(loan.minimum_interest_amount));
+  }
+  if (Number(loan.maximum_interest_amount) > 0) {
+    interest = Math.min(interest, Number(loan.maximum_interest_amount));
+  }
+  interest = Math.round(interest * 100) / 100;
+  const processingFee = Number(loan.processing_fee || 0);
+  const otherCharges = Number(loan.other_charges || 0);
+  return {
+    period_start_date: periodStart,
+    regular_interest: interest,
+    late_payment_fee: 0,
+    accrued_interest: interest,
+    total_due: Math.round((principal + interest + processingFee + otherCharges) * 100) / 100,
+    processing_fee: processingFee,
+    other_charges: otherCharges
+  };
 }
 
 function calculateRenewalInterest(loan, periodStart, renewalDate, principal) {
@@ -666,9 +769,11 @@ async function getLoanRenewal(id, ownerShopId) {
       [id]
     );
     const reviewActions = await getLoanReviewActionsFrom(connection, id);
+    const maturityDate = asDateString(loan.maturity_date) || dateRow.renewal_date;
     return {
       loan,
       preview: makeRenewalPreview(loan, dateRow.renewal_date),
+      maturity_preview: makeMaturityEstimate({ ...loan, maturity_date: maturityDate }),
       history,
       reviewActions
     };
@@ -950,6 +1055,7 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerSh
       release_status: fullyRepaid ? 'Pending Release' : 'Not Ready',
       loan: updatedLoan,
       preview: makeRenewalPreview(updatedLoan, preview.renewal_date),
+      maturity_preview: makeMaturityEstimate(updatedLoan),
       history
     };
   } catch (error) {

@@ -65,6 +65,7 @@ export function LoanPaymentModal({ loan: loanRow, onClose, onLoanUpdated }) {
 
   const loan = data?.loan;
   const preview = data?.preview;
+  const maturityPreview = data?.maturity_preview;
   const amount = Number(paymentAmount);
   const principalReduction = preview && Number.isFinite(amount)
     ? Math.max(0, Math.min(preview.current_principal, amount - preview.accrued_interest))
@@ -154,6 +155,14 @@ export function LoanPaymentModal({ loan: loanRow, onClose, onLoanUpdated }) {
                     <span className="text-sm font-bold">Total due</span>
                     <strong className="text-lg font-black tabular-nums">{money(preview.total_due)}</strong>
                   </div>
+                  {maturityPreview && (
+                    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs">
+                      <p className="mb-2 font-extrabold text-amber-900">Estimated at maturity · no further payments</p>
+                      <p className="flex justify-between gap-3 text-amber-900"><span>Estimated interest</span><strong>{money(maturityPreview.accrued_interest)}</strong></p>
+                      <p className="mt-1 flex justify-between gap-3 font-bold text-amber-950"><span>Estimated total</span><strong>{money(maturityPreview.total_due)}</strong></p>
+                      <p className="mt-2 text-[10px] leading-4 text-amber-800">Estimated total includes configured processing and other charges.</p>
+                    </div>
+                  )}
                   <p className="mt-3 text-[11px] leading-relaxed text-slate-500">Overdue extra interest uses the loan&apos;s saved late-payment rate. Total due is principal plus accrued interest and overdue charges; processing and other charges are not included.</p>
                 </div>
               </section>
@@ -305,6 +314,7 @@ export default function LoanRenewal() {
 
   const amount = Number(paymentAmount);
   const preview = renewalData?.preview;
+  const maturityPreview = renewalData?.maturity_preview;
   const principalReduction = Number.isFinite(amount) && preview
     ? Math.max(0, Math.min(preview.current_principal, amount - preview.accrued_interest))
     : 0;
@@ -424,16 +434,16 @@ export default function LoanRenewal() {
         </section>
         {viewMode === "table" ? <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_10px_30px_rgba(15,23,42,0.055)]">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[780px] border-separate border-spacing-0 text-left">
+            <table className="w-full min-w-[1020px] border-separate border-spacing-0 text-left">
               <thead><tr className="bg-gradient-to-r from-[#003B3B] to-[#075B50] text-[10px] font-extrabold uppercase tracking-[0.1em] text-white">
-                {["Loan Number", "Customer", "Mobile", "Principal", "Balance", "Interest", "Maturity", "Actions"].map((label) =>
+                {["Loan Number", "Customer", "Mobile", "Principal", "Accrued interest & total due", "Maturity estimate", "Rate", "Maturity", "Actions"].map((label) =>
                   <th key={label} className="whitespace-nowrap px-4 py-4 first:pl-5">{label}</th>)}
               </tr></thead>
               <tbody className="divide-y divide-emerald-100/80">
                 {loading
-                  ? <tr><td colSpan="8" className="px-4 py-16 text-center text-sm font-medium text-slate-400">Loading loans...</td></tr>
+                  ? <tr><td colSpan="9" className="px-4 py-16 text-center text-sm font-medium text-slate-400">Loading loans...</td></tr>
                   : filteredLoans.length === 0
-                    ? <tr><td colSpan="8" className="px-4 py-14">
+                    ? <tr><td colSpan="9" className="px-4 py-14">
                       <div className="mx-auto flex max-w-md flex-col items-center text-center">
                         <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-[#087263] ring-1 ring-emerald-100"><FiCalendar size={22} /></span>
                         <p className="mt-3 text-sm font-bold text-slate-700">{loans.length ? "No loans match your filters" : "No loans ready for renewal"}</p>
@@ -446,8 +456,18 @@ export default function LoanRenewal() {
                         <td className="whitespace-nowrap px-4 py-4 pl-5 font-bold text-[#064A41]">{item.loan_number}</td>
                         <td className="px-4 py-4"><span className="block font-semibold text-slate-800">{item.customer_name || "—"}</span><span className="text-xs text-slate-500">{item.customer_code || "—"}</span></td>
                         <td className="whitespace-nowrap px-4 py-4 text-slate-600">{item.customer_mobile || "—"}</td>
-                        <td className="whitespace-nowrap px-4 py-4 tabular-nums text-slate-600">{money(item.principal_amount)}</td>
-                        <td className="whitespace-nowrap px-4 py-4 font-bold tabular-nums text-slate-800">{money(item.outstanding_principal ?? item.principal_amount)}</td>
+                        <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                          <strong className="block font-bold text-slate-800">{money(item.outstanding_principal ?? item.principal_amount)}</strong>
+                          <span className="mt-1 block text-[11px] text-slate-500">Original: {money(item.principal_amount)}</span>
+                        </td>
+                        <td className="min-w-[190px] px-4 py-3 tabular-nums">
+                          <span className="block text-xs text-slate-600">Interest: <strong className="text-slate-800">{item.current_preview ? money(item.current_preview.accrued_interest) : "—"}</strong></span>
+                          <span className="mt-1 block text-xs text-slate-600">Total due: <strong className="text-[#064A41]">{item.current_preview ? money(item.current_preview.total_due) : "—"}</strong></span>
+                        </td>
+                        <td className="min-w-[190px] px-4 py-3 tabular-nums">
+                          <span className="block text-xs text-slate-600">Interest: {item.maturity_preview ? money(item.maturity_preview.accrued_interest) : "—"}</span>
+                          <span className="mt-1 block text-xs font-semibold text-slate-700">Total: {item.maturity_preview ? money(item.maturity_preview.total_due) : "—"}</span>
+                        </td>
                         <td className="whitespace-nowrap px-4 py-4 text-slate-600">{rateText(item.interest_rate)} / {String(item.interest_frequency || "").replaceAll("_", " ")}</td>
                         <td className="whitespace-nowrap px-4 py-4 text-slate-600">{dateText(item.maturity_date)}</td>
                         <td className="whitespace-nowrap px-4 py-4 pr-5">
@@ -487,9 +507,13 @@ export default function LoanRenewal() {
                     <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${item.loan_status === "Active" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>{item.loan_status}</span>
                   </div>
                   <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
-                    <Info label="Principal" value={money(item.principal_amount)} />
-                    <Info label="Balance" value={money(item.outstanding_principal ?? item.principal_amount)} />
-                    <Info label="Interest" value={`${rateText(item.interest_rate)} / ${String(item.interest_frequency || "").replaceAll("_", " ")}`} />
+                    <Info label="Principal balance" value={money(item.outstanding_principal ?? item.principal_amount)} />
+                    <Info label="Original principal" value={money(item.principal_amount)} />
+                    <Info label="Interest accrued" value={item.current_preview ? money(item.current_preview.accrued_interest) : "—"} />
+                    <Info label="Total due today" value={item.current_preview ? money(item.current_preview.total_due) : "—"} />
+                    <Info label="Interest at maturity (est.)" value={item.maturity_preview ? money(item.maturity_preview.accrued_interest) : "—"} />
+                    <Info label="Total at maturity (est.)" value={item.maturity_preview ? money(item.maturity_preview.total_due) : "—"} />
+                    <Info label="Interest rate" value={`${rateText(item.interest_rate)} / ${String(item.interest_frequency || "").replaceAll("_", " ")}`} />
                     <Info label="Maturity" value={dateText(item.maturity_date)} />
                   </dl>
                   <div className="mt-4 flex justify-end border-t border-slate-100 pt-4">
@@ -673,6 +697,14 @@ export default function LoanRenewal() {
               <div className="flex justify-between gap-3 border-t border-slate-200 pt-2 font-bold text-slate-800"><span>Total due</span><span>{money(preview.total_due)}</span></div>
               <p className="pt-1 text-[11px] leading-relaxed text-slate-500">Total due is current principal plus accrued interest. Processing and other charges are not included.</p>
             </div>
+            {maturityPreview && (
+              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs">
+                <p className="mb-2 font-extrabold text-amber-900">Estimated at maturity · no further payments</p>
+                <p className="flex justify-between gap-3 text-amber-900"><span>Estimated interest</span><strong>{money(maturityPreview.accrued_interest)}</strong></p>
+                <p className="mt-1 flex justify-between gap-3 font-bold text-amber-950"><span>Estimated total</span><strong>{money(maturityPreview.total_due)}</strong></p>
+                <p className="mt-2 text-[10px] leading-4 text-amber-800">Estimated total includes configured processing and other charges.</p>
+              </div>
+            )}
             <form onSubmit={handleRenewal} className="mt-4 space-y-3">
               {preview.current_principal <= 0 ? (
                 <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
