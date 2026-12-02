@@ -352,8 +352,7 @@ async function listGoldReleaseEligible(ownerShopId) {
       c.address AS customer_address, c.city AS customer_city, c.district AS customer_district,
       c.state AS customer_state, c.pincode AS customer_pincode
     FROM loans l JOIN loan_customers c ON c.id = l.customer_id
-    WHERE COALESCE(l.outstanding_principal, l.principal_amount) = 0
-      AND COALESCE(l.release_status, 'Not Ready') <> 'Released'${ownerCondition}
+    WHERE l.outstanding_principal = 0 AND l.release_status <> 'Released'${ownerCondition}
     ORDER BY l.updated_at DESC, l.id DESC
   `, values);
   return rows;
@@ -482,17 +481,7 @@ async function listLoans(dateRange = {}, ownerShopId) {
     ${where}
     ORDER BY l.created_at DESC, l.id DESC
   `, values);
-  return rows.map((loan) => {
-    const maturityInterest = loan.interest_type !== 'fixed' && loan.fixed_interest_amount != null
-      ? Number(loan.fixed_interest_amount)
-      : calculateRenewalInterest(
-        loan,
-        asDateString(loan.interest_calculation_start_date || loan.loan_date),
-        asDateString(loan.maturity_date),
-        Number(loan.principal_amount)
-      );
-    return { ...loan, maturity_interest_amount: maturityInterest };
-  });
+  return rows;
 }
 
 async function canAccessLoanGoldImage(reference, ownerShopId) {

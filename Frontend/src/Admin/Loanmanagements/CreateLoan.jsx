@@ -342,9 +342,7 @@ export default function CreateLoan() {
           setOtherJewelleryType("");
           setForm({
             ...initialLoan(),
-            interest_type: interestResponse.data.find(
-              (type) => type.type_key === "simple" && type.enabled
-            )?.type_key || ""
+            interest_type: interestResponse.data.find((type) => type.enabled)?.type_key || ""
           });
           if (preselectedCustomerId) {
             const customerDetails = customerResponse.data.find(
@@ -490,9 +488,6 @@ export default function CreateLoan() {
     ].some((value) => String(value || "").toLowerCase().includes(search)));
   }, [customers, customerQuery]);
 
-  const selectableInterestTypes = loanRecord
-    ? interestTypes
-    : interestTypes.filter((type) => type.type_key === "simple");
   const activeGoldRate = getRateForPurity(activeRateSet, form.gold_purity, form.metal_type);
   const savedPurityUnchanged = (loanRecord?.metal_type || "Gold") === form.metal_type
     && loanRecord?.gold_purity === form.gold_purity;
@@ -1017,7 +1012,7 @@ export default function CreateLoan() {
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-2">
-            <FormSelect label="Interest Type" name="interest_type" form={form} onChange={handleChange} required options={[["", "Select interest type"], ...selectableInterestTypes.map(({ type_key, label, enabled }) => [type_key, label, !enabled && type_key !== form.interest_type])]} />
+            <FormSelect label="Interest Type" name="interest_type" form={form} onChange={handleChange} required options={[["", "Select interest type"], ...interestTypes.map(({ type_key, label, enabled }) => [type_key, label, !enabled && type_key !== form.interest_type])]} />
             {form.interest_type !== "fixed" && <FormField label="Interest Rate (%)" name="interest_rate" form={form} onChange={handleChange} type="number" min="0" step="0.0001" required />}
             <FormSelect label="Interest Calculation Frequency" name="interest_frequency" form={form} onChange={handleChange} options={INTEREST_FREQUENCIES} required />
             {form.interest_frequency === "custom_period" && <FormField label="Custom Period (days)" name="custom_period_days" form={form} onChange={handleChange} type="number" min="1" max="3650" step="1" required />}
@@ -1037,11 +1032,9 @@ export default function CreateLoan() {
             <FormSelect label="Loan Status" name="loan_status" form={form} onChange={handleChange} options={(loanRecord ? ["Active", "Pending", "Inactive", "Completed"] : ["Active", "Pending"]).map((status) => [status, status])} required />
             <FormField label="Other Authorized Charges (₹)" name="other_charges" form={form} onChange={handleChange} type="number" min="0" step="0.01" />
           </div>
-          {!loadingCustomers && selectableInterestTypes.length === 0 && (
+          {!loadingCustomers && interestTypes.length === 0 && (
             <p className="mt-4 rounded-lg bg-rose-50 p-3 text-xs text-rose-700">
-              {loanRecord
-                ? "No interest methods are enabled. An administrator must enable at least one in Interest Management before editing a loan."
-                : "Simple Interest is not enabled. An administrator must enable it in Interest Management before creating a loan."}
+              No interest methods are enabled. An administrator must enable at least one in Interest Management before creating a loan.
             </p>
           )}
           {(form.interest_type === "slab_based" || form.interest_type === "custom") && (
