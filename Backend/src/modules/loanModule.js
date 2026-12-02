@@ -1150,6 +1150,16 @@ async function createLoan(loan, {
       gold_shop_id: goldShopId,
       outstanding_principal: loan.principal_amount
     };
+    loanToInsert.fixed_interest_amount = loan.interest_type === 'fixed'
+      ? loan.fixed_interest_amount
+      : loan.interest_calculation_start_date && loan.maturity_date
+        ? calculateRenewalInterest(
+          loan,
+          asDateString(loan.interest_calculation_start_date),
+          asDateString(loan.maturity_date),
+          Number(loan.principal_amount)
+        ).toFixed(2)
+        : null;
     const fields = Object.keys(loanToInsert).filter((field) => field !== 'customer_id');
     const columns = ['loan_number', 'gold_pledge_number', 'customer_id', ...fields];
     const temporaryNumber = `TEMP-${crypto.randomUUID()}`;
