@@ -224,6 +224,13 @@ const Dashboard = () => {
   const revenueTrends = Array.isArray(dashboardData?.revenueTrends) ? dashboardData.revenueTrends : [];
   const totalLoansCount = data.totalLoansCount ?? 0;
   const accountPlan = data.accountPlan;
+  const trialDaysRemaining = Number(accountPlan?.trial_days_remaining);
+  const canSubscribe = Boolean(accountPlan)
+    && Boolean(accountPlan.trial_active)
+    && Number.isFinite(trialDaysRemaining)
+    && trialDaysRemaining > 0
+    && trialDaysRemaining <= 3
+    && String(accountPlan.payment_status || "").toLowerCase() !== "paid";
   const showTrialWarning = Boolean(accountPlan?.trial_active)
     && String(accountPlan.payment_status || "").toLowerCase() !== "paid"
     && Number(accountPlan.trial_days_remaining) < 3
@@ -548,16 +555,27 @@ const Dashboard = () => {
                 </h2>
               </div>
             </div>
-            <dl className="grid gap-2 text-sm sm:grid-cols-2 sm:gap-3">
-              <div className="rounded-xl border border-slate-100 bg-white/85 px-3.5 py-2.5 shadow-sm">
-                <dt className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Starts</dt>
-                <dd className="mt-1 font-bold text-slate-800">{formatAccountDate(accountPlan.account_start_date)}</dd>
-              </div>
-              <div className="rounded-xl border border-slate-100 bg-white/85 px-3.5 py-2.5 shadow-sm">
-                <dt className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Ends</dt>
-                <dd className="mt-1 font-bold text-slate-800">{formatAccountDate(accountPlan.account_end_date)}</dd>
-              </div>
-            </dl>
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+              {canSubscribe && (
+                <button
+                  type="button"
+                  onClick={() => setCheckoutOpen(true)}
+                  className="rounded-xl bg-[#00796B] px-4 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#00695C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00796B] focus-visible:ring-offset-2"
+                >
+                  Subscribe
+                </button>
+              )}
+              <dl className="grid gap-2 text-sm sm:grid-cols-2 sm:gap-3">
+                <div className="rounded-xl border border-slate-100 bg-white/85 px-3.5 py-2.5 shadow-sm">
+                  <dt className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Starts</dt>
+                  <dd className="mt-1 font-bold text-slate-800">{formatAccountDate(accountPlan.account_start_date)}</dd>
+                </div>
+                <div className="rounded-xl border border-slate-100 bg-white/85 px-3.5 py-2.5 shadow-sm">
+                  <dt className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Ends</dt>
+                  <dd className="mt-1 font-bold text-slate-800">{formatAccountDate(accountPlan.account_end_date)}</dd>
+                </div>
+              </dl>
+            </div>
           </div>
         </section>
       )}
