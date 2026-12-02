@@ -214,7 +214,8 @@ async function getCustomers(req, res, next) {
     return res.json(await listLoanCustomers(
       String(req.query.search || '').trim().slice(0, 100),
       {},
-      ownerUserId
+      ownerUserId,
+      { excludeLoanHistory: req.query.available_for_loan === 'true' }
     ));
   } catch (error) {
     return next(error);
@@ -604,6 +605,9 @@ async function postLoan(req, res, next) {
     if (createError.code === 'INTEREST_TYPE_UNAVAILABLE') return res.status(400).json({ message: createError.message });
     if (createError.code === 'INVALID_LOAN_AMOUNT') return res.status(400).json({ message: createError.message });
     if (createError.code === 'CUSTOMER_HAS_UNFINISHED_LOAN') {
+      return res.status(409).json({ message: createError.message });
+    }
+    if (createError.code === 'CUSTOMER_HAS_LOAN_HISTORY') {
       return res.status(409).json({ message: createError.message });
     }
     if (createError.code === 'FUND_ADMIN_NOT_FOUND') {

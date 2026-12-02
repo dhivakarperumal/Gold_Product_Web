@@ -51,7 +51,7 @@ function fakeConnection({
       if (sql.includes('FROM funds') && sql.includes('idempotency_key = ?')) {
         return [replayLoanId ? [{ related_reference: String(replayLoanId) }] : []];
       }
-      if (sql.includes("loan_status <> 'Completed'")) {
+      if (sql.includes('FROM loans existing_loan')) {
         return [activeLoan ? [activeLoan] : []];
       }
       if (sql.includes('MAX(CAST(SUBSTRING_INDEX(loan_number')) {
@@ -120,11 +120,11 @@ function createConcurrentPool(shared) {
             const transaction = shared.fundEntries.find((entry) => entry.idempotency_key === params[1]);
             return [transaction ? [{ related_reference: transaction.related_reference }] : []];
           }
-          if (sql.includes("loan_status <> 'Completed'")) {
-            const activeLoan = [...shared.loans.values()].find((loan) => (
-              String(loan.customer_id) === String(params[0]) && loan.loan_status !== 'Completed'
+          if (sql.includes('FROM loans existing_loan')) {
+            const existingLoan = [...shared.loans.values()].find((loan) => (
+              String(loan.customer_id) === String(params[0])
             ));
-            return [activeLoan ? [activeLoan] : []];
+            return [existingLoan ? [existingLoan] : []];
           }
           if (sql.includes('MAX(CAST(SUBSTRING_INDEX(loan_number')) {
             return [[{ max_number: shared.loanSequences.get(params[0]) || 0 }]];
@@ -300,6 +300,31 @@ test('rejects a second loan until the customer loan is completed', async (contex
   }), {
     code: 'CUSTOMER_HAS_UNFINISHED_LOAN',
     message: /Complete and release it/
+  });
+
+  assert.equal(state.loanInsertParams, null);
+  assert.equal(state.fundInserts.length, 0);
+  assert.equal(state.rolledBack, true);
+  assert.ok(state.statements.some((sql) => sql.includes(
+    'COALESCE(existing_customer.canonical_customer_id, existing_customer.id) = ?'
+  )));
+});
+
+test('rejects a customer with completed loan history from receiving a new loan', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const { connection, state } = fakeConnection({
+    activeLoan: { id: 24, loan_number: 'GL-20261001-000024', loan_status: 'Completed' }
+  });
+  pool.getConnection = async () => connection;
+  context.after(() => { pool.getConnection = originalGetConnection; });
+
+  await assert.rejects(createLoan(loanDetails(), {
+    idempotencyKey: 'loan-request-completed-customer',
+    fundCreatedByUserId: 'admin-user-uuid',
+    fundAdminName: 'Admin One'
+  }), {
+    code: 'CUSTOMER_HAS_LOAN_HISTORY',
+    message: /already has loan history/
   });
 
   assert.equal(state.loanInsertParams, null);

@@ -1,6 +1,6 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { FiAlertCircle, FiArrowLeft, FiCalendar, FiCamera, FiCheck, FiChevronDown, FiPrinter, FiSearch, FiUploadCloud, FiUserPlus } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import imageCompression from "browser-image-compression";
@@ -51,6 +51,8 @@ const JEWELLERY_TYPE_OPTIONS = [
   ["Coins & Bars", "Coins & Bars"],
   ["Other", "Other"]
 ];
+const LOAN_FORM_TABS = ["Customer", "Pledged Jewellery", "Loan Schedule", "Preview"];
+const LOAN_FORM_TAB_SECTIONS = [[0], [1], [2, 3], [4]];
 const fieldClass = "mt-1.5 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 outline-none transition placeholder:font-normal placeholder:text-slate-400 hover:border-slate-300 focus:border-[#008577] focus:ring-4 focus:ring-emerald-700/10 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500";
 const labelClass = "block text-[13px] font-semibold leading-5 text-slate-700";
 
@@ -67,6 +69,13 @@ function formDate(value) {
   if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
   const parsed = new Date(value);
   return Number.isNaN(parsed.valueOf()) ? "" : formDate(parsed);
+}
+
+function formatDisplayDate(value) {
+  const date = formDate(value);
+  if (!date) return "—";
+  const [year, month, day] = date.split("-");
+  return `${day}-${month}-${year}`;
 }
 
 function addMonthsToDate(value, months) {
@@ -219,6 +228,8 @@ function FormSelect({ label, name, form, onChange, options, required = false, di
 
 export default function CreateLoan() {
   const { id } = useParams();
+  const location = useLocation();
+  const preselectedCustomerId = location.state?.customerId;
   const navigate = useNavigate();
   const [customers, setCustomers] = useState([]);
   const [interestTypes, setInterestTypes] = useState([]);
@@ -243,6 +254,8 @@ export default function CreateLoan() {
   const [goldImageFile, setGoldImageFile] = useState(null);
   const [goldImagePreview, setGoldImagePreview] = useState(null);
   const [compressingGoldImage, setCompressingGoldImage] = useState(false);
+  const [activeLoanTab, setActiveLoanTab] = useState(0);
+  const loanTabRefs = useRef([]);
   const goldImageInput = useRef(null);
   const goldImageCameraInput = useRef(null);
   const selectedGoldImagePreview = useRef("");
@@ -285,7 +298,7 @@ export default function CreateLoan() {
   useEffect(() => {
     let active = true;
     Promise.all([
-      api.get("/customers"),
+      api.get("/customers", { params: { available_for_loan: true } }),
       api.get("/loans/interest-types"),
       id ? api.get(`/loans/${id}`) : Promise.resolve(null)
     ])
@@ -309,6 +322,17 @@ export default function CreateLoan() {
             ...initialLoan(),
             interest_type: interestResponse.data.find((type) => type.enabled)?.type_key || ""
           });
+          if (preselectedCustomerId) {
+            const customerDetails = customerResponse.data.find(
+              (item) => String(item.id) === String(preselectedCustomerId)
+            ) || (await api.get(`/customers/${preselectedCustomerId}`)).data;
+            const customerLoanResponse = await api.get(`/customers/${customerDetails.id}/loans`);
+            if (!active) return;
+            setCustomer(customerDetails);
+            setCustomerQuery(`${customerDetails.customer_code || customerDetails.id} · ${customerDetails.full_name}`);
+            setCustomerLoans(customerLoanResponse.data);
+            if (customerLoanResponse.data.length > 0) setCustomerLoanWarning(customerLoanResponse.data[0]);
+          }
           return;
         }
 
@@ -357,7 +381,7 @@ export default function CreateLoan() {
         }
       });
     return () => { active = false; };
-  }, [id]);
+  }, [id, preselectedCustomerId]);
 
   useEffect(() => {
     let active = true;
@@ -472,8 +496,7 @@ export default function CreateLoan() {
       ]);
       setCustomer(customerResponse.data);
       setCustomerLoans(loansResponse.data);
-      const unfinishedLoan = loansResponse.data.find((loan) => loan.loan_status !== "Completed");
-      if (!loanRecord && unfinishedLoan) setCustomerLoanWarning(unfinishedLoan);
+      if (!loanRecord && loansResponse.data.length > 0) setCustomerLoanWarning(loansResponse.data[0]);
     } catch (error) {
       console.error("Failed to load selected customer details:", error);
       toast.error(error.response?.data?.message || "Could not load customer details and loan history.");
@@ -516,6 +539,7 @@ export default function CreateLoan() {
 
   const handleReset = () => {
     setForm(initialLoan());
+    setActiveLoanTab(0);
     setLoanAmountError("");
     loanRequestKey.current = null;
     setOtherJewelleryType("");
@@ -533,12 +557,30 @@ export default function CreateLoan() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (activeLoanTab !== LOAN_FORM_TABS.length - 1) {
+      if (validateActiveLoanTab()) setActiveLoanTab((current) => current + 1);
+      return;
+    }
     if (!customer || loadingCustomer) {
       toast.error("Select a registered customer before saving the loan.");
       return;
     }
     if (creationBlocked) {
-      toast.error("Complete and release the customer's current loan before creating another loan.");
+      toast.error("This customer already has loan history and cannot receive a new loan.");
+      return;
+    }
+    const invalidTab = LOAN_FORM_TAB_SECTIONS.findIndex((sectionIndexes) => sectionIndexes.some(
+      (sectionIndex) => loanTabRefs.current[sectionIndex]?.querySelector(":invalid")
+    ));
+    if (invalidTab !== -1) {
+      setActiveLoanTab(invalidTab);
+      requestAnimationFrame(() => {
+        const invalidControl = LOAN_FORM_TAB_SECTIONS[invalidTab]
+          .map((sectionIndex) => loanTabRefs.current[sectionIndex]?.querySelector(":invalid"))
+          .find(Boolean);
+        invalidControl?.focus();
+        invalidControl?.reportValidity();
+      });
       return;
     }
     const gross = Number(form.gross_weight);
@@ -635,6 +677,37 @@ export default function CreateLoan() {
     }
   };
 
+  const validateActiveLoanTab = () => {
+    if (activeLoanTab === 0 && (!customer || loadingCustomer)) {
+      toast.error("Select a registered customer before continuing.");
+      return false;
+    }
+    if (activeLoanTab === 0 && creationBlocked) {
+      toast.error("This customer already has loan history and cannot receive a new loan.");
+      return false;
+    }
+    const invalidControl = LOAN_FORM_TAB_SECTIONS[activeLoanTab]
+      .map((sectionIndex) => loanTabRefs.current[sectionIndex]?.querySelector(":invalid"))
+      .find(Boolean);
+    if (invalidControl) {
+      invalidControl.reportValidity();
+      return false;
+    }
+    if (activeLoanTab === 1) {
+      const gross = Number(form.gross_weight);
+      const stone = Number(form.stone_weight || 0);
+      if (gross <= 0 || stone < 0 || stone >= gross) {
+        toast.error("Enter valid weights. Net gold weight must be greater than zero.");
+        return false;
+      }
+      if (!loanRecord && !goldImageFile) {
+        toast.error("Upload or take a photo of the pledged gold before creating the loan.");
+        return false;
+      }
+    }
+    return true;
+  };
+
   const handlePrintLoan = () => {
     if (loanRecord) {
       printLoanAgreement(loanRecord.id);
@@ -682,8 +755,7 @@ export default function CreateLoan() {
   };
 
   const activeLoans = customerLoans.filter((loan) => loan.loan_status === "Active");
-  const unfinishedLoans = customerLoans.filter((loan) => loan.loan_status !== "Completed");
-  const creationBlocked = !loanRecord && unfinishedLoans.length > 0;
+  const creationBlocked = !loanRecord && customerLoans.length > 0;
 
   const loadingForm = loadingCustomers || loadedFor !== id;
   if (loadingForm) {
@@ -699,18 +771,18 @@ export default function CreateLoan() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-[1600px] space-y-6 p-4 sm:p-6 lg:p-8">
-      <header className="relative isolate overflow-hidden rounded-3xl bg-gradient-to-br from-[#064A41] via-[#056458] to-[#087568] px-5 py-7 text-white shadow-lg shadow-emerald-950/10 sm:px-8 sm:py-8">
+    <main className="mx-auto w-full max-w-[1600px] space-y-6 p-2 sm:p-2 lg:p-2">
+      <header className="relative isolate overflow-hidden rounded-3xl bg-gradient-to-br from-[#064A41] via-[#056458] to-[#087568] px-5 py-3 text-white shadow-lg shadow-emerald-950/10 sm:px-8 sm:py-4">
         <div className="pointer-events-none absolute -right-12 -top-24 -z-10 h-64 w-64 rounded-full border-[30px] border-white/5" />
         <div className="pointer-events-none absolute inset-y-0 right-0 -z-10 w-1/2 bg-gradient-to-l from-white/[0.06] to-transparent" />
         <div className="relative flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-end">
           <div>
-            <Link to="/admin/loans/allloans" className="relative mb-4 inline-flex min-h-9 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white/90 transition hover:border-white/35 hover:bg-white/15">
+            <Link to="/admin/loans/allloans" className="relative mb-2 inline-flex min-h-9 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white/90 transition hover:border-white/35 hover:bg-white/15">
               <FiArrowLeft /> Back to All Loans
             </Link>
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-200">Loan Management</p>
-            <h1 className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">{loanRecord ? `Edit Loan ${loanRecord.loan_number}` : "Create Gold Loan"}</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-white/75">{loanRecord ? "Update the customer, pledged jewellery and agreed loan terms." : "Add customer details, record pledged jewellery and define the loan terms."}</p>
+            <h1 className="mt-0.5 text-2xl font-extrabold tracking-tight sm:text-3xl">{loanRecord ? `Edit Loan ${loanRecord.loan_number}` : "Create Gold Loan"}</h1>
+            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-white/75">{loanRecord ? "Update the customer, pledged jewellery and agreed loan terms." : "Add customer details, record pledged jewellery and define the loan terms."}</p>
           </div>
           <button type="button" onClick={handlePrintLoan} className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-white/20 focus:outline-none focus:ring-4 focus:ring-white/20">
             <FiPrinter /> {loanRecord ? "Print / Download PDF" : "Print Draft / Download PDF"}
@@ -718,15 +790,47 @@ export default function CreateLoan() {
         </div>
       </header>
 
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2 lg:items-stretch lg:gap-6">
+      <form noValidate onSubmit={handleSubmit} className="space-y-5">
+        <nav aria-label="Loan form steps" className="overflow-x-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+          <div role="tablist" aria-label="Create loan steps" className="grid min-w-[640px] grid-cols-4 gap-2">
+            {LOAN_FORM_TABS.map((tab, index) => (
+              <button
+                key={tab}
+                id={`loan-tab-${index}`}
+                type="button"
+                role="tab"
+                aria-selected={activeLoanTab === index}
+                aria-controls={`loan-tab-panel-${index}`}
+                tabIndex={activeLoanTab === index ? 0 : -1}
+                onClick={() => setActiveLoanTab(index)}
+                className={`flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-bold transition ${
+                  activeLoanTab === index
+                    ? "bg-[#064A41] text-white shadow-sm"
+                    : "text-slate-600 hover:bg-emerald-50 hover:text-[#064A41]"
+                }`}
+              >
+                <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs ${
+                  activeLoanTab === index ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                }`}>{index + 1}</span>
+                <span className="truncate">{tab}</span>
+              </button>
+            ))}
+          </div>
+        </nav>
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2 lg:items-stretch lg:gap-6">
         <div className="contents">
-        <section className="order-1 rounded-2xl border border-slate-200/80 border-t-4 border-t-emerald-500 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.045)] transition-shadow hover:shadow-[0_12px_30px_rgba(15,23,42,0.07)] sm:p-6 lg:col-span-2">
-          <div className="mb-5 flex items-center gap-3 border-b border-slate-100 pb-4">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-emerald-100 text-sm font-black text-[#006b62] ring-4 ring-emerald-50">01</span>
-            <div>
-              <h2 className="text-base font-extrabold text-[#003B3B]">Customer</h2>
-              <p className="mt-0.5 text-xs text-slate-500">Choose the registered customer for this loan.</p>
+        <section ref={(element) => { loanTabRefs.current[0] = element; }} id="loan-tab-panel-0" role="tabpanel" aria-labelledby="loan-tab-0" tabIndex={0} hidden={activeLoanTab !== 0} className="order-1 rounded-2xl border border-slate-200/80 border-t-4 border-t-emerald-500 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.045)] transition-shadow hover:shadow-[0_12px_30px_rgba(15,23,42,0.07)] sm:p-6 lg:col-span-2">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div className="flex items-center gap-3">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-emerald-100 text-sm font-black text-[#006b62] ring-4 ring-emerald-50">01</span>
+              <div>
+                <h2 className="text-base font-extrabold text-[#003B3B]">Customer</h2>
+                <p className="mt-0.5 text-xs text-slate-500">Choose the registered customer for this loan.</p>
+              </div>
             </div>
+            <Link to="/admin/loans/customermanagement" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-bold text-[#006b62] transition hover:border-emerald-300 hover:bg-emerald-100 focus:outline-none focus:ring-4 focus:ring-emerald-700/10">
+              <FiUserPlus /> Add Customer
+            </Link>
           </div>
           <div className="relative max-w-2xl">
             <label className={labelClass}>
@@ -760,7 +864,7 @@ export default function CreateLoan() {
                   <p className="p-3 text-sm text-rose-600">{customerLoadError}</p>
                 ) : customers.length === 0 ? (
                   <div className="p-3 text-sm text-slate-600">
-                    <p>No customers are registered yet.</p>
+                    <p>No customers are available for a new loan. Customers with active or unfinished loans are hidden.</p>
                     <Link to="/admin/loans/customermanagement" className="mt-2 inline-flex items-center gap-1 font-bold text-[#008577]">
                       <FiUserPlus /> Add New Customer
                     </Link>
@@ -823,7 +927,7 @@ export default function CreateLoan() {
                   </div>
                   {creationBlocked && (
                     <p role="alert" className="mx-4 mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800 sm:mx-5">
-                      This customer already has an unfinished loan ({unfinishedLoans[0].loan_number}). Complete and release it before issuing another loan.
+                      This customer already has loan history ({customerLoans[0].loan_number}). Only customers with no previous loans can receive a new loan.
                     </p>
                   )}
                   <div className="grid gap-4 border-t border-slate-100 bg-slate-50/40 p-4 sm:p-5 lg:grid-cols-2">
@@ -850,7 +954,7 @@ export default function CreateLoan() {
           )}
         </section>
 
-        <section className="order-3 h-full rounded-2xl border border-slate-200/80 border-t-4 border-t-sky-500 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.045)] transition-shadow hover:shadow-[0_12px_30px_rgba(15,23,42,0.07)] sm:p-6 lg:col-start-1 lg:row-start-3">
+        <section ref={(element) => { loanTabRefs.current[2] = element; }} id="loan-tab-panel-2" role="tabpanel" aria-labelledby="loan-tab-2" tabIndex={0} hidden={activeLoanTab !== 2} className="order-3 h-full rounded-2xl border border-slate-200/80 border-t-4 border-t-sky-500 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.045)] transition-shadow hover:shadow-[0_12px_30px_rgba(15,23,42,0.07)] sm:p-6 lg:col-start-1 lg:row-start-3">
           <div className="mb-5 flex items-center gap-3 border-b border-slate-100 pb-4">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-sky-100 text-sm font-black text-sky-700 ring-4 ring-sky-50">03</span>
             <div>
@@ -892,12 +996,76 @@ export default function CreateLoan() {
             </p>
           )}
         </section>
-        <section className="order-5 rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50/70 to-white p-5 shadow-[0_2px_12px_rgba(15,23,42,0.04)] sm:p-6 lg:col-span-2">
+        <section ref={(element) => { loanTabRefs.current[4] = element; }} id="loan-tab-panel-3" role="tabpanel" aria-labelledby="loan-tab-3" tabIndex={0} hidden={activeLoanTab !== 3} className="order-5 rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50/70 to-white p-5 shadow-[0_2px_12px_rgba(15,23,42,0.04)] sm:p-6 lg:col-span-2">
           <div className="mb-5 flex items-center gap-3 border-b border-amber-100 pb-4">
             <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-100 text-sm font-black text-amber-800">05</span>
             <div>
-              <h2 className="text-base font-bold text-[#003B3B]">Estimated Interest Preview</h2>
-              <p className="mt-0.5 text-xs text-slate-600">Review the estimated amount due at maturity before saving.</p>
+              <h2 className="text-base font-bold text-[#003B3B]">Loan Preview</h2>
+              <p className="mt-0.5 text-xs text-slate-600">Review the customer, pledged jewellery, loan terms, schedule, and estimate before saving.</p>
+            </div>
+          </div>
+          <div className="mb-5 grid gap-4 lg:grid-cols-2">
+            <section className="rounded-xl border border-slate-200 bg-white p-4">
+              <h3 className="mb-3 text-sm font-extrabold text-[#003B3B]">Customer</h3>
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                <div><dt className="text-xs text-slate-500">Name</dt><dd className="mt-1 font-semibold text-slate-800">{customer?.full_name || "—"}</dd></div>
+                <div><dt className="text-xs text-slate-500">Customer Code</dt><dd className="mt-1 font-semibold text-slate-800">{customer?.customer_code || "—"}</dd></div>
+                <div><dt className="text-xs text-slate-500">Mobile</dt><dd className="mt-1 font-semibold text-slate-800">{customer?.mobile || "—"}</dd></div>
+                <div><dt className="text-xs text-slate-500">KYC Status</dt><dd className="mt-1 font-semibold text-slate-800">{customer?.kyc_status || "—"}</dd></div>
+              </dl>
+              <p className="mt-3 border-t border-slate-100 pt-3 text-xs leading-relaxed text-slate-600">
+                Address: {[customer?.address, customer?.city, customer?.district, customer?.state, customer?.pincode].filter(Boolean).join(", ") || "—"}
+              </p>
+            </section>
+            <section className="rounded-xl border border-slate-200 bg-white p-4">
+              <h3 className="mb-3 text-sm font-extrabold text-[#003B3B]">Pledged Jewellery</h3>
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                <div><dt className="text-xs text-slate-500">Item</dt><dd className="mt-1 font-semibold text-slate-800">{form.jewellery_type === "Other" ? otherJewelleryType || "Other" : form.jewellery_type || "—"}</dd></div>
+                <div><dt className="text-xs text-slate-500">Metal / Purity</dt><dd className="mt-1 font-semibold text-slate-800">{form.metal_type} / {form.gold_purity || "—"}</dd></div>
+                <div><dt className="text-xs text-slate-500">Gross Weight</dt><dd className="mt-1 font-semibold text-slate-800">{form.gross_weight ? `${form.gross_weight} ${weightUnit}` : "—"}</dd></div>
+                <div><dt className="text-xs text-slate-500">Stone Weight</dt><dd className="mt-1 font-semibold text-slate-800">{Number(form.stone_weight || 0).toFixed(3)} {weightUnit}</dd></div>
+                <div><dt className="text-xs text-slate-500">Net Weight</dt><dd className="mt-1 font-semibold text-slate-800">{Math.max(0, Number(form.gross_weight || 0) - Number(form.stone_weight || 0)).toFixed(3)} {weightUnit}</dd></div>
+                <div><dt className="text-xs text-slate-500">Valuation</dt><dd className="mt-1 font-semibold text-slate-800">{formatLoanCurrency(estimatedGoldValuation)}</dd></div>
+                <div><dt className="text-xs text-slate-500">Applied Rate</dt><dd className="mt-1 font-semibold text-slate-800">{appliedGoldRate ? `${formatLoanCurrency(appliedGoldRate)} / ${appliedRateUnit}` : "—"}</dd></div>
+                <div><dt className="text-xs text-slate-500">Gold Image</dt><dd className="mt-1 break-words font-semibold text-slate-800">{goldImageFile?.name || (loanRecord?.gold_image_url ? "Saved image" : "Not selected")}</dd></div>
+              </dl>
+              {goldImagePreviewUrl && <img src={goldImagePreviewUrl} alt="Pledged jewellery preview" className="mt-3 h-24 w-24 rounded-lg border border-slate-200 object-cover" />}
+            </section>
+            <section className="rounded-xl border border-slate-200 bg-white p-4">
+              <h3 className="mb-3 text-sm font-extrabold text-[#003B3B]">Loan Terms</h3>
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                <div><dt className="text-xs text-slate-500">Loan Amount</dt><dd className="mt-1 font-semibold text-slate-800">{String(loanAmountInput ?? "").trim() && Number(loanAmountInput) > 0 ? formatLoanCurrency(Number(loanAmountInput)) : "—"}</dd></div>
+                <div><dt className="text-xs text-slate-500">Interest Type</dt><dd className="mt-1 font-semibold text-slate-800">{interestTypes.find((type) => type.type_key === form.interest_type)?.label || "—"}</dd></div>
+                <div><dt className="text-xs text-slate-500">Interest Rate</dt><dd className="mt-1 font-semibold text-slate-800">{form.interest_type === "fixed" ? `${formatLoanCurrency(Number(form.fixed_interest_amount || 0))} / ${form.interest_frequency.replaceAll("_", " ")}` : `${form.interest_rate || "—"}%`}</dd></div>
+                <div><dt className="text-xs text-slate-500">Interest Frequency</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{form.interest_frequency.replaceAll("_", " ")}</dd></div>
+                <div><dt className="text-xs text-slate-500">Loan Status</dt><dd className="mt-1 font-semibold text-slate-800">{form.loan_status || "—"}</dd></div>
+                <div><dt className="text-xs text-slate-500">Compounding</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{form.interest_type === "compound" ? form.compounding_frequency.replaceAll("_", " ") : "—"}</dd></div>
+                <div><dt className="text-xs text-slate-500">Processing Fee</dt><dd className="mt-1 font-semibold text-slate-800">{formatLoanCurrency(Number(form.processing_fee || 0))}</dd></div>
+                <div><dt className="text-xs text-slate-500">Other Charges</dt><dd className="mt-1 font-semibold text-slate-800">{formatLoanCurrency(Number(form.other_charges || 0))}</dd></div>
+                <div><dt className="text-xs text-slate-500">Late Payment Rate</dt><dd className="mt-1 font-semibold text-slate-800">{form.late_payment_interest_rate ? `${form.late_payment_interest_rate}%` : "—"}</dd></div>
+                <div><dt className="text-xs text-slate-500">Day Count Convention</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{form.day_count_convention.replaceAll("_", " ")}</dd></div>
+                <div><dt className="text-xs text-slate-500">Grace / Interest-Free Days</dt><dd className="mt-1 font-semibold text-slate-800">{form.grace_period_days || 0} / {form.interest_free_days || 0}</dd></div>
+                {form.interest_frequency === "custom_period" && <div><dt className="text-xs text-slate-500">Custom Period</dt><dd className="mt-1 font-semibold text-slate-800">{form.custom_period_days} days</dd></div>}
+                {form.minimum_interest_amount && <div><dt className="text-xs text-slate-500">Minimum Interest</dt><dd className="mt-1 font-semibold text-slate-800">{formatLoanCurrency(Number(form.minimum_interest_amount))}</dd></div>}
+                {form.maximum_interest_amount && <div><dt className="text-xs text-slate-500">Maximum Interest</dt><dd className="mt-1 font-semibold text-slate-800">{formatLoanCurrency(Number(form.maximum_interest_amount))}</dd></div>}
+              </dl>
+            </section>
+            <section className="rounded-xl border border-slate-200 bg-white p-4">
+              <h3 className="mb-3 text-sm font-extrabold text-[#003B3B]">Loan Schedule</h3>
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                <div><dt className="text-xs text-slate-500">Loan Number</dt><dd className="mt-1 font-semibold text-slate-800">{loanRecord?.loan_number || "Assigned on save"}</dd></div>
+                <div><dt className="text-xs text-slate-500">Loan Start Date</dt><dd className="mt-1 font-semibold text-slate-800">{formatDisplayDate(form.loan_date)}</dd></div>
+                <div><dt className="text-xs text-slate-500">Interest Start Date</dt><dd className="mt-1 font-semibold text-slate-800">{formatDisplayDate(form.interest_calculation_start_date)}</dd></div>
+                <div><dt className="text-xs text-slate-500">End / Maturity Date</dt><dd className="mt-1 font-semibold text-slate-800">{formatDisplayDate(form.maturity_date)}</dd></div>
+                <div><dt className="text-xs text-slate-500">Payment Frequency</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{form.payment_frequency?.replaceAll("_", " ") || "—"}</dd></div>
+              </dl>
+            </section>
+          </div>
+          {form.notes && <div className="mb-5 rounded-xl border border-slate-200 bg-white p-4"><h3 className="text-sm font-extrabold text-[#003B3B]">Notes</h3><p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-700">{form.notes}</p></div>}
+          <div className="mb-5 flex items-center gap-3 border-b border-amber-100 pb-4">
+            <div>
+              <h3 className="text-sm font-extrabold text-[#003B3B]">Estimated Interest</h3>
+              <p className="mt-0.5 text-xs text-slate-600">Estimated amount due at maturity, assuming no payments.</p>
             </div>
           </div>
           {estimate ? (
@@ -929,7 +1097,7 @@ export default function CreateLoan() {
                 <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-amber-800">Estimated at maturity</span>
               </div>
               <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-3 text-xs leading-relaxed text-slate-600 sm:px-5">
-                <p><FiCalendar className="mr-1 inline" />{form.interest_calculation_start_date} to {form.maturity_date}: {estimate.days} convention days; {estimate.eligibleDays} interest-bearing days after configured grace and interest-free days.</p>
+                <p><FiCalendar className="mr-1 inline" />Interest calculation: {formatDisplayDate(form.interest_calculation_start_date)} to {formatDisplayDate(form.maturity_date)}; {estimate.days} convention days and {estimate.eligibleDays} interest-bearing days after configured grace and interest-free days.</p>
                 <p className="mt-1">Principal basis: {estimate.basis}. Values round to two decimal places for display. This estimate assumes no payments received and does not allocate payments; it is not a settlement quote. Review the signed contract terms before disbursement.</p>
               </div>
             </div>
@@ -938,7 +1106,7 @@ export default function CreateLoan() {
         </div>
 
         <div className="contents">
-        <section className="order-2 rounded-2xl border border-slate-200/80 border-t-4 border-t-amber-500 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.045)] transition-shadow hover:shadow-[0_12px_30px_rgba(15,23,42,0.07)] sm:p-6 lg:col-span-2 lg:row-start-2">
+        <section ref={(element) => { loanTabRefs.current[1] = element; }} id="loan-tab-panel-1" role="tabpanel" aria-labelledby="loan-tab-1" tabIndex={0} hidden={activeLoanTab !== 1} className="order-2 rounded-2xl border border-slate-200/80 border-t-4 border-t-amber-500 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.045)] transition-shadow hover:shadow-[0_12px_30px_rgba(15,23,42,0.07)] sm:p-6 lg:col-span-2 lg:row-start-2">
           <div className="mb-5 flex items-center gap-3 border-b border-slate-100 pb-4">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-amber-100 text-sm font-black text-amber-700 ring-4 ring-amber-50">02</span>
             <div>
@@ -1106,7 +1274,7 @@ export default function CreateLoan() {
           </div>
         </section>
 
-        <section className="order-4 h-full rounded-2xl border border-slate-200/80 border-t-4 border-t-violet-500 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.045)] transition-shadow hover:shadow-[0_12px_30px_rgba(15,23,42,0.07)] sm:p-6 lg:col-start-2 lg:row-start-3">
+        <section ref={(element) => { loanTabRefs.current[3] = element; }} id="loan-tab-panel-2-schedule" role="tabpanel" aria-labelledby="loan-tab-2" tabIndex={0} hidden={activeLoanTab !== 2} className="order-4 h-full rounded-2xl border border-slate-200/80 border-t-4 border-t-violet-500 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.045)] transition-shadow hover:shadow-[0_12px_30px_rgba(15,23,42,0.07)] sm:p-6 lg:col-start-2 lg:row-start-3">
           <div className="mb-5 flex items-center gap-3 border-b border-slate-100 pb-4">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-violet-100 text-sm font-black text-violet-700 ring-4 ring-violet-50">04</span>
             <div>
@@ -1124,12 +1292,23 @@ export default function CreateLoan() {
         </section>
         </div>
 
-        <div className="sticky bottom-3 z-10 order-6 flex flex-wrap justify-end gap-2 rounded-2xl border border-slate-200/90 bg-white/95 p-3 shadow-xl shadow-slate-900/10 backdrop-blur-md sm:p-4 lg:col-span-2">
+        </div>
+        <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white/95 p-3 shadow-xl shadow-slate-900/10 backdrop-blur-md sm:p-4">
+          <p className="mr-auto text-xs font-semibold text-slate-500">Step {activeLoanTab + 1} of {LOAN_FORM_TABS.length}</p>
           <button type="button" onClick={() => navigate("/admin/loans/allloans")} disabled={saving} className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
           {!loanRecord && <button type="button" onClick={handleReset} disabled={saving} className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50">Reset</button>}
-          <button type="submit" disabled={saving || compressingGoldImage || loadingCustomer || !customer || creationBlocked || interestTypes.length === 0} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20 disabled:cursor-not-allowed disabled:opacity-50">
-            <FiCheck /> {saving ? (loanRecord ? "Updating Loan..." : "Saving Loan...") : (loanRecord ? "Update Loan" : "Save Loan")}
-          </button>
+          {activeLoanTab > 0 && <button type="button" onClick={() => setActiveLoanTab((current) => current - 1)} disabled={saving} className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50">Previous</button>}
+          {activeLoanTab < LOAN_FORM_TABS.length - 1 ? (
+            <button type="button" onClick={() => {
+              if (validateActiveLoanTab()) setActiveLoanTab((current) => current + 1);
+            }} disabled={saving || compressingGoldImage} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20 disabled:cursor-not-allowed disabled:opacity-50">
+              Continue <FiArrowLeft className="rotate-180" />
+            </button>
+          ) : (
+            <button type="submit" disabled={saving || compressingGoldImage || loadingCustomer || !customer || creationBlocked || interestTypes.length === 0} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20 disabled:cursor-not-allowed disabled:opacity-50">
+              <FiCheck /> {saving ? (loanRecord ? "Updating Loan..." : "Saving Loan...") : (loanRecord ? "Update Loan" : "Save Loan")}
+            </button>
+          )}
         </div>
       </form>
       {customerLoanWarning && (
@@ -1150,7 +1329,7 @@ export default function CreateLoan() {
                   Customer already has a loan
                 </h2>
                 <p id="unfinished-customer-loan-description" className="mt-2 text-sm leading-relaxed text-slate-600">
-                  {customer?.full_name} has loan <strong className="text-slate-800">{customerLoanWarning.loan_number}</strong> with status <strong className="capitalize text-slate-800">{customerLoanWarning.loan_status}</strong>. Complete the loan and release the pledged gold before creating another one.
+                  {customer?.full_name} has existing loan <strong className="text-slate-800">{customerLoanWarning.loan_number}</strong> with status <strong className="capitalize text-slate-800">{customerLoanWarning.loan_status}</strong>. Only customers with no previous loans can receive a new loan.
                 </p>
               </div>
             </div>

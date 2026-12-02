@@ -1116,16 +1116,24 @@ async function createLoan(loan, {
       }
     }
     const [existingCustomerLoans] = await connection.execute(
-      `SELECT id, loan_number, loan_status FROM loans
-       WHERE customer_id = ? AND loan_status <> 'Completed'
+      `SELECT existing_loan.id, existing_loan.loan_number, existing_loan.loan_status
+       FROM loans existing_loan
+       JOIN loan_customers existing_customer ON existing_customer.id = existing_loan.customer_id
+       WHERE COALESCE(existing_customer.canonical_customer_id, existing_customer.id) = ?
+       ORDER BY CASE WHEN COALESCE(existing_loan.loan_status, '') = 'Completed' THEN 1 ELSE 0 END
        LIMIT 1 FOR UPDATE`,
       [canonicalCustomerId]
     );
-    if (existingCustomerLoans.length) {
+    if (existingCustomerLoans.length && existingCustomerLoans[0].loan_status !== 'Completed') {
       const error = new Error(
         `Customer already has an unfinished loan (${existingCustomerLoans[0].loan_number}). Complete and release it before creating another loan.`
       );
       error.code = 'CUSTOMER_HAS_UNFINISHED_LOAN';
+      throw error;
+    }
+    if (existingCustomerLoans.length) {
+      const error = new Error('This customer already has loan history and cannot be selected for a new loan.');
+      error.code = 'CUSTOMER_HAS_LOAN_HISTORY';
       throw error;
     }
     const fundBalance = await getFundBalance(connection, fundCreatedByUserId, true);

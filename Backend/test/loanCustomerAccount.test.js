@@ -233,6 +233,23 @@ test('scopes loan customer reads and mutations to the creating admin', async () 
   }
 });
 
+test('excludes any loan history across linked customer identities from new-loan choices', async () => {
+  const originalExecute = pool.execute;
+  let query;
+  pool.execute = async (sql, values) => {
+    query = { sql, values };
+    return [[], []];
+  };
+
+  try {
+    await listLoanCustomers('', {}, 'admin-user', { excludeLoanHistory: true });
+    assert.match(query.sql, /NOT EXISTS \([\s\S]*FROM loans existing_loan[\s\S]*JOIN loan_customers existing_customer ON existing_customer\.id = existing_loan\.customer_id[\s\S]*COALESCE\(existing_customer\.canonical_customer_id, existing_customer\.id\)\s*=\s*COALESCE\(loan_customers\.canonical_customer_id, loan_customers\.id\)/);
+    assert.doesNotMatch(query.sql, /loan_status/);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
 test('scopes customer KYC document queries to the linked shop', async (context) => {
   const originalExecute = pool.execute;
   const statements = [];
