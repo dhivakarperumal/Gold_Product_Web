@@ -675,7 +675,7 @@ export default function LoanRenewal() {
               <Info label="Grace period" value={`${loan.grace_period_days || 0} days`} />
               <Info label="Interest-free period" value={`${loan.interest_free_days || 0} days`} />
               <Info label={`Late payment rate (${String(loan.interest_frequency || "monthly").replaceAll("_", " ")} period)`} value={loan.late_payment_interest_rate == null ? "Not set" : rateText(loan.late_payment_interest_rate)} />
-              <Info label={loan.interest_type === "fixed" ? "Fixed interest amount / period" : "Interest amount at maturity"} value={loan.fixed_interest_amount == null ? "—" : money(loan.fixed_interest_amount)} />
+              <Info label="Fixed interest amount" value={loan.fixed_interest_amount == null ? "—" : money(loan.fixed_interest_amount)} />
               <Info label="Minimum interest" value={loan.minimum_interest_amount == null ? "—" : money(loan.minimum_interest_amount)} />
               <Info label="Maximum interest" value={loan.maximum_interest_amount == null ? "—" : money(loan.maximum_interest_amount)} />
               <Info label="Next maturity after renewal" value={dateText(preview.next_maturity_date)} />

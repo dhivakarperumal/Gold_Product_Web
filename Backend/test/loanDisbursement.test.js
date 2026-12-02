@@ -1,10 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { pool } = require('../src/config/db');
-const {
-  createLoan,
-  withMaturityInterestSnapshot
-} = require('../src/modules/loanModule');
+const { createLoan } = require('../src/modules/loanModule');
 
 function fakeConnection({
   balance = '100.00',
@@ -20,7 +17,6 @@ function fakeConnection({
     released: false,
     fundInserts: [],
     loanNumbers: [],
-    loanInsertSql: null,
     loanInsertParams: null,
     statements: []
   };
@@ -62,7 +58,6 @@ function fakeConnection({
         return [[{ max_number: loanSequences.get(params[0]) || 0 }]];
       }
       if (sql.startsWith('INSERT INTO loans')) {
-        state.loanInsertSql = sql;
         state.loanInsertParams = params;
         return [{ insertId: loan.id }];
       }
@@ -203,43 +198,6 @@ test('records the loan disbursement as one owner-scoped fund debit', async (cont
   assert.equal(state.loanInsertParams[8], 1);
   assert.equal(state.loanNumbers[0], 'GL-20261020-000001');
   assert.equal(state.committed, true);
-});
-
-test('stores the calculated maturity interest for a simple loan', async (context) => {
-  const originalGetConnection = pool.getConnection;
-  const { connection, state } = fakeConnection();
-  pool.getConnection = async () => connection;
-  context.after(() => { pool.getConnection = originalGetConnection; });
-
-  const loan = withMaturityInterestSnapshot({
-    ...loanDetails(),
-    interest_rate: '12.0000',
-    interest_frequency: 'yearly',
-    interest_calculation_start_date: '2026-01-01',
-    loan_date: '2026-01-01',
-    maturity_date: '2027-01-01',
-    day_count_convention: 'actual_365',
-    fixed_interest_amount: null
-  });
-  await createLoan(loan, {
-    idempotencyKey: 'loan-interest-snapshot',
-    fundCreatedByUserId: 'admin-user-uuid',
-    fundAdminName: 'Admin One'
-  });
-
-  const columns = [...state.loanInsertSql.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
-  assert.equal(loan.fixed_interest_amount, '6.00');
-  assert.equal(
-    state.loanInsertParams[columns.indexOf('fixed_interest_amount')],
-    '6.00'
-  );
-  assert.equal(
-    withMaturityInterestSnapshot({
-      interest_type: 'fixed',
-      fixed_interest_amount: '25.00'
-    }).fixed_interest_amount,
-    '25.00'
-  );
 });
 
 test('stores an independent gold shop ID on loans created by Shops A-D', async (context) => {
