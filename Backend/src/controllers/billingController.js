@@ -13,6 +13,7 @@ const {
 } = require('../modules/billingModule');
 const { findGoldRateForPurity, getCurrentGoldRates } = require('../modules/goldRateModule');
 const { getTackOrderById } = require('../modules/tackOrderModule');
+const { getLoanCustomerById } = require('../modules/loanCustomerModule');
 const { parseDateRange } = require('../utils/dateRange');
 
 const PAYMENT_TYPES = new Set(['FULL_PAYMENT', 'EXCHANGE_GOLD']);
@@ -28,6 +29,26 @@ function normalizeText(value, field, maxLength, required = false) {
   if (required && !normalized) return { error: `${field} is required` };
   if (normalized.length > maxLength) return { error: `${field} must be ${maxLength} characters or fewer` };
   return { value: normalized };
+}
+
+function normalizeCustomerReferenceId(value, field) {
+  if (value == null || value === '') return { value: '' };
+  const id = String(value).trim();
+  const numericId = Number(id);
+  if (!/^\d+$/.test(id) || !Number.isSafeInteger(numericId) || numericId < 1) {
+    return { error: `${field} is invalid` };
+  }
+  return { value: String(numericId) };
+}
+
+async function validateRegisteredBillingCustomers(customers, userId) {
+  for (const [index, customer] of customers.entries()) {
+    if (!customer.customer_id) continue;
+    const registeredCustomer = await getLoanCustomerById(customer.customer_id, userId);
+    if (!registeredCustomer) return `Customer ${index + 1} is not available in this shop`;
+    customer.customer_id = String(registeredCustomer.id);
+  }
+  return null;
 }
 
 function normalizeMoney(value, field, required = true) {
@@ -134,9 +155,14 @@ function normalizeBillingHistoryImport(body) {
     const createdAt = normalizeHistoryDateTime(rawBill.created_at, `Bill ${invoice.value} created_at`);
     const updatedAt = normalizeHistoryDateTime(rawBill.updated_at, `Bill ${invoice.value} updated_at`, true);
     if (createdAt.error || updatedAt.error) return { error: createdAt.error || updatedAt.error };
+    const importedCustomers = customers.value.map((customer) => {
+      const details = { ...customer };
+      delete details.customer_id;
+      return details;
+    });
     const bill = {
       invoice_no: invoice.value,
-      customers: customers.value,
+      customers: importedCustomers,
       products: products.value,
       exchanges: exchanges.value,
       payment_type: rawBill.payment_type,
@@ -243,10 +269,18 @@ function normalizePeople(value, field) {
     if (name.error || phone.error || email.error || address.error) {
       return { error: name.error || phone.error || email.error || address.error };
     }
+    const customerId = normalizeCustomerReferenceId(person.customer_id, `${field} ${index + 1} customer ID`);
+    if (customerId.error) return customerId;
     if (email.value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value)) {
       return { error: `${field} ${index + 1} email is invalid` };
     }
-    entries.push({ name: name.value, phone: phone.value, email: email.value, address: address.value });
+    entries.push({
+      name: name.value,
+      phone: phone.value,
+      email: email.value,
+      address: address.value,
+      ...(customerId.value ? { customer_id: customerId.value } : {})
+    });
   }
   return { value: entries };
 }
@@ -514,10 +548,19 @@ async function resolveSelectedProducts(rawProducts, userId) {
 }
 
 async function getBillings(req, res, next) {
-  const range = parseDateRange(req.query);
+  const query = req.query || {};
+  const range = parseDateRange(query);
   if (range.error) return res.status(400).json({ message: range.error });
   try {
-    return res.json(await listBillings(req.adminUser.user_id, range));
+    let customerFilter = null;
+    if (query.customer_id != null && query.customer_id !== '') {
+      const customerId = normalizeCustomerReferenceId(query.customer_id, 'Customer ID');
+      if (customerId.error) return res.status(400).json({ message: customerId.error });
+      const customer = await getLoanCustomerById(customerId.value, req.adminUser.user_id);
+      if (!customer) return res.status(404).json({ message: 'Customer not found' });
+      customerFilter = { customerId: customer.id, phone: customer.mobile };
+    }
+    return res.json(await listBillings(req.adminUser.user_id, range, customerFilter));
   } catch (error) {
     return next(error);
   }
@@ -613,6 +656,8 @@ async function postBilling(req, res, next) {
       tackOrder && req.body?.gst_rate == null ? tackOrder.gst_amount : null
     );
     if (error) return res.status(400).json({ message: error });
+    const customerError = await validateRegisteredBillingCustomers(billing.customers, req.adminUser.user_id);
+    if (customerError) return res.status(400).json({ message: customerError });
     billing.source_tack_order_id = tackOrder?.id ?? null;
     const collectedAmountResult = normalizeMoney(
       req.body?.cash_collected_amount,
@@ -707,6 +752,8 @@ async function putBilling(req, res, next) {
     };
     const { billing, error } = normalizeBilling({ ...req.body, products }, currentRateSet, gstDefaults);
     if (error) return res.status(400).json({ message: error });
+    const customerError = await validateRegisteredBillingCustomers(billing.customers, req.adminUser.user_id);
+    if (customerError) return res.status(400).json({ message: customerError });
     billing.invoice_no = existing.invoice_no;
     const updated = await updateBilling(id, billing, req.adminUser.user_id);
     if (!updated) return res.status(404).json({ message: 'Bill not found' });

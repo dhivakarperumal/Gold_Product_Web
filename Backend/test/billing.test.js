@@ -99,6 +99,18 @@ test('preserves each customer address in the saved billing payload', () => {
   assert.equal(result.billing.customers[0].address, '12 Gold Street');
 });
 
+test('preserves registered customer IDs and rejects invalid IDs in billing details', () => {
+  const linkedInput = billingInput({
+    customers: [{ ...billingInput().customers[0], customer_id: '42' }]
+  });
+  const result = normalizeBilling(linkedInput);
+  assert.equal(result.error, undefined);
+  assert.equal(result.billing.customers[0].customer_id, '42');
+  assert.match(normalizeBilling(billingInput({
+    customers: [{ ...billingInput().customers[0], customer_id: 'not-an-id' }]
+  })).error, /customer ID is invalid/i);
+});
+
 test('requires a phone number for every bill customer', () => {
   const input = billingInput();
   input.customers[0].phone = '';
@@ -357,6 +369,23 @@ test('lists only bills owned by the authenticated user', async () => {
   assert.deepEqual(capturedQuery.values, ['shop-user-1']);
 });
 
+test('filters billing history by registered customer ID or phone within the shop', async () => {
+  const originalExecute = pool.execute;
+  let capturedQuery;
+  pool.execute = async (query, values) => {
+    capturedQuery = { query, values };
+    return [[], []];
+  };
+  try {
+    await listBillings('shop-user-1', {}, { customerId: 42, phone: '9876543210' });
+  } finally {
+    pool.execute = originalExecute;
+  }
+  assert.match(capturedQuery.query, /JSON_SEARCH\(b\.customers, 'one', \?, NULL, '\$\[\*\]\.customer_id'\)/);
+  assert.match(capturedQuery.query, /JSON_SEARCH\(b\.customers, 'one', \?, NULL, '\$\[\*\]\.phone'\)/);
+  assert.deepEqual(capturedQuery.values, ['shop-user-1', '42', '9876543210']);
+});
+
 test('exports billing history and payment records only for the authenticated shop', async () => {
   const originalExecute = pool.execute;
   const queries = [];
@@ -407,6 +436,14 @@ test('validates billing backup payment totals before restoring historical record
   const duplicate = billingHistoryBackup();
   duplicate.bills.push({ ...duplicate.bills[0] });
   assert.match(normalizeBillingHistoryImport(duplicate).error, /duplicate invoice number/i);
+});
+
+test('does not trust customer IDs from an imported billing backup', () => {
+  const backup = billingHistoryBackup();
+  backup.bills[0].customers[0].customer_id = '999';
+  const normalized = normalizeBillingHistoryImport(backup);
+  assert.equal(normalized.error, undefined);
+  assert.equal(Object.hasOwn(normalized.value.bills[0].customers[0], 'customer_id'), false);
 });
 
 test('restores bills, payment history, and matching funds entries atomically for the importing shop', async () => {

@@ -136,10 +136,17 @@ async function initializeBillingModule() {
   `);
 }
 
-async function listBillings(userId, dateRange = {}) {
+async function listBillings(userId, dateRange = {}, customerFilter = null) {
   const conditions = ['b.user_id = ?'];
   const values = [userId];
   addDateRangeCondition(conditions, values, 'b.created_at', dateRange);
+  if (customerFilter) {
+    conditions.push(`(
+      JSON_SEARCH(b.customers, 'one', ?, NULL, '$[*].customer_id') IS NOT NULL
+      OR JSON_SEARCH(b.customers, 'one', ?, NULL, '$[*].phone') IS NOT NULL
+    )`);
+    values.push(String(customerFilter.customerId), String(customerFilter.phone || ''));
+  }
   const where = `WHERE ${conditions.join(' AND ')}`;
   const [rows] = await pool.execute(`
     SELECT b.id, b.invoice_no, b.user_id, b.customers, b.products, b.exchanges, b.payment_type,

@@ -353,6 +353,7 @@ function getTackOrderPrefill(order) {
     gstRate: Number(order.gst_rate) || 0,
     gstAmount: Number(order.gst_amount) || 0,
     customers: [{
+      customer_id: customer.customer_id ? String(customer.customer_id) : "",
       name: customer.name || "",
       phone: customer.phone || "",
       email: customer.email || "",
@@ -735,6 +736,8 @@ export default function BillingManagement() {
   const [paymentFilter, setPaymentFilter] = useState("ALL");
   const [billView, setBillView] = useState("list");
   const [todayKey] = useState(() => new Date().toLocaleDateString("en-CA"));
+  const [registeredCustomers, setRegisteredCustomers] = useState([]);
+  const [registeredCustomersLoading, setRegisteredCustomersLoading] = useState(true);
   const [customers, setCustomers] = useState(() => tackOrderPrefill?.customers || [{ ...EMPTY_CUSTOMER }]);
   const [products, setProducts] = useState(() => tackOrderPrefill?.products || []);
   const [productToAdd, setProductToAdd] = useState({ ...EMPTY_PRODUCT });
@@ -822,6 +825,22 @@ export default function BillingManagement() {
 
   useEffect(() => { loadBills(); }, [loadBills]);
   useEffect(() => { loadCatalogProducts(); }, [loadCatalogProducts]);
+  useEffect(() => {
+    let active = true;
+    api.get("/customers")
+      .then(({ data }) => {
+        if (!Array.isArray(data)) throw new TypeError("The customers response must be an array");
+        if (active) setRegisteredCustomers(data);
+      })
+      .catch((error) => {
+        console.error("Failed to load registered customers:", error);
+        if (active) toast.error(error.response?.data?.message || "Could not load saved customers.");
+      })
+      .finally(() => {
+        if (active) setRegisteredCustomersLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     const tackOrderId = tackOrderPrefill?.sourceId;
     if (!tackOrderId || loading) return;
@@ -1262,6 +1281,42 @@ export default function BillingManagement() {
 
   const updateRow = (setter, rows, index, field, value) => {
     setter(rows.map((row, rowIndex) => rowIndex === index ? { ...row, [field]: value } : row));
+  };
+
+  const updateBillingCustomer = (index, field, value) => {
+    setCustomers((rows) => rows.map((row, rowIndex) => rowIndex === index
+      ? { ...row, [field]: value, customer_id: "" }
+      : row));
+  };
+
+  const selectBillingCustomer = (index, customerId) => {
+    if (!customerId) {
+      setCustomers((rows) => rows.map((row, rowIndex) => rowIndex === index
+        ? { ...row, customer_id: "" }
+        : row));
+      return;
+    }
+    const selected = registeredCustomers.find((item) => String(item.id) === customerId);
+    if (!selected) {
+      toast.error("That saved customer could not be found.");
+      return;
+    }
+    const address = [
+      selected.address,
+      selected.city,
+      selected.district,
+      selected.state,
+      selected.pincode
+    ].filter(Boolean).join(", ");
+    setCustomers((rows) => rows.map((row, rowIndex) => rowIndex === index
+      ? {
+        customer_id: String(selected.id),
+        name: selected.full_name || "",
+        phone: selected.mobile || "",
+        email: selected.email || "",
+        address
+      }
+      : row));
   };
 
   const selectCatalogProduct = (productId) => {
@@ -1781,16 +1836,32 @@ export default function BillingManagement() {
               {customers.map((customer, index) => (
                 <div key={`customer-${index}`} className="space-y-3 rounded-xl border border-slate-100 bg-slate-50/60 p-4">
                   {customers.length > 1 && <div className="flex justify-end"><button type="button" onClick={() => setCustomers((rows) => rows.filter((_, rowIndex) => rowIndex !== index))} className="text-rose-500" aria-label={`Remove customer ${index + 1}`}><FiTrash2 /></button></div>}
+                  <label className={labelClass}>
+                    Saved customer (optional)
+                    <CustomSelect
+                      className={inputClass}
+                      value={customer.customer_id || ""}
+                      onChange={(event) => selectBillingCustomer(index, event.target.value)}
+                      disabled={registeredCustomersLoading}
+                    >
+                      <option value="">{registeredCustomersLoading ? "Loading saved customers..." : "Manual entry / choose later"}</option>
+                      {registeredCustomers.map((registeredCustomer) => (
+                        <option key={registeredCustomer.id} value={String(registeredCustomer.id)}>
+                          {registeredCustomer.full_name} · {registeredCustomer.mobile}
+                        </option>
+                      ))}
+                    </CustomSelect>
+                  </label>
                   <div className="grid gap-3 md:grid-cols-2">
-                    <TextField label="Customer Name" value={customer.name} onChange={(value) => updateRow(setCustomers, customers, index, "name", value)} required placeholder="Enter customer name" />
-                    <TextField label="Phone Number" value={customer.phone} onChange={(value) => updateRow(setCustomers, customers, index, "phone", value)} type="tel" required placeholder="Enter phone number" />
-                    <TextField label="Email Address" value={customer.email} onChange={(value) => updateRow(setCustomers, customers, index, "email", value)} type="email" placeholder="Enter email address" />
+                    <TextField label="Customer Name" value={customer.name} onChange={(value) => updateBillingCustomer(index, "name", value)} required placeholder="Enter customer name" />
+                    <TextField label="Phone Number" value={customer.phone} onChange={(value) => updateBillingCustomer(index, "phone", value)} type="tel" required placeholder="Enter phone number" />
+                    <TextField label="Email Address" value={customer.email} onChange={(value) => updateBillingCustomer(index, "email", value)} type="email" placeholder="Enter email address" />
                     <label className={labelClass}>
                       Address
                       <textarea
                         className={`${inputClass} min-h-20`}
                         value={customer.address}
-                        onChange={(event) => updateRow(setCustomers, customers, index, "address", event.target.value)}
+                        onChange={(event) => updateBillingCustomer(index, "address", event.target.value)}
                         rows="2"
                         maxLength={500}
                         placeholder="Enter customer address"

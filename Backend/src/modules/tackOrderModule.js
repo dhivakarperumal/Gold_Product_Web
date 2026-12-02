@@ -217,7 +217,16 @@ async function updateTackOrder(id, tackOrder, userId) {
   throw error;
 }
 
-async function listTackOrders(userId) {
+async function listTackOrders(userId, customerFilter = null) {
+  const conditions = ['t.user_id = ?'];
+  const values = [userId];
+  if (customerFilter) {
+    conditions.push(`(
+      JSON_UNQUOTE(JSON_EXTRACT(t.customer, '$.customer_id')) = ?
+      OR JSON_UNQUOTE(JSON_EXTRACT(t.customer, '$.phone')) = ?
+    )`);
+    values.push(String(customerFilter.customerId), String(customerFilter.phone || ''));
+  }
   const [rows] = await pool.execute(
     `SELECT t.id, t.order_no, t.customer, t.items, t.sub_total, t.gst_included, t.gst_rate, t.gst_amount,
        t.discount_type, t.discount_value, t.discount_amount, t.total_amount,
@@ -236,9 +245,9 @@ async function listTackOrders(userId) {
        FROM billings source_bill
        WHERE source_bill.source_tack_order_id = t.id AND source_bill.user_id = t.user_id
      )
-     WHERE t.user_id = ?
+     WHERE ${conditions.join(' AND ')}
      ORDER BY t.created_at DESC, t.id DESC`,
-    [userId]
+    values
   );
   return rows;
 }

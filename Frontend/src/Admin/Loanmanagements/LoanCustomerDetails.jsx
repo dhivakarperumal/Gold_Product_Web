@@ -23,6 +23,17 @@ function formatDate(value, includeTime = false) {
     : date.toLocaleString("en-IN", includeTime ? undefined : { dateStyle: "medium" });
 }
 
+function parseArray(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== "string") return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 function Detail({ label, value }) {
   return (
     <div className="group min-w-0 rounded-xl border border-slate-200/80 bg-white p-4 shadow-[0_2px_8px_rgba(15,23,42,0.03)] transition hover:border-emerald-200 hover:shadow-sm">
@@ -38,11 +49,15 @@ export default function LoanCustomerDetails() {
   const [customer, setCustomer] = useState(null);
   const [documents, setDocuments] = useState([]);
   const [loans, setLoans] = useState([]);
+  const [tackOrders, setTackOrders] = useState([]);
+  const [billings, setBillings] = useState([]);
   const [expandedLoanIds, setExpandedLoanIds] = useState(() => new Set());
   const [photoPreview, setPhotoPreview] = useState({ reference: "", url: "" });
   const [guarantorPhotoPreview, setGuarantorPhotoPreview] = useState({ reference: "", url: "" });
   const [unavailablePhotoRef, setUnavailablePhotoRef] = useState("");
   const [loading, setLoading] = useState(true);
+  const [activityLoading, setActivityLoading] = useState(true);
+  const [activityError, setActivityError] = useState("");
   const [openingDocument, setOpeningDocument] = useState("");
 
   useEffect(() => {
@@ -66,6 +81,23 @@ export default function LoanCustomerDetails() {
         if (active) toast.error(error.response?.data?.message || error.message || "Could not load customer details.");
       })
       .finally(() => { if (active) setLoading(false); });
+    Promise.all([
+      api.get("/tack-orders", { params: { customer_id: id } }),
+      api.get("/billings", { params: { customer_id: id } })
+    ])
+      .then(([ordersResponse, billingsResponse]) => {
+        if (!Array.isArray(ordersResponse.data) || !Array.isArray(billingsResponse.data)) {
+          throw new Error("The server returned invalid purchase or billing history.");
+        }
+        if (!active) return;
+        setTackOrders(ordersResponse.data);
+        setBillings(billingsResponse.data);
+      })
+      .catch((error) => {
+        console.error("Failed to load customer order and billing history:", error);
+        if (active) setActivityError(error.response?.data?.message || error.message || "Could not load purchase history.");
+      })
+      .finally(() => { if (active) setActivityLoading(false); });
     return () => { active = false; };
   }, [id]);
 
@@ -373,6 +405,111 @@ export default function LoanCustomerDetails() {
                 </article>
               );
             })}
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
+        <h2 className="mb-4 flex items-center gap-3 text-base font-extrabold text-[#003B3B]">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-100 text-teal-700"><FiFileText /></span>
+          Take Order History <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-slate-500 ring-1 ring-slate-200">{tackOrders.length}</span>
+        </h2>
+        {activityLoading ? (
+          <p className="rounded-lg bg-white p-4 text-sm text-slate-500">Loading purchase history...</p>
+        ) : activityError ? (
+          <p role="alert" className="rounded-lg border border-rose-100 bg-rose-50 p-4 text-sm text-rose-700">{activityError}</p>
+        ) : tackOrders.length === 0 ? (
+          <p className="rounded-lg bg-white p-4 text-sm text-slate-500">No take orders found for this customer.</p>
+        ) : (
+          <div className="space-y-3">
+            {tackOrders.map((order) => (
+              <article key={order.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+                  <div>
+                    <p className="text-sm font-extrabold text-slate-800">{order.order_no || `Order #${order.id}`}</p>
+                    <p className="mt-1 text-xs text-slate-500">{formatDate(order.created_at, true)}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-extrabold text-[#064A41]">{formatCurrency(order.total_amount)}</p>
+                    <p className="mt-1 text-xs font-semibold text-slate-500">{order.order_status} · {order.payment_status}</p>
+                  </div>
+                </header>
+                <div className="divide-y divide-slate-100 px-4">
+                  {parseArray(order.items).map((product, index) => {
+                    const quantity = Number(product.quantity) || 1;
+                    const total = product.total_price == null
+                      ? (Number(product.price) || 0) * quantity
+                      : Number(product.total_price);
+                    return (
+                      <div key={`${product.product_id || product.product_name}-${index}`} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                        <div>
+                          <p className="font-bold text-slate-700">{product.product_name || "Product"}</p>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            Qty {quantity}
+                            {product.variant_color ? ` · ${product.variant_color}` : ""}
+                            {product.variant_size ? ` · ${product.variant_size}` : ""}
+                            {product.net_gold_weight ? ` · ${product.net_gold_weight} g` : ""}
+                          </p>
+                        </div>
+                        <p className="font-bold text-slate-700">{formatCurrency(total)}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
+        <h2 className="mb-4 flex items-center gap-3 text-base font-extrabold text-[#003B3B]">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700"><FiFileText /></span>
+          Billing History <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-slate-500 ring-1 ring-slate-200">{billings.length}</span>
+        </h2>
+        {activityLoading ? (
+          <p className="rounded-lg bg-white p-4 text-sm text-slate-500">Loading billing history...</p>
+        ) : activityError ? (
+          <p role="alert" className="rounded-lg border border-rose-100 bg-rose-50 p-4 text-sm text-rose-700">{activityError}</p>
+        ) : billings.length === 0 ? (
+          <p className="rounded-lg bg-white p-4 text-sm text-slate-500">No bills found for this customer.</p>
+        ) : (
+          <div className="space-y-3">
+            {billings.map((bill) => (
+              <article key={bill.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+                  <div>
+                    <p className="text-sm font-extrabold text-slate-800">{bill.invoice_no}</p>
+                    <p className="mt-1 text-xs text-slate-500">{formatDate(bill.created_at, true)}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-extrabold text-[#064A41]">{formatCurrency(bill.total_amount)}</p>
+                    <p className="mt-1 text-xs font-semibold text-slate-500">{bill.payment_status}</p>
+                  </div>
+                </header>
+                <div className="divide-y divide-slate-100 px-4">
+                  {parseArray(bill.products).map((product, index) => {
+                    const quantity = Number(product.quantity) || 1;
+                    const total = product.total_price == null
+                      ? (Number(product.price) || 0) * quantity
+                      : Number(product.total_price);
+                    return (
+                      <div key={`${product.product_id || product.product_name}-${index}`} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                        <div>
+                          <p className="font-bold text-slate-700">{product.product_name || "Product"}</p>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            Qty {quantity}
+                            {product.purity ? ` · ${product.purity}` : ""}
+                            {product.net_gold_weight ? ` · ${product.net_gold_weight} g` : ""}
+                          </p>
+                        </div>
+                        <p className="font-bold text-slate-700">{formatCurrency(total)}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </article>
+            ))}
           </div>
         )}
       </section>
