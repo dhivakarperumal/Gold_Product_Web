@@ -10,7 +10,7 @@ test('dealer summary counts unpaid invoices using dealer terms when due date is 
   const queries = [];
   pool.query = async (query) => {
     queries.push(query);
-    if (query.includes('FROM dealers')) return [[{ total: 1, active: 1 }], []];
+    if (query.includes('FROM dealers')) return [[{ total: 3, active: 1, inactive: 1 }], []];
     if (query.includes('FROM dealer_financial_ledger')) return [[{ payables: 0, receivables: 0 }], []];
     if (query.includes('FROM dealer_purchases p')) return [[{ count: 2, amount: 1250 }], []];
     if (query.includes('FROM dealer_jobs')) return [[{ count: 0 }], []];
@@ -25,6 +25,7 @@ test('dealer summary counts unpaid invoices using dealer terms when due date is 
   const summary = await getDealerSummary();
   const overdueQuery = queries.find((query) => query.includes('FROM dealer_purchases p'));
 
+  assert.deepEqual(summary.dealers, { total: 3, active: 1, inactive: 1 });
   assert.match(overdueQuery, expectedOverdueCondition);
   assert.deepEqual(summary.overdue, { count: 2, amount: 1250 });
 });

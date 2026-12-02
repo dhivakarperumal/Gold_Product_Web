@@ -531,7 +531,8 @@ async function deleteDealerDocument(documentId) {
 
 async function getDealerSummary() {
   const [[dealers]] = await pool.query(`SELECT COUNT(*) AS total,
-    SUM(status = 'Active') AS active FROM dealers`);
+    SUM(status = 'Active') AS active,
+    SUM(status = 'Inactive') AS inactive FROM dealers`);
   const [[financial]] = await pool.query(`SELECT
     COALESCE(SUM(payable_delta), 0) AS payables,
     COALESCE(SUM(receivable_delta), 0) AS receivables
@@ -547,7 +548,11 @@ async function getDealerSummary() {
     ROUND(SUM(fine_gold_delta), 3) AS fine_gold_weight
     FROM dealer_metal_ledger GROUP BY metal_type, purity HAVING ABS(SUM(weight_delta)) > 0.0005`);
   return {
-    dealers: { total: Number(dealers.total || 0), active: Number(dealers.active || 0) },
+    dealers: {
+      total: Number(dealers.total || 0),
+      active: Number(dealers.active || 0),
+      inactive: Number(dealers.inactive || 0)
+    },
     payables: Number(financial.payables || 0),
     receivables: Number(financial.receivables || 0),
     overdue: { count: Number(overdue.count || 0), amount: Number(overdue.amount || 0) },

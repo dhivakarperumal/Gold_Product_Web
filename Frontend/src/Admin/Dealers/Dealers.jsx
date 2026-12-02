@@ -2,9 +2,9 @@ import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
-  AlertTriangle, ArrowLeft, ArrowRightLeft, Building2, Check,
-  ClipboardList, Coins, Download, FileText, LoaderCircle, Plus, Printer,
-  LayoutGrid, List, Search, ShieldCheck, Truck, Wallet, X
+  AlertTriangle, ArrowLeft, ArrowRightLeft, Building2, Check, ClipboardList,
+  Coins, Download, FileText, LoaderCircle, Plus, Printer, LayoutGrid, List,
+  Search, ShieldCheck, Truck, Wallet, X
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import api from "../../api";
@@ -488,6 +488,17 @@ const Dealers = () => {
     ].some((value) => String(value || "").toLowerCase().includes(query)));
   }, [purchases, search]);
   const openJobs = jobs.filter((job) => !["Reconciled", "Cancelled"].includes(job.status));
+  const summaryCards = section === "dealers" ? [
+    { label: "Total dealers", value: summary?.dealers?.total ?? "—", note: "Registered dealers", Icon: Building2, card: "border-t-slate-500 bg-gradient-to-br from-slate-50 to-white", iconBg: "bg-slate-600", dot: "bg-slate-600", text: "text-slate-700" },
+    { label: "Active dealers", value: summary?.dealers?.active ?? "—", note: "Currently active", Icon: Truck, card: "border-t-[#00b8a9] bg-gradient-to-br from-[#eefbf9] to-white", iconBg: "bg-[#009b8b]", dot: "bg-[#009b8b]", text: "text-[#007d70]" },
+    { label: "Inactive dealers", value: summary?.dealers?.inactive ?? "—", note: "Marked inactive", Icon: ShieldCheck, card: "border-t-violet-500 bg-gradient-to-br from-violet-50 to-white", iconBg: "bg-violet-600", dot: "bg-violet-600", text: "text-violet-700" }
+  ] : [
+    { label: "Supplier payables", value: summary ? currency(summary.payables) : "—", note: "Outstanding balance", Icon: Wallet, card: "border-t-amber-500 bg-gradient-to-br from-amber-50 to-white", iconBg: "bg-amber-500", dot: "bg-amber-600", text: "text-amber-700" },
+    { label: "Dealer receivables", value: summary ? currency(summary.receivables) : "—", note: "Amount to receive", Icon: ArrowRightLeft, card: "border-t-sky-500 bg-gradient-to-br from-sky-50 to-white", iconBg: "bg-sky-600", dot: "bg-sky-600", text: "text-sky-700" },
+    { label: "Purchases this month", value: summary ? currency(summary.purchases_this_month) : "—", note: "Monthly total", Icon: Coins, card: "border-t-orange-500 bg-gradient-to-br from-orange-50 to-white", iconBg: "bg-orange-500", dot: "bg-orange-600", text: "text-orange-700" },
+    { label: "Overdue invoices", value: summary ? currency(summary.overdue.amount) : "—", note: "Amount past due", Icon: AlertTriangle, card: "border-t-rose-500 bg-gradient-to-br from-rose-50 to-white", iconBg: "bg-rose-600", dot: "bg-rose-600", text: "text-rose-700" },
+    { label: "Open job orders", value: summary?.pending_jobs ?? "—", note: "Awaiting completion", Icon: ClipboardList, card: "border-t-teal-500 bg-gradient-to-br from-teal-50 to-white", iconBg: "bg-teal-600", dot: "bg-teal-600", text: "text-teal-700" }
+  ];
 
   return <div className="space-y-5">
     {!["dealers", "purchases"].includes(section) && <DateRangeFilter onApply={(range) => { setPage(1); setDateRange(range); }} />}
@@ -513,14 +524,7 @@ const Dealers = () => {
     </section>}
 
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-      {[
-        { label: "Active dealers", value: summary?.dealers?.active ?? "—", note: "Currently active", Icon: Truck, card: "border-t-[#00b8a9] bg-gradient-to-br from-[#eefbf9] to-white", iconBg: "bg-[#009b8b]", dot: "bg-[#009b8b]", text: "text-[#007d70]" },
-        { label: "Supplier payables", value: summary ? currency(summary.payables) : "—", note: "Outstanding balance", Icon: Wallet, card: "border-t-amber-500 bg-gradient-to-br from-amber-50 to-white", iconBg: "bg-amber-500", dot: "bg-amber-600", text: "text-amber-700" },
-        { label: "Dealer receivables", value: summary ? currency(summary.receivables) : "—", note: "Amount to receive", Icon: ArrowRightLeft, card: "border-t-sky-500 bg-gradient-to-br from-sky-50 to-white", iconBg: "bg-sky-600", dot: "bg-sky-600", text: "text-sky-700" },
-        { label: "Purchases this month", value: summary ? currency(summary.purchases_this_month) : "—", note: "Monthly total", Icon: Coins, card: "border-t-orange-500 bg-gradient-to-br from-orange-50 to-white", iconBg: "bg-orange-500", dot: "bg-orange-600", text: "text-orange-700" },
-        { label: "Overdue invoices", value: summary ? `${summary.overdue.count} · ${currency(summary.overdue.amount)}` : "—", note: "Invoices past due", Icon: AlertTriangle, card: "border-t-rose-500 bg-gradient-to-br from-rose-50 to-white", iconBg: "bg-rose-600", dot: "bg-rose-600", text: "text-rose-700" },
-        { label: "Open job orders", value: summary?.pending_jobs ?? "—", note: "Awaiting completion", Icon: ClipboardList, card: "border-t-teal-500 bg-gradient-to-br from-teal-50 to-white", iconBg: "bg-teal-600", dot: "bg-teal-600", text: "text-teal-700" }
-      ].map(({ label, value, note, Icon, card, iconBg, dot, text }) => <article key={label} className={`relative flex min-h-[142px] items-center justify-between gap-3 overflow-hidden rounded-[22px] border-x border-b border-t-4 border-x-slate-200/70 border-b-slate-200/70 p-5 shadow-[0_5px_15px_rgba(15,23,42,0.055)] transition hover:-translate-y-0.5 hover:shadow-md sm:p-6 ${card}`}>
+      {summaryCards.map(({ label, value, note, Icon, card, iconBg, dot, text }) => <article key={label} className={`relative flex min-h-[142px] items-center justify-between gap-3 overflow-hidden rounded-[22px] border-x border-b border-t-4 border-x-slate-200/70 border-b-slate-200/70 p-5 shadow-[0_5px_15px_rgba(15,23,42,0.055)] transition hover:-translate-y-0.5 hover:shadow-md sm:p-6 ${card}`}>
         <div className="min-w-0">
           <p className="truncate text-[11px] font-extrabold uppercase tracking-[0.14em] text-slate-500">{label}</p>
           <p className="my-2 truncate text-2xl font-black leading-tight tabular-nums text-slate-950 sm:text-3xl">{value}</p>
