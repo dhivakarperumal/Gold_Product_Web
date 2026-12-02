@@ -424,16 +424,16 @@ export default function LoanRenewal() {
         </section>
         {viewMode === "table" ? <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_10px_30px_rgba(15,23,42,0.055)]">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[780px] border-separate border-spacing-0 text-left">
+            <table className="w-full min-w-[900px] border-separate border-spacing-0 text-left">
               <thead><tr className="bg-gradient-to-r from-[#003B3B] to-[#075B50] text-[10px] font-extrabold uppercase tracking-[0.1em] text-white">
-                {["Loan Number", "Customer", "Mobile", "Principal", "Balance", "Interest", "Maturity", "Actions"].map((label) =>
+                {["Loan Number", "Customer", "Mobile", "Principal", "Interest Amount", "Balance", "Rate", "Maturity", "Actions"].map((label) =>
                   <th key={label} className="whitespace-nowrap px-4 py-4 first:pl-5">{label}</th>)}
               </tr></thead>
               <tbody className="divide-y divide-emerald-100/80">
                 {loading
-                  ? <tr><td colSpan="8" className="px-4 py-16 text-center text-sm font-medium text-slate-400">Loading loans...</td></tr>
+                  ? <tr><td colSpan="9" className="px-4 py-16 text-center text-sm font-medium text-slate-400">Loading loans...</td></tr>
                   : filteredLoans.length === 0
-                    ? <tr><td colSpan="8" className="px-4 py-14">
+                    ? <tr><td colSpan="9" className="px-4 py-14">
                       <div className="mx-auto flex max-w-md flex-col items-center text-center">
                         <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-[#087263] ring-1 ring-emerald-100"><FiCalendar size={22} /></span>
                         <p className="mt-3 text-sm font-bold text-slate-700">{loans.length ? "No loans match your filters" : "No loans ready for renewal"}</p>
@@ -442,17 +442,18 @@ export default function LoanRenewal() {
                     </td></tr>
                     : filteredLoans.map((item) => (
                       <tr key={item.id} className={`bg-[#F3FBF8] text-sm transition-colors ${["Active", "Suspended"].includes(item.loan_status) ? "cursor-pointer hover:bg-[#EAF7F2]" : "opacity-60"}`}
-                        onClick={() => ["Active", "Suspended"].includes(item.loan_status) && navigate(Number(item.outstanding_principal ?? item.principal_amount) === 0 ? `/admin/loans/completeloan/${item.id}` : `/admin/loans/loanreniwel/${item.id}`)}>
+                        onClick={() => ["Active", "Suspended"].includes(item.loan_status) && navigate(Number(item.outstanding_principal ?? item.principal_amount) === 0 ? `/admin/loans/goldrelease/${item.id}` : `/admin/loans/loanreniwel/${item.id}`)}>
                         <td className="whitespace-nowrap px-4 py-4 pl-5 font-bold text-[#064A41]">{item.loan_number}</td>
                         <td className="px-4 py-4"><span className="block font-semibold text-slate-800">{item.customer_name || "—"}</span><span className="text-xs text-slate-500">{item.customer_code || "—"}</span></td>
                         <td className="whitespace-nowrap px-4 py-4 text-slate-600">{item.customer_mobile || "—"}</td>
                         <td className="whitespace-nowrap px-4 py-4 tabular-nums text-slate-600">{money(item.principal_amount)}</td>
+                        <td className="whitespace-nowrap px-4 py-4 tabular-nums text-slate-600">{item.maturity_interest_amount == null ? "—" : money(item.maturity_interest_amount)}</td>
                         <td className="whitespace-nowrap px-4 py-4 font-bold tabular-nums text-slate-800">{money(item.outstanding_principal ?? item.principal_amount)}</td>
                         <td className="whitespace-nowrap px-4 py-4 text-slate-600">{rateText(item.interest_rate)} / {String(item.interest_frequency || "").replaceAll("_", " ")}</td>
                         <td className="whitespace-nowrap px-4 py-4 text-slate-600">{dateText(item.maturity_date)}</td>
                         <td className="whitespace-nowrap px-4 py-4 pr-5">
                           {item.loan_status === "Active" && Number(item.outstanding_principal ?? item.principal_amount) === 0
-                            ? <Link to={`/admin/loans/completeloan/${item.id}`} onClick={(event) => event.stopPropagation()} className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">Complete loan <FiChevronRight /></Link>
+                            ? <Link to={`/admin/loans/goldrelease/${item.id}`} onClick={(event) => event.stopPropagation()} className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">Gold release <FiChevronRight /></Link>
                             : item.loan_status === "Active"
                               ? <div className="flex items-center gap-2">
                                 <button type="button" onClick={(event) => { event.stopPropagation(); setPaymentLoan(item); }} className="inline-flex items-center gap-1 rounded-lg bg-[#064A41] px-3 py-2 text-xs font-bold text-white hover:bg-[#087263]">Pay</button>
@@ -488,8 +489,9 @@ export default function LoanRenewal() {
                   </div>
                   <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
                     <Info label="Principal" value={money(item.principal_amount)} />
+                    <Info label="Interest Amount" value={item.maturity_interest_amount == null ? "—" : money(item.maturity_interest_amount)} />
                     <Info label="Balance" value={money(item.outstanding_principal ?? item.principal_amount)} />
-                    <Info label="Interest" value={`${rateText(item.interest_rate)} / ${String(item.interest_frequency || "").replaceAll("_", " ")}`} />
+                    <Info label="Rate" value={`${rateText(item.interest_rate)} / ${String(item.interest_frequency || "").replaceAll("_", " ")}`} />
                     <Info label="Maturity" value={dateText(item.maturity_date)} />
                   </dl>
                   <div className="mt-4 flex justify-end border-t border-slate-100 pt-4">
