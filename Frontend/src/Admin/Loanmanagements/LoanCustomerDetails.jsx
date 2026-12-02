@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { FiArrowLeft, FiCheckCircle, FiChevronDown, FiCreditCard, FiDownload, FiEdit2, FiFileText, FiMapPin, FiPhone, FiShield, FiShoppingBag, FiUser } from "react-icons/fi";
+import { FiArrowLeft, FiCheckCircle, FiChevronDown, FiClock, FiCreditCard, FiDollarSign, FiDownload, FiEdit2, FiFileText, FiLayers, FiMapPin, FiPhone, FiShield, FiShoppingBag, FiUser } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import api, { getPrivateFile } from "../../api";
 import { formatCurrency } from "../../utils/currency";
@@ -198,6 +198,12 @@ export default function LoanCustomerDetails() {
     orders: tackOrders.length,
     billing: billings.length
   };
+  const loanSummary = loans.reduce((summary, loan) => {
+    summary.loanAmountCents += Math.round((Number(loan.principal_amount) || 0) * 100);
+    summary.paidAmountCents += Math.round((Number(loan.paid_amount) || 0) * 100);
+    if (String(loan.loan_status || "").toLowerCase() === "pending") summary.pendingLoanCount += 1;
+    return summary;
+  }, { loanAmountCents: 0, paidAmountCents: 0, pendingLoanCount: 0 });
 
   return (
     <main className="mx-auto max-w-[1400px] space-y-5 p-3 text-slate-800 sm:p-5">
@@ -240,6 +246,41 @@ export default function LoanCustomerDetails() {
             </button>
           </div>
         </div>
+      </section>
+
+      <section aria-label="Customer loan summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <article className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-100 bg-white p-4 shadow-sm">
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Total Loan Amount</p>
+            <p className="mt-2 truncate text-xl font-black text-[#064A41]">{formatCurrency(loanSummary.loanAmountCents / 100)}</p>
+            <p className="mt-1 text-xs text-slate-500">Original principal across loans</p>
+          </div>
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><FiDollarSign size={20} /></span>
+        </article>
+        <article className="flex items-center justify-between gap-3 rounded-2xl border border-sky-100 bg-white p-4 shadow-sm">
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Amount Paid</p>
+            <p className="mt-2 truncate text-xl font-black text-sky-800">{formatCurrency(loanSummary.paidAmountCents / 100)}</p>
+            <p className="mt-1 text-xs text-slate-500">Collected from loan payments</p>
+          </div>
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700"><FiCheckCircle size={20} /></span>
+        </article>
+        <article className="flex items-center justify-between gap-3 rounded-2xl border border-amber-100 bg-white p-4 shadow-sm">
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Pending Loans</p>
+            <p className="mt-2 text-xl font-black text-amber-700">{loanSummary.pendingLoanCount}</p>
+            <p className="mt-1 text-xs text-slate-500">Awaiting approval or processing</p>
+          </div>
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700"><FiClock size={20} /></span>
+        </article>
+        <article className="flex items-center justify-between gap-3 rounded-2xl border border-violet-100 bg-white p-4 shadow-sm">
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Loan Count</p>
+            <p className="mt-2 text-xl font-black text-violet-800">{loans.length}</p>
+            <p className="mt-1 text-xs text-slate-500">All recorded loans</p>
+          </div>
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-violet-700"><FiLayers size={20} /></span>
+        </article>
       </section>
 
       <div className="grid items-start gap-4 md:grid-cols-[220px_minmax(0,1fr)]">

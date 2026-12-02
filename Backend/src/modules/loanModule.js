@@ -1000,8 +1000,13 @@ async function getLoanByIdFrom(connection, id, ownerShopId) {
 async function listLoansForCustomer(customerId, ownerShopId) {
   const ownerCondition = ownerShopId ? ' AND l.gold_shop_id = ?' : '';
   const [rows] = await pool.execute(
-    `SELECT l.*
+    `SELECT l.*, COALESCE(payments.paid_amount, 0) AS paid_amount
      FROM loans l JOIN loan_customers c ON c.id = l.customer_id
+     LEFT JOIN (
+       SELECT loan_id, SUM(payment_amount) AS paid_amount
+       FROM loan_renewals
+       GROUP BY loan_id
+     ) payments ON payments.loan_id = l.id
      WHERE l.customer_id = ?${ownerCondition}
      ORDER BY l.created_at DESC, l.id DESC`,
     ownerShopId ? [customerId, ownerShopId] : [customerId]

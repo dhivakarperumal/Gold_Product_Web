@@ -53,7 +53,7 @@ test('returns complete customer loan records within the requested shop', async (
   let statement;
   pool.execute = async (sql, values) => {
     statement = { sql, values };
-    return [[{ id: 42, gross_weight: '10.000', gold_valuation: '50000.00' }]];
+    return [[{ id: 42, gross_weight: '10.000', gold_valuation: '50000.00', paid_amount: '1250.00' }]];
   };
   context.after(() => { pool.execute = originalExecute; });
 
@@ -61,7 +61,10 @@ test('returns complete customer loan records within the requested shop', async (
 
   assert.equal(loans[0].gross_weight, '10.000');
   assert.equal(loans[0].gold_valuation, '50000.00');
-  assert.match(statement.sql, /SELECT l\.\*/);
+  assert.equal(loans[0].paid_amount, '1250.00');
+  assert.match(statement.sql, /SELECT l\.\*, COALESCE\(payments\.paid_amount, 0\) AS paid_amount/);
+  assert.match(statement.sql, /SUM\(payment_amount\) AS paid_amount/);
+  assert.match(statement.sql, /payments\.loan_id = l\.id/);
   assert.match(statement.sql, /l\.gold_shop_id = \?/);
   assert.deepEqual(statement.values, [7, 'admin-user-uuid']);
 });
