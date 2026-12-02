@@ -17,6 +17,7 @@ const {
   renewLoan,
   releaseGold,
   setInterestType,
+  withMaturityInterestSnapshot,
   updateLoan
 } = require('../modules/loanModule');
 const { parseDateRange } = require('../utils/dateRange');
@@ -579,7 +580,7 @@ async function postLoan(req, res, next) {
     }
     const netGoldWeight = Number(loan.net_gold_weight);
     const metalValuation = Number(calculateMetalValuation(netGoldWeight, activeRate.rate_per_gram));
-    const createdLoan = await createLoan({
+    const loanToCreate = withMaturityInterestSnapshot({
       ...loan,
       gold_valuation: metalValuation.toFixed(2),
       principal_amount: loanAmountMode === 'auto' ? calculateLoanAmount(metalValuation) : loan.principal_amount,
@@ -589,7 +590,8 @@ async function postLoan(req, res, next) {
       gold_image_url: req.file ? `/api/loans/gold-images/${req.file.filename}` : null,
       created_by: req.adminUser.user_id,
       updated_by: req.adminUser.user_id
-    }, {
+    });
+    const createdLoan = await createLoan(loanToCreate, {
       idempotencyKey,
       allowExistingUnfinishedLoan: req.body.allow_existing_loan === true
         || req.body.allow_existing_loan === 'true',
@@ -712,6 +714,12 @@ async function putLoan(req, res, next) {
     if (loanAmountMode === 'auto') {
       loan.principal_amount = calculateLoanAmount(loan.gold_valuation);
     }
+    loan.outstanding_principal = Math.max(
+      0,
+      Number(existingLoan.outstanding_principal ?? existingLoan.principal_amount)
+        + Number(loan.principal_amount) - Number(existingLoan.principal_amount)
+    ).toFixed(2);
+    Object.assign(loan, withMaturityInterestSnapshot(loan));
     if (req.file) loan.gold_image_url = `/api/loans/gold-images/${req.file.filename}`;
     loan.updated_by = req.adminUser.user_id;
     const updatedLoan = await updateLoan(req.params.id, loan, ownerShopId);

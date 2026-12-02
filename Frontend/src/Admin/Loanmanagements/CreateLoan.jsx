@@ -558,6 +558,15 @@ export default function CreateLoan() {
             : current.interest_calculation_start_date
         };
       }
+      if (name === "interest_type") {
+        return {
+          ...current,
+          interest_type: value,
+          fixed_interest_amount: value === "fixed" && current.interest_type !== "fixed"
+            ? ""
+            : current.fixed_interest_amount
+        };
+      }
       return name === "metal_type"
         ? { ...current, metal_type: value, gold_purity: "" }
         : { ...current, [name]: value };

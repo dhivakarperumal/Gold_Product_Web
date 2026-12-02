@@ -176,6 +176,17 @@ async function initializeLoanModule() {
     WHERE COALESCE(loan.gold_shop_id, shop_owner.gold_shop_id) IS NOT NULL
   `);
   await pool.query('UPDATE loans SET outstanding_principal = principal_amount WHERE outstanding_principal IS NULL');
+  const [loansWithoutInterestSnapshots] = await pool.query(`
+    SELECT * FROM loans
+    WHERE fixed_interest_amount IS NULL AND interest_type <> 'fixed'
+  `);
+  for (const loan of loansWithoutInterestSnapshots) {
+    const interestAmount = withMaturityInterestSnapshot(loan).fixed_interest_amount;
+    await pool.execute(
+      'UPDATE loans SET fixed_interest_amount = ? WHERE id = ? AND fixed_interest_amount IS NULL',
+      [interestAmount, loan.id]
+    );
+  }
   await ensureLoanNumberUniquePerCreator();
   await pool.query(`
     CREATE TABLE IF NOT EXISTS loan_renewals (
@@ -675,6 +686,14 @@ function makeMaturityEstimate(loan) {
   };
 }
 
+function withMaturityInterestSnapshot(loan) {
+  if (loan.interest_type === 'fixed') return loan;
+  return {
+    ...loan,
+    fixed_interest_amount: makeMaturityEstimate(loan).accrued_interest.toFixed(2)
+  };
+}
+
 function calculateRenewalInterest(loan, periodStart, renewalDate, principal) {
   const eligibleStart = addDays(
     periodStart,
@@ -979,6 +998,12 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerSh
     const fullyRepaid = principalAfter === 0;
     const newMaturityDate = fullyRepaid ? null : preview.next_maturity_date;
     const previousMaturityDate = asDateString(loan.maturity_date);
+    const updatedLoanSnapshot = withMaturityInterestSnapshot({
+      ...loan,
+      outstanding_principal: principalAfter,
+      interest_calculation_start_date: preview.renewal_date,
+      maturity_date: newMaturityDate || previousMaturityDate
+    });
     await connection.execute(
       `INSERT INTO loan_renewals (
         loan_id, renewal_date, period_start_date, previous_maturity_date, new_maturity_date,
@@ -1024,12 +1049,13 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerSh
     }
     await connection.execute(
       `UPDATE loans SET outstanding_principal = ?, interest_calculation_start_date = ?,
-        maturity_date = ?, loan_status = ?, release_status = ?, updated_by = ? WHERE id = ?`,
+        maturity_date = ?, loan_status = ?, release_status = ?, fixed_interest_amount = ?,
+        updated_by = ? WHERE id = ?`,
       [
         principalAfter.toFixed(2), preview.renewal_date,
         newMaturityDate || previousMaturityDate, 'Active',
         fullyRepaid ? 'Pending Release' : 'Not Ready',
-        renewalDetails.created_by_user_id,
+        updatedLoanSnapshot.fixed_interest_amount, renewalDetails.created_by_user_id,
         id
       ]
     );
@@ -1361,5 +1387,6 @@ module.exports = {
   releaseGold,
   renewLoan,
   setInterestType,
+  withMaturityInterestSnapshot,
   updateLoan
 };
