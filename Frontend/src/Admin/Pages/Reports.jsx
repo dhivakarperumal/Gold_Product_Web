@@ -53,7 +53,6 @@ const PAGE_SIZE = 25;
 const EMPTY_ROWS = [];
 const INITIAL_FILTERS = {
   search: "",
-  shopId: "",
   startDate: "",
   endDate: "",
   status: "",
@@ -737,18 +736,11 @@ const AdminReports = () => {
           <div className="flex items-center gap-2 text-sm font-extrabold text-slate-800"><Search size={16} className="text-emerald-800" /> Filters</div>
           <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-500 transition hover:bg-slate-100 hover:text-emerald-900"><FilterX size={14} /> Clear filters</button>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+        <div className={`grid gap-3 sm:grid-cols-2 lg:grid-cols-3 ${activeTab === "billing" ? "2xl:grid-cols-5" : "2xl:grid-cols-4"}`}>
           <label className="relative block">
             <span className="mb-1 block text-[11px] font-bold text-slate-500">Customer, mobile or ID</span>
             <Search size={15} className="absolute left-3 top-[34px] text-slate-400" />
             <input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} className={`${inputClass} pl-9`} placeholder="Search reports" />
-          </label>
-          <label>
-            <span className="mb-1 block text-[11px] font-bold text-slate-500">Gold shop</span>
-            <select className={inputClass} value={filters.shopId} onChange={(event) => updateFilter("shopId", event.target.value)}>
-              <option value="">All authorized shops</option>
-              {(report?.shops || []).map((shop) => <option key={shop.id} value={shop.id}>{shop.shop_name}</option>)}
-            </select>
           </label>
           <label>
             <span className="mb-1 block text-[11px] font-bold text-slate-500">Start date</span>
@@ -773,7 +765,7 @@ const AdminReports = () => {
                 {PAYMENT_METHODS.map((method) => <option key={method} value={method}>{method}</option>)}
               </select>
             </label>
-          ) : <div className="hidden 2xl:block" />}
+          ) : null}
         </div>
       </section>
 

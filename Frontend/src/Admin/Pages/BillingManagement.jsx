@@ -12,6 +12,7 @@ import { resolveBackendImageUrl } from "../../Components/Home/productDisplay";
 
 const EMPTY_CUSTOMER = { name: "", phone: "", email: "", address: "" };
 const PAYMENT_METHOD_OPTIONS = ["Cash", "UPI", "Card", "Bank Transfer", "Cheque", "Other"];
+const BILL_PAGE_SIZE = 10;
 const EMPTY_PRODUCT = {
   product_id: "",
   product_name: "",
@@ -472,6 +473,7 @@ export default function BillingManagement() {
   const [bills, setBills] = useState([]);
   const [dateRange, setDateRange] = useState({ preset: "all", startDate: "", endDate: "" });
   const [loading, setLoading] = useState(true);
+  const [billPage, setBillPage] = useState(1);
   const [categories, setCategories] = useState([]);
   const { current: currentGoldRates } = useGoldRates();
   const [catalogProducts, setCatalogProducts] = useState([]);
@@ -692,6 +694,12 @@ export default function BillingManagement() {
       return searchableValues.some((value) => String(value || "").toLowerCase().includes(query));
     });
   }, [bills, billSearch, paymentFilter]);
+  const billPageCount = Math.max(1, Math.ceil(visibleBills.length / BILL_PAGE_SIZE));
+  const displayBillPage = Math.min(billPage, billPageCount);
+  const pageBills = useMemo(() => {
+    const start = (displayBillPage - 1) * BILL_PAGE_SIZE;
+    return visibleBills.slice(start, start + BILL_PAGE_SIZE);
+  }, [displayBillPage, visibleBills]);
 
   const printBill = async (bill) => {
     const printWindow = window.open("", "_blank", "width=900,height=700");
@@ -1192,22 +1200,22 @@ export default function BillingManagement() {
               <input
                 type="search"
                 value={billSearch}
-                onChange={(event) => setBillSearch(event.target.value)}
+                onChange={(event) => { setBillSearch(event.target.value); setBillPage(1); }}
                 placeholder="Search bills by invoice, customer, phone..."
                 aria-label="Search bills"
                 className="h-[52px] w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-11 pr-11 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-[#00695C] focus:ring-2 focus:ring-emerald-100"
               />
               {billSearch && (
-                <button type="button" onClick={() => setBillSearch("")} aria-label="Clear bill search" className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-200 hover:text-slate-700">
+                <button type="button" onClick={() => { setBillSearch(""); setBillPage(1); }} aria-label="Clear bill search" className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-200 hover:text-slate-700">
                   <FiX size={16} />
                 </button>
               )}
             </div>
             <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
-              <DateRangeFilter onApply={setDateRange} controlClassName="h-[52px] min-w-[190px] px-4" />
+              <DateRangeFilter onApply={(range) => { setDateRange(range); setBillPage(1); }} controlClassName="h-[52px] min-w-[190px] px-4" />
               <CustomSelect
                 value={paymentFilter}
-                onChange={(event) => setPaymentFilter(event.target.value)}
+                onChange={(event) => { setPaymentFilter(event.target.value); setBillPage(1); }}
                 aria-label="Filter bills by payment type"
                 className="h-[52px] min-w-[160px] rounded-xl border border-slate-200 bg-slate-50/70 px-4 text-sm font-semibold text-slate-600 outline-none focus:border-[#00695C] focus:ring-2 focus:ring-emerald-100"
               >
@@ -1280,12 +1288,12 @@ export default function BillingManagement() {
                         <p className="mt-1 text-xs text-slate-500">{bills.length === 0 ? "Create your first invoice to see it here." : "Try another search or payment type."}</p>
                       </div>
                     </td></tr>
-                  ) : visibleBills.map((bill, index) => {
+                  ) : pageBills.map((bill, index) => {
                     const billCustomers = decodeArray(bill.customers);
                     const billProducts = decodeArray(bill.products);
                     return (
                       <tr key={bill.id} className="group text-sm transition-colors hover:bg-emerald-50/40">
-                        <td className="px-4 py-4 text-xs font-semibold text-slate-400">{index + 1}</td>
+                        <td className="px-4 py-4 text-xs font-semibold text-slate-400">{(displayBillPage - 1) * BILL_PAGE_SIZE + index + 1}</td>
                         <td className="px-4 py-4">
                           <p className="font-bold text-[#00695C]">{bill.invoice_no}</p>
                           {bill.source_tack_order_id && <span className="mt-1 inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">Take order</span>}
@@ -1330,14 +1338,14 @@ export default function BillingManagement() {
                     <p className="mt-3 text-sm font-bold text-slate-800">{bills.length === 0 ? "No bills yet" : "No matching bills"}</p>
                     <p className="mt-1 text-xs text-slate-500">{bills.length === 0 ? "Create your first invoice to see it here." : "Try another search or payment type."}</p>
                   </div>
-                ) : visibleBills.map((bill, index) => {
+                ) : pageBills.map((bill, index) => {
                   const billCustomers = decodeArray(bill.customers);
                   const billProducts = decodeArray(bill.products);
                   return (
                     <article key={bill.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
                       <header className="flex items-start justify-between gap-3 border-b border-emerald-100 bg-gradient-to-r from-emerald-50 via-white to-amber-50 p-4">
                         <div className="min-w-0">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Invoice #{index + 1}</p>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Invoice #{(displayBillPage - 1) * BILL_PAGE_SIZE + index + 1}</p>
                           <h2 className="mt-1 truncate text-sm font-black text-slate-800" title={bill.invoice_no}>{bill.invoice_no}</h2>
                         </div>
                         <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${bill.payment_type === "EXCHANGE_GOLD" ? "bg-amber-100 text-amber-800" : "bg-sky-100 text-sky-800"}`}>
@@ -1382,6 +1390,32 @@ export default function BillingManagement() {
                   );
                 })}
               </div>
+            )}
+            {!loading && visibleBills.length > 0 && (
+              <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3.5 sm:px-6">
+                <p className="text-xs font-medium text-slate-500">
+                  Showing {(displayBillPage - 1) * BILL_PAGE_SIZE + 1}–{Math.min(displayBillPage * BILL_PAGE_SIZE, visibleBills.length)} of {visibleBills.length} invoices
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setBillPage((page) => Math.max(1, Math.min(page, billPageCount) - 1))}
+                    disabled={displayBillPage <= 1}
+                    className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  <span className="px-2 text-xs font-bold text-slate-600">Page {displayBillPage} of {billPageCount}</span>
+                  <button
+                    type="button"
+                    onClick={() => setBillPage((page) => Math.min(billPageCount, Math.min(page, billPageCount) + 1))}
+                    disabled={displayBillPage >= billPageCount}
+                    className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              </footer>
             )}
           </section>
         </>
