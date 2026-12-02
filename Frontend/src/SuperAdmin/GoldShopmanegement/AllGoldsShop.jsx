@@ -10,7 +10,6 @@ import {
   LoaderCircle,
   LayoutGrid,
   List,
-  MapPin,
   Pencil,
   Plus,
   RotateCcw,
@@ -153,8 +152,8 @@ function Modal({ title, onClose, children, footer, wide = false }) {
             <X size={19} />
           </button>
         </header>
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto overscroll-contain p-4 sm:p-6">
-          <div className="my-4 w-full">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
+          <div className="w-full">{children}</div>
         </div>
         {footer && (
           <footer className="flex shrink-0 justify-end gap-2 border-t border-slate-100 bg-[#fbfaf7] px-4 py-4 sm:px-5">
