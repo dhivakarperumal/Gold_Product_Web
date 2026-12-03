@@ -304,11 +304,16 @@ async function getLoan(req, res, next) {
 
 async function getLoanRenewalDetails(req, res, next) {
   if (!validId(req.params.id)) return res.status(400).json({ message: 'Loan ID is invalid' });
+  const paymentDate = req.query?.payment_date;
+  if (paymentDate != null && !validDate(paymentDate)) {
+    return res.status(400).json({ message: 'Payment date is invalid' });
+  }
   try {
-    const renewal = await getLoanRenewal(req.params.id, loanOwnerShopId(req));
+    const renewal = await getLoanRenewal(req.params.id, loanOwnerShopId(req), paymentDate);
     if (!renewal) return res.status(404).json({ message: 'Loan not found' });
     return res.json(renewal);
   } catch (error) {
+    if (error.code === 'INVALID_LOAN_PAYMENT_DATE') return res.status(400).json({ message: error.message });
     return next(error);
   }
 }
@@ -319,6 +324,10 @@ async function postLoanRenewal(req, res, next) {
   if (amount.error) return res.status(400).json({ message: amount.error });
   if (!PAYMENT_METHODS.has(req.body?.payment_method)) {
     return res.status(400).json({ message: 'Select a valid payment method' });
+  }
+  const paymentDate = req.body?.payment_date;
+  if (paymentDate != null && !validDate(paymentDate)) {
+    return res.status(400).json({ message: 'Payment date is invalid' });
   }
   const referenceNumber = req.body?.reference_number == null
     ? ''
@@ -333,6 +342,7 @@ async function postLoanRenewal(req, res, next) {
   try {
     return res.json(await renewLoan(req.params.id, amount.value, req.adminUser.id, {
       payment_method: req.body.payment_method,
+      payment_date: paymentDate,
       reference_number: referenceNumber,
       idempotency_key: idempotencyKey,
       created_by_user_id: req.adminUser.user_id,
@@ -340,6 +350,7 @@ async function postLoanRenewal(req, res, next) {
     }, loanOwnerShopId(req)));
   } catch (error) {
     if (error.code === 'LOAN_NOT_FOUND') return res.status(404).json({ message: error.message });
+    if (error.code === 'INVALID_LOAN_PAYMENT_DATE') return res.status(400).json({ message: error.message });
     if (error.code === 'FUND_ADMIN_NOT_FOUND') {
       return res.status(403).json({ message: 'A valid admin account is required to record this fund movement' });
     }

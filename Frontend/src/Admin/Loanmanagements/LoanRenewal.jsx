@@ -1,5 +1,5 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { FiAlertCircle, FiArrowLeft, FiCalendar, FiCheckCircle, FiChevronRight, FiEye, FiGrid, FiLayers, FiList, FiPlus, FiRefreshCw, FiSearch, FiShield, FiX } from "react-icons/fi";
 import { toast } from "react-hot-toast";
@@ -11,10 +11,12 @@ import DateRangeFilter from "../Components/DateRangeFilter";
 function dateText(value) {
   if (!value) return "—";
   const text = String(value);
-  const date = /^\d{4}-\d{2}-\d{2}/.test(text)
-    ? new Date(`${text.slice(0, 10)}T00:00:00`)
-    : new Date(value);
-  return Number.isNaN(date.valueOf()) ? "—" : date.toLocaleDateString("en-IN");
+  const isoDate = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const date = isoDate ? new Date(`${text.slice(0, 10)}T00:00:00`) : new Date(value);
+  if (Number.isNaN(date.valueOf())) return "—";
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  return `${day}-${month}-${date.getFullYear()}`;
 }
 
 function rateText(value) {
@@ -24,6 +26,12 @@ function rateText(value) {
 
 function localDateKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function minimumPaymentDate(loan) {
+  const loanDate = String(loan?.loan_date || "").slice(0, 10);
+  const periodStartDate = String(loan?.interest_calculation_start_date || "").slice(0, 10);
+  return [loanDate, periodStartDate].filter(Boolean).sort().pop() || "";
 }
 
 function Info({ label, value }) {
@@ -38,33 +46,48 @@ function Info({ label, value }) {
 export function LoanPaymentModal({ loan: loanRow, onClose, onLoanUpdated }) {
   const [data, setData] = useState(null);
   const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentDate, setPaymentDate] = useState(() => localDateKey(new Date()));
   const [paymentMethod, setPaymentMethod] = useState("Cash");
   const [referenceNumber, setReferenceNumber] = useState("");
   const [loading, setLoading] = useState(true);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const fullPaymentSelected = useRef(false);
+  const hasLoadedData = useRef(false);
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    api.get(`/loans/${loanRow.id}/renewal`).then((renewalResponse) => {
+    api.get(`/loans/${loanRow.id}/renewal`, { params: { payment_date: paymentDate } }).then((renewalResponse) => {
       if (!active) return;
       setData(renewalResponse.data);
+      hasLoadedData.current = true;
       setLoadError("");
+      setPreviewError("");
+      if (fullPaymentSelected.current) setPaymentAmount(renewalResponse.data.preview.total_due.toFixed(2));
     }).catch((error) => {
       console.error("Failed to load loan payment details:", error);
       if (!active) return;
       const message = error.response?.data?.message || error.message || "Could not load payment and renewal details.";
-      setLoadError(message);
+      if (hasLoadedData.current) setPreviewError(message);
+      else setLoadError(message);
       toast.error(message);
     }).finally(() => {
-      if (active) setLoading(false);
+      if (active) {
+        setLoading(false);
+        setPreviewLoading(false);
+      }
     });
     return () => { active = false; };
-  }, [loanRow.id]);
+  }, [loanRow.id, paymentDate]);
 
   const loan = data?.loan;
   const preview = data?.preview;
+  const maturityDate = String(loan?.maturity_date || "").slice(0, 10);
+  const regularInterestEndDate = preview && maturityDate && maturityDate < preview.renewal_date
+    ? maturityDate
+    : preview?.renewal_date;
   const amount = Number(paymentAmount);
   const principalReduction = preview && Number.isFinite(amount)
     ? Math.max(0, Math.min(preview.current_principal, amount - preview.accrued_interest))
@@ -72,6 +95,9 @@ export function LoanPaymentModal({ loan: loanRow, onClose, onLoanUpdated }) {
   const canPay = Boolean(
     loan
     && preview
+    && preview.renewal_date === paymentDate
+    && !previewLoading
+    && !previewError
     && loan.loan_status === "Active"
     && preview.current_principal > 0
     && Number.isFinite(amount)
@@ -87,12 +113,14 @@ export function LoanPaymentModal({ loan: loanRow, onClose, onLoanUpdated }) {
     try {
       const { data: updatedData } = await api.post(`/loans/${loanRow.id}/renewal`, {
         payment_amount: amount,
+        payment_date: paymentDate,
         payment_method: paymentMethod,
         reference_number: referenceNumber.trim(),
         idempotency_key: crypto.randomUUID()
       });
       setData(updatedData);
       setPaymentAmount("");
+      fullPaymentSelected.current = false;
       setReferenceNumber("");
       onLoanUpdated(updatedData.loan);
       toast.success(updatedData.preview.current_principal === 0
@@ -145,13 +173,21 @@ export function LoanPaymentModal({ loan: loanRow, onClose, onLoanUpdated }) {
                 <div className="rounded-2xl border border-slate-200 bg-white p-4">
                   <h4 className="mb-3 text-xs font-extrabold uppercase tracking-[0.12em] text-slate-500">Amount breakdown</h4>
                   <div className="space-y-3 text-sm">
-                    <div className="flex justify-between gap-3 text-slate-600"><span>Regular interest accrued</span><strong className="text-slate-800">{money(preview.regular_interest)}</strong></div>
+                    <div className="flex justify-between gap-3 text-slate-600">
+                      <span>
+                        <span className="block">Regular interest accrued</span>
+                        <span className="mt-0.5 block text-[10px] text-slate-400">From {dateText(preview.period_start_date)} through {dateText(regularInterestEndDate)}</span>
+                      </span>
+                      <strong className="shrink-0 text-slate-800">{money(preview.regular_interest)}</strong>
+                    </div>
+                    <div className="flex justify-between gap-3 text-xs text-slate-500"><span>Interest rate / frequency</span><strong>{rateText(loan.interest_rate)} / {String(loan.interest_frequency || "").replaceAll("_", " ")}</strong></div>
                     <div className="flex justify-between gap-3 text-slate-600"><span>Overdue interest / late fee</span><strong className="text-rose-700">{money(preview.late_payment_fee)}</strong></div>
                     <div className="flex justify-between gap-3 text-xs text-slate-500"><span>Saved late-payment rate</span><strong>{rateText(loan.late_payment_interest_rate)}</strong></div>
                     <div className="flex justify-between gap-3 border-t border-slate-100 pt-3 text-slate-600"><span>Total interest and late fee</span><strong className="text-slate-800">{money(preview.accrued_interest)}</strong></div>
+                    <div className="flex justify-between gap-3 text-slate-600"><span>Principal after interest</span><strong className="text-slate-800">{money(preview.current_principal - principalReduction)}</strong></div>
                   </div>
                   <div className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-[#064A41] px-4 py-3 text-white">
-                    <span className="text-sm font-bold">Total due</span>
+                    <span className="text-sm font-bold">Total due on {dateText(preview.renewal_date)}</span>
                     <strong className="text-lg font-black tabular-nums">{money(preview.total_due)}</strong>
                   </div>
                   <p className="mt-3 text-[11px] leading-relaxed text-slate-500">Overdue extra interest uses the loan&apos;s saved late-payment rate. Total due is principal plus accrued interest and overdue charges; processing and other charges are not included.</p>
@@ -164,10 +200,15 @@ export function LoanPaymentModal({ loan: loanRow, onClose, onLoanUpdated }) {
                     <h3 className="text-base font-extrabold text-slate-800">Record a payment</h3>
                     <p className="mt-1 text-xs text-slate-500">Enter the amount received and payment details.</p>
                   </div>
-                  <label className="block text-sm font-bold text-slate-700">Payable amount
+                  <label className="block text-sm font-bold text-slate-700">Payment date
+                    <input type="date" lang="en-GB" value={paymentDate} min={minimumPaymentDate(loan)} onChange={(event) => { setPreviewLoading(true); setPreviewError(""); setPaymentDate(event.target.value); }} disabled={saving} required className="mt-1.5 min-h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-sm outline-none transition focus:border-[#008577] focus:ring-4 focus:ring-emerald-700/10" />
+                    <span className="mt-1 block text-[11px] font-medium text-slate-500">DD-MM-YYYY: {dateText(paymentDate)}</span>
+                  </label>
+                  <label className="block text-sm font-bold text-slate-700">
+                    <span className="flex items-center justify-between gap-2"><span>Payable amount</span><button type="button" onClick={() => { fullPaymentSelected.current = true; setPaymentAmount(preview.total_due.toFixed(2)); }} disabled={loan.loan_status !== "Active" || saving || previewLoading} className="text-xs font-bold text-[#087263] hover:text-[#064A41] disabled:opacity-50">Full payment · {money(preview.total_due)}</button></span>
                     <span className="mt-1.5 flex min-h-14 items-center rounded-xl border border-slate-200 bg-white px-4 shadow-sm transition focus-within:border-[#008577] focus-within:ring-4 focus-within:ring-emerald-700/10">
                       <span className="mr-2 text-lg font-bold text-[#087263]">₹</span>
-                      <input type="number" inputMode="decimal" min="0.01" max={preview.total_due} step="0.01" value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} disabled={loan.loan_status !== "Active" || saving} placeholder="Enter amount received" className="w-full border-0 bg-transparent text-base font-extrabold tabular-nums text-slate-800 outline-none placeholder:text-sm placeholder:font-medium placeholder:text-slate-400" />
+                      <input type="number" inputMode="decimal" min="0.01" max={preview.total_due} step="0.01" value={paymentAmount} onChange={(event) => { fullPaymentSelected.current = false; setPaymentAmount(event.target.value); }} disabled={loan.loan_status !== "Active" || saving} placeholder="Enter amount received" className="w-full border-0 bg-transparent text-base font-extrabold tabular-nums text-slate-800 outline-none placeholder:text-sm placeholder:font-medium placeholder:text-slate-400" />
                     </span>
                     <span className="mt-1.5 block text-[11px] font-medium text-slate-500">Minimum payment: {money(preview.minimum_payment)} <span className="px-1 text-slate-300">·</span> Maximum: {money(preview.total_due)}</span>
                   </label>
@@ -179,13 +220,14 @@ export function LoanPaymentModal({ loan: loanRow, onClose, onLoanUpdated }) {
                   <label className="block text-sm font-bold text-slate-700">Reference number <span className="font-normal text-slate-400">(optional)</span>
                     <input value={referenceNumber} onChange={(event) => setReferenceNumber(event.target.value)} maxLength={100} disabled={saving} placeholder="Enter transaction or receipt reference" className="mt-1.5 min-h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 shadow-sm outline-none transition placeholder:font-normal placeholder:text-slate-400 focus:border-[#008577] focus:ring-4 focus:ring-emerald-700/10" />
                   </label>
-                  <div className="rounded-xl border border-amber-200/80 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">Any amount above the minimum interest payment reduces the principal. Remaining balance earns interest at the saved rate for the next 11 months.</div>
+                  <div className="rounded-xl border border-amber-200/80 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">Any amount above the minimum interest payment reduces the principal. Remaining balance earns interest at the saved rate until the next maturity date.</div>
                   {paymentAmount && Number.isFinite(amount) && amount > 0 && <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3.5 text-xs">
                     <p className="mb-1 font-extrabold uppercase tracking-wide text-emerald-800">Payment allocation preview</p>
                     <p className="flex justify-between gap-2 text-slate-600"><span>Interest covered</span><strong>{money(Math.min(amount, preview.accrued_interest))}</strong></p>
                     <p className="flex justify-between gap-2 text-slate-600"><span>Principal reduction</span><strong>{money(principalReduction)}</strong></p>
                     <p className="flex justify-between gap-2 border-t border-emerald-200 pt-2 font-extrabold text-[#064A41]"><span>Principal after payment</span><strong>{money(preview.current_principal - principalReduction)}</strong></p>
                   </div>}
+                  {previewError && <p role="alert" className="text-xs font-semibold text-rose-700">{previewError}</p>}
                   <button type="submit" disabled={!canPay || saving} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-4 py-3 text-sm font-extrabold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50">
                     {saving ? "Saving payment..." : <><FiRefreshCw /> Record Payment &amp; Renew</>}
                   </button>
@@ -212,6 +254,7 @@ export default function LoanRenewal() {
   const [statusFilter, setStatusFilter] = useState("All");
   const [viewMode, setViewMode] = useState("table");
   const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentDate, setPaymentDate] = useState(() => localDateKey(new Date()));
   const [paymentMethod, setPaymentMethod] = useState("Cash");
   const [referenceNumber, setReferenceNumber] = useState("");
   const [loading, setLoading] = useState(true);
@@ -224,27 +267,29 @@ export default function LoanRenewal() {
   const [reviewActionNotes, setReviewActionNotes] = useState("");
   const [dateRange, setDateRange] = useState({ preset: "all", startDate: "", endDate: "" });
   const [paymentLoan, setPaymentLoan] = useState(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
+  const [previewErrorLoanId, setPreviewErrorLoanId] = useState("");
+  const detailLoanId = useRef(null);
+  const fullPaymentSelected = useRef(false);
 
   useEffect(() => {
+    if (id) return undefined;
     let active = true;
     setLoading(true);
-    const request = id
-      ? api.get(`/loans/${id}/renewal`).then(({ data }) => {
-        if (active) setRenewalData(data);
-      })
-      : api.get("/loans", {
-        params: { startDate: dateRange.startDate, endDate: dateRange.endDate }
-      }).then(({ data }) => {
-        if (!Array.isArray(data)) throw new Error("The server returned an invalid loan list.");
-        if (active) {
-          setLoans(data.filter((loan) =>
-            ["Active", "Suspended"].includes(loan.loan_status)
-            && loan.release_status !== "Released"
-            && Number(loan.outstanding_principal ?? loan.principal_amount) > 0
-          ));
-        }
-      });
-    request.catch((error) => {
+    detailLoanId.current = null;
+    api.get("/loans", {
+      params: { startDate: dateRange.startDate, endDate: dateRange.endDate }
+    }).then(({ data }) => {
+      if (!Array.isArray(data)) throw new Error("The server returned an invalid loan list.");
+      if (active) {
+        setLoans(data.filter((loan) =>
+          ["Active", "Suspended"].includes(loan.loan_status)
+          && loan.release_status !== "Released"
+          && Number(loan.outstanding_principal ?? loan.principal_amount) > 0
+        ));
+      }
+    }).catch((error) => {
       console.error("Failed to load loan renewal data:", error);
       if (active) toast.error(error.response?.data?.message || error.message || "Could not load loan renewal data.");
     }).finally(() => {
@@ -253,21 +298,58 @@ export default function LoanRenewal() {
     return () => { active = false; };
   }, [id, dateRange.startDate, dateRange.endDate]);
 
+  useEffect(() => {
+    if (!id) return undefined;
+    let active = true;
+    const newLoan = detailLoanId.current !== String(id);
+    detailLoanId.current = String(id);
+    if (newLoan) fullPaymentSelected.current = false;
+    api.get(`/loans/${id}/renewal`, { params: { payment_date: paymentDate } })
+      .then(({ data }) => {
+        if (!active) return;
+        setRenewalData(data);
+        setPreviewError("");
+        setPreviewErrorLoanId("");
+        if (newLoan) setPaymentAmount("");
+        else if (fullPaymentSelected.current) setPaymentAmount(data.preview.total_due.toFixed(2));
+      })
+      .catch((error) => {
+        console.error("Failed to load loan payment preview:", error);
+        if (!active) return;
+        const message = error.response?.data?.message || error.message || "Could not update the payment preview.";
+        setPreviewError(message);
+        setPreviewErrorLoanId(String(id));
+        toast.error(message);
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+          setPreviewLoading(false);
+        }
+      });
+    return () => { active = false; };
+  }, [id, paymentDate]);
+
   const loan = renewalData?.loan;
+  const renewalDataMatches = Boolean(loan && String(loan.id) === String(id));
+  const currentPreviewError = previewErrorLoanId === String(id) ? previewError : "";
+  const loanId = loan?.id;
+  const loanNumber = loan?.loan_number;
   useEffect(() => {
-    if (!loan) return;
+    if (!loanId) return;
     setCustomerMessage(
-      `Your loan ${loan.loan_number} has reached its 15-month review date. Please contact Sri Golds to discuss payment or renewal options. Any further action will follow your loan agreement and applicable process.`
+      `Your loan ${loanNumber} has reached its 15-month review date. Please contact Sri Golds to discuss payment or renewal options. Any further action will follow your loan agreement and applicable process.`
     );
-  }, [loan?.id, loan?.loan_number]);
+  }, [loanId, loanNumber]);
+  const goldImageUrl = loan?.gold_image_url;
   useEffect(() => {
-    if (!loan?.gold_image_url) {
+    if (!goldImageUrl) {
       setGoldImage("");
       return undefined;
     }
     let active = true;
     let objectUrl = "";
-    getPrivateFile(loan.gold_image_url, { responseType: "blob" })
+    getPrivateFile(goldImageUrl, { responseType: "blob" })
       .then(({ data }) => {
         if (!active) return;
         objectUrl = URL.createObjectURL(data);
@@ -281,7 +363,7 @@ export default function LoanRenewal() {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [loan?.gold_image_url]);
+  }, [goldImageUrl]);
 
   const filteredLoans = loans.filter((item) => {
     const query = search.trim().toLowerCase();
@@ -311,6 +393,9 @@ export default function LoanRenewal() {
   const canRenew = Boolean(
     loan
     && preview
+    && preview.renewal_date === paymentDate
+    && !previewLoading
+    && !previewError
     && preview.current_principal > 0
     && loan.loan_status === "Active"
     && Number.isFinite(amount)
@@ -326,12 +411,14 @@ export default function LoanRenewal() {
     try {
       const { data } = await api.post(`/loans/${id}/renewal`, {
         payment_amount: amount,
+        payment_date: paymentDate,
         payment_method: paymentMethod,
         reference_number: referenceNumber.trim(),
         idempotency_key: crypto.randomUUID()
       });
       setRenewalData(data);
       setPaymentAmount("");
+      fullPaymentSelected.current = false;
       setReferenceNumber("");
       if (data.preview.current_principal === 0) {
         toast.success("Loan paid in full. Complete and record the gold release.");
@@ -511,9 +598,9 @@ export default function LoanRenewal() {
     );
   }
 
-  if (loading) return <main className="p-6 text-sm text-slate-500">Loading renewal details...</main>;
-  if (!renewalData || !loan) {
-    return <main className="space-y-3 p-6"><p className="text-sm text-slate-600">Loan renewal details could not be loaded.</p><Link to="/admin/loans/loanreniwel" className="inline-flex items-center gap-2 text-sm font-semibold text-[#008577]"><FiArrowLeft /> Loan Renewal</Link></main>;
+  if (loading || (!renewalDataMatches && !currentPreviewError)) return <main className="p-6 text-sm text-slate-500">Loading renewal details...</main>;
+  if (!renewalDataMatches) {
+    return <main className="space-y-3 p-6"><p role="alert" className="text-sm text-slate-600">{currentPreviewError || "Loan renewal details could not be loaded."}</p><Link to="/admin/loans/loanreniwel" className="inline-flex items-center gap-2 text-sm font-semibold text-[#008577]"><FiArrowLeft /> Loan Renewal</Link></main>;
   }
 
   const address = [loan.customer_address, loan.customer_city, loan.customer_district, loan.customer_state, loan.customer_pincode].filter(Boolean).join(", ");
@@ -681,10 +768,16 @@ export default function LoanRenewal() {
                 </div>
               ) : (
                 <>
-              <label className="block text-sm font-semibold text-slate-700">Payable amount
+              <label className="block text-sm font-semibold text-slate-700">Payment date
+                <input type="date" lang="en-GB" value={paymentDate} min={minimumPaymentDate(loan)} onChange={(event) => { setPreviewLoading(true); setPreviewError(""); setPreviewErrorLoanId(""); setPaymentDate(event.target.value); }} disabled={saving} required
+                  className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 outline-none focus:border-[#008577]" />
+                <span className="mt-1 block text-[11px] font-medium text-slate-500">DD-MM-YYYY: {dateText(paymentDate)}</span>
+              </label>
+              <label className="block text-sm font-semibold text-slate-700">
+                <span className="flex items-center justify-between gap-2"><span>Payable amount</span><button type="button" onClick={() => { fullPaymentSelected.current = true; setPaymentAmount(preview.total_due.toFixed(2)); }} disabled={!active || saving || previewLoading} className="text-xs font-bold text-[#087263] hover:text-[#064A41] disabled:opacity-50">Full payment · {money(preview.total_due)}</button></span>
                 <span className="mt-1.5 flex min-h-12 items-center rounded-xl border border-slate-200 bg-white px-3 focus-within:border-[#008577] focus-within:ring-4 focus-within:ring-emerald-700/10">
                   <span className="mr-2 text-slate-400">₹</span>
-                  <input type="number" inputMode="decimal" min="0.01" max={preview.total_due} step="0.01" value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} disabled={!active || saving}
+                  <input type="number" inputMode="decimal" min="0.01" max={preview.total_due} step="0.01" value={paymentAmount} onChange={(event) => { fullPaymentSelected.current = false; setPaymentAmount(event.target.value); }} disabled={!active || saving}
                     placeholder="Enter amount received" className="w-full border-0 bg-transparent text-sm font-bold text-slate-800 outline-none" />
                 </span>
               </label>
@@ -699,8 +792,9 @@ export default function LoanRenewal() {
                   className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-200 px-3 text-sm font-normal text-slate-700 outline-none focus:border-[#008577]" />
               </label>
               <div className="rounded-xl border border-amber-100 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
-                Minimum interest payment: <strong>{money(preview.minimum_payment)}</strong>. Any extra payment reduces the principal; remaining balance earns interest at the saved rate for the next 11 months.
+                Minimum interest payment: <strong>{money(preview.minimum_payment)}</strong>. Any extra payment reduces the principal; remaining balance earns interest at the saved rate until {dateText(preview.next_maturity_date)}.
               </div>
+              {previewError && <p role="alert" className="text-xs font-semibold text-rose-700">{previewError}</p>}
               {paymentAmount && Number.isFinite(amount) && amount > 0 && (
                 <div className="space-y-1 rounded-xl border border-emerald-100 bg-emerald-50/70 p-3 text-xs">
                   <p className="flex justify-between gap-2 text-slate-600"><span>Interest covered</span><strong>{money(Math.min(amount, preview.accrued_interest))}</strong></p>

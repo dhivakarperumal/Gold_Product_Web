@@ -699,7 +699,7 @@ export default function CreateLoan() {
         if (requestedAmount > latestAvailableBalance + 0.001) {
           const message = `Loan amount exceeds available funds (${formatLoanCurrency(latestAvailableBalance)}).`;
           setLoanAmountError(message);
-          toast.error(message);
+          toast.error(message, { position: "top-center", duration: 5000 });
           return;
         }
       }
@@ -743,10 +743,12 @@ export default function CreateLoan() {
       navigate(`/admin/loans/details/${response.data.id}`);
     } catch (error) {
       console.error(loanRecord ? "Failed to update loan:" : "Failed to create loan:", error);
+      let message = error.response?.data?.message || `Could not ${loanRecord ? "update" : "create"} loan. Please try again.`;
       if (!loanRecord && error.response?.status === 409 && error.response?.data?.available_balance != null) {
-        setLoanAmountError(error.response?.data?.message || "Insufficient available funds.");
+        message = `Loan amount exceeds available funds (${formatLoanCurrency(error.response.data.available_balance)}).`;
+        setLoanAmountError(message);
       }
-      toast.error(error.response?.data?.message || `Could not ${loanRecord ? "update" : "create"} loan. Please try again.`);
+      toast.error(message, { position: "top-center", duration: 5000 });
     } finally {
       setSaving(false);
     }

@@ -507,6 +507,25 @@ function asDateString(value) {
   return String(value || '').slice(0, 10);
 }
 
+function isValidDateString(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value;
+}
+
+function validateLoanPaymentDate(loan, value) {
+  const paymentDate = asDateString(value);
+  const loanDate = asDateString(loan.loan_date);
+  const periodStartDate = asDateString(loan.interest_calculation_start_date) || loanDate;
+  const earliestDate = [loanDate, periodStartDate].filter(Boolean).sort().pop();
+  if (!isValidDateString(paymentDate) || (earliestDate && paymentDate < earliestDate)) {
+    const error = new Error('Payment date cannot be before the loan date or most recent payment date');
+    error.code = 'INVALID_LOAN_PAYMENT_DATE';
+    throw error;
+  }
+  return paymentDate;
+}
+
 function dateAtUtc(value) {
   const text = asDateString(value);
   const [year, month, day] = text.split('-').map(Number);
@@ -531,6 +550,18 @@ function addMonths(value, months) {
   const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
   date.setUTCDate(Math.min(day, lastDay));
   return date.toISOString().slice(0, 10);
+}
+
+function addLoanTerm(paymentDate, periodStartDate, maturityDate) {
+  if (!periodStartDate || !maturityDate || maturityDate <= periodStartDate) return null;
+  const start = dateAtUtc(periodStartDate);
+  const end = dateAtUtc(maturityDate);
+  let fullMonths = (end.getUTCFullYear() - start.getUTCFullYear()) * 12
+    + end.getUTCMonth() - start.getUTCMonth();
+  while (fullMonths > 0 && addMonths(periodStartDate, fullMonths) > maturityDate) fullMonths -= 1;
+  const wholeMonthDate = addMonths(periodStartDate, fullMonths);
+  const remainingDays = daysBetween(wholeMonthDate, maturityDate);
+  return addDays(addMonths(paymentDate, fullMonths), remainingDays);
 }
 
 function isLoanReviewDue(loan, today) {
@@ -618,8 +649,9 @@ function maturityInterestSnapshot(loan) {
 }
 
 function makeRenewalPreview(loan, renewalDate) {
+  renewalDate = validateLoanPaymentDate(loan, renewalDate);
   const principal = Number(loan.outstanding_principal ?? loan.principal_amount);
-  const periodStartDate = asDateString(loan.interest_calculation_start_date);
+  const periodStartDate = asDateString(loan.interest_calculation_start_date) || asDateString(loan.loan_date);
   const maturityDate = asDateString(loan.maturity_date);
   const regularInterestEnd = maturityDate && maturityDate < renewalDate ? maturityDate : renewalDate;
   const regularInterest = calculateRenewalInterest(
@@ -643,7 +675,7 @@ function makeRenewalPreview(loan, renewalDate) {
     accrued_interest: accruedInterest,
     total_due: Math.round((principal + accruedInterest) * 100) / 100,
     minimum_payment: accruedInterest,
-    next_maturity_date: addMonths(renewalDate, 11)
+    next_maturity_date: addLoanTerm(renewalDate, periodStartDate, maturityDate)
   };
 }
 
@@ -662,7 +694,7 @@ function allocateRenewalPayment(preview, paymentAmount) {
   };
 }
 
-async function getLoanRenewal(id, ownerShopId) {
+async function getLoanRenewal(id, ownerShopId, paymentDate) {
   const connection = await pool.getConnection();
   try {
     const [[dateRow]] = await connection.query(
@@ -670,6 +702,7 @@ async function getLoanRenewal(id, ownerShopId) {
     );
     const loan = await getLoanById(id, ownerShopId);
     if (!loan) return null;
+    const renewalDate = validateLoanPaymentDate(loan, paymentDate || dateRow.renewal_date);
     const [history] = await connection.execute(
       `SELECT id, renewal_date, period_start_date, previous_maturity_date, new_maturity_date,
         payment_amount, interest_paid, late_payment_fee, principal_paid, principal_before, principal_after,
@@ -680,7 +713,7 @@ async function getLoanRenewal(id, ownerShopId) {
     const reviewActions = await getLoanReviewActionsFrom(connection, id);
     return {
       loan,
-      preview: makeRenewalPreview(loan, dateRow.renewal_date),
+      preview: makeRenewalPreview(loan, renewalDate),
       history,
       reviewActions
     };
@@ -816,6 +849,7 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerSh
   const renewalDetails = {
     payment_method: paymentDetails?.payment_method || 'Cash',
     reference_number: paymentDetails?.reference_number || null,
+    payment_date: paymentDetails?.payment_date || null,
     idempotency_key: paymentDetails?.idempotency_key || crypto.randomUUID(),
     created_by_user_id: paymentDetails?.created_by_user_id || null,
     admin_name: paymentDetails?.admin_name || null
@@ -849,7 +883,8 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerSh
     const [[dateRow]] = await connection.query(
       "SELECT DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS renewal_date"
     );
-    const preview = makeRenewalPreview(loan, dateRow.renewal_date);
+    const renewalDate = validateLoanPaymentDate(loan, renewalDetails.payment_date || dateRow.renewal_date);
+    const preview = makeRenewalPreview(loan, renewalDate);
     const amount = Math.round(Number(paymentAmount) * 100) / 100;
     if (loan.release_status === 'Released') {
       const error = new Error('Gold has already been released and this loan is completed');
