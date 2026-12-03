@@ -82,16 +82,18 @@
   overflow: hidden;
 }
 
+.loan-sticker-shop,
 .loan-sticker-number,
 .loan-sticker-customer,
 .loan-sticker-line {
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.15;
+  line-height: 1;
   white-space: nowrap;
 }
 
+.loan-sticker-shop,
 .loan-sticker-number,
 .loan-sticker-customer {
   font-size: 9pt;

@@ -29,10 +29,10 @@ function stickerCss(width, height, paper) {
     .loan-sticker-sheet{display:grid;width:100%;grid-template-columns:${paper === "a4" ? `repeat(auto-fill,${width}mm)` : `${width}mm`};gap:2mm;align-content:start}
     .loan-sticker-card{position:relative;display:flex;align-items:center;gap:2mm;width:${width}mm;height:${height}mm;overflow:hidden;padding:2.5mm;border:0.25mm solid #cbd5e1;border-radius:1.5mm;background:#fff;color:#111;break-inside:avoid;page-break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .loan-sticker-copy{display:flex;min-width:0;flex:1;flex-direction:column;justify-content:center;gap:.8mm;overflow:hidden}
-    .loan-sticker-number,.loan-sticker-customer,.loan-sticker-line{display:block;max-width:100%;margin:0;padding:0;overflow:hidden;text-overflow:ellipsis;line-height:1.15;white-space:nowrap}
+    .loan-sticker-shop,.loan-sticker-number,.loan-sticker-customer,.loan-sticker-line{display:block;max-width:100%;margin:0;padding:0;overflow:hidden;text-overflow:ellipsis;line-height:1;white-space:nowrap}
     .loan-sticker-dates{display:flex;justify-content:flex-start;gap:2mm}
     .loan-sticker-label{color:#111;font-weight:800}
-    .loan-sticker-number,.loan-sticker-customer{font-size:9pt}
+    .loan-sticker-shop,.loan-sticker-number,.loan-sticker-customer{font-size:9pt}
     .loan-sticker-line{font-size:9pt}
     @media print{html,body{width:auto}.loan-sticker-sheet{gap:2mm}.loan-sticker-card{margin:0}}
   `;
@@ -40,6 +40,7 @@ function stickerCss(width, height, paper) {
 
 export default function LoanStickerPrint({ onClose, standalone = false }) {
   const [loans, setLoans] = useState([]);
+  const [shopNames, setShopNames] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [mode, setMode] = useState("customer");
@@ -60,6 +61,22 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
         const { data } = await api.get("/loans");
         if (!Array.isArray(data)) throw new Error("The server returned an invalid loan list.");
         if (active) setLoans(data);
+        const { data: firstPage } = await api.get("/reports", {
+          params: { type: "all", page: 1, pageSize: 100 }
+        });
+        if (!Array.isArray(firstPage?.rows)) throw new Error("The server returned invalid shop names for loans.");
+        const pages = [firstPage];
+        const totalPages = Number(firstPage.pagination?.totalPages) || 1;
+        if (totalPages > 1) {
+          const remainingPages = await Promise.all(Array.from({ length: totalPages - 1 }, (_, index) =>
+            api.get("/reports", { params: { type: "all", page: index + 2, pageSize: 100 } })
+          ));
+          pages.push(...remainingPages.map((response) => response.data));
+        }
+        const names = Object.fromEntries(pages.flatMap((page) => page.rows || [])
+          .filter((loan) => loan.id != null && loan.shop_name)
+          .map((loan) => [String(loan.id), loan.shop_name]));
+        if (active) setShopNames(names);
       } catch (requestError) {
         console.error("Loan stickers could not be loaded:", requestError);
         if (active) setError(requestError.response?.data?.message || requestError.message || "Unable to load loans.");
@@ -162,6 +179,7 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
         const padding = Math.max(2, Math.min(3, height * 0.075));
         const copyWidth = width - padding * 2;
         const lines = [
+          { size: 9, parts: [{ text: "Shop Name:", bold: true }, { text: ` ${loan.shop_name || loan.gold_shop_name || shopNames[String(loan.id)] || "—"}` }] },
           { size: 9, parts: [{ text: "Loan No:", bold: true }, { text: ` ${loan.loan_number || loan.id}` }] },
           { size: 9, parts: [{ text: "Name:", bold: true }, { text: ` ${loan.customer_name || "Unknown customer"}` }] },
           { size: 9, parts: [{ text: "Phone:", bold: true }, { text: ` ${loan.customer_mobile || "—"}` }] },
@@ -178,7 +196,7 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
           for (const part of line.parts) {
             doc.setFont("helvetica", part.bold ? "bold" : "normal");
             doc.setFontSize(line.size);
-            doc.setTextColor(...(part.bold ? [7, 94, 78] : [20, 20, 20]));
+            doc.setTextColor(17, 17, 17);
             const availableWidth = Math.max(0, copyWidth - (textX - (x + padding)));
             const wrapped = doc.splitTextToSize(part.text, availableWidth);
             const text = wrapped[0] || "";
@@ -203,6 +221,7 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
   const stickerMarkup = (loan, index) => (
     <article className="loan-sticker-card" data-loan-sticker={loan.id} key={`${loan.id}-${index}`} style={{ width: `${width}mm`, height: `${height}mm` }}>
       <div className="loan-sticker-copy">
+        <p className="loan-sticker-shop"><strong className="loan-sticker-label">Shop Name:</strong> {loan.shop_name || loan.gold_shop_name || shopNames[String(loan.id)] || "—"}</p>
         <p className="loan-sticker-number"><strong className="loan-sticker-label">Loan No:</strong> {loan.loan_number || loan.id}</p>
         <p className="loan-sticker-customer"><strong className="loan-sticker-label">Name:</strong> {loan.customer_name || "Unknown customer"}</p>
         <p className="loan-sticker-line"><strong className="loan-sticker-label">Phone:</strong> {loan.customer_mobile || "—"}</p>
