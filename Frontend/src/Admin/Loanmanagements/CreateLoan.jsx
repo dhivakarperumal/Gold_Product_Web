@@ -359,9 +359,12 @@ export default function CreateLoan() {
           throw new Error("The server returned invalid customer or interest-method data.");
         }
         setCustomers(customerResponse.data);
-        setInterestTypes(interestResponse.data.filter((type) => (
-          type.enabled || (loanResponse && type.type_key === loanResponse.data.interest_type)
-        )));
+        const availableInterestTypes = loanResponse
+          ? interestResponse.data.filter((type) => (
+            type.enabled || type.type_key === loanResponse.data.interest_type
+          ))
+          : interestResponse.data.filter((type) => type.enabled && type.type_key === "simple");
+        setInterestTypes(availableInterestTypes);
         if (!loanResponse) {
           setLoanRecord(null);
           setCustomer(null);
@@ -373,7 +376,7 @@ export default function CreateLoan() {
           setOtherJewelleryType("");
           setForm({
             ...initialLoan(),
-            interest_type: interestResponse.data.find((type) => type.enabled)?.type_key || ""
+            interest_type: availableInterestTypes[0]?.type_key || ""
           });
           if (preselectedCustomerId) {
             const customerDetails = customerResponse.data.find(
@@ -1065,7 +1068,7 @@ export default function CreateLoan() {
           </div>
           {!loadingCustomers && interestTypes.length === 0 && (
             <p className="mt-4 rounded-lg bg-rose-50 p-3 text-xs text-rose-700">
-              No interest methods are enabled. An administrator must enable at least one in Interest Management before creating a loan.
+              Simple Interest is not enabled. An administrator must enable it in Interest Management before creating a loan.
             </p>
           )}
           {(form.interest_type === "slab_based" || form.interest_type === "custom") && (
