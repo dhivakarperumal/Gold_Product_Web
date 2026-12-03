@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Download, LoaderCircle, Printer, Search, X } from "lucide-react";
 import { toast } from "react-hot-toast";
 import api from "../../api";
-import { useAuth } from "../../PrivateRouter/AuthContext";
 import "./LoanStickerPrint.css";
 
 const dateText = (value) => {
@@ -30,8 +29,7 @@ function stickerCss(width, height, paper) {
     .loan-sticker-sheet{display:grid;width:100%;grid-template-columns:${paper === "a4" ? `repeat(auto-fill,${width}mm)` : `${width}mm`};gap:2mm;align-content:start}
     .loan-sticker-card{position:relative;display:flex;align-items:center;gap:2mm;width:${width}mm;height:${height}mm;overflow:hidden;padding:2.5mm;border:0.25mm solid #174b3e;border-radius:1.5mm;background:#fff;color:#111;break-inside:avoid;page-break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .loan-sticker-copy{display:flex;min-width:0;flex:1;flex-direction:column;justify-content:center;gap:.65mm;overflow:hidden}
-    .loan-sticker-shop,.loan-sticker-number,.loan-sticker-customer,.loan-sticker-line{display:block;max-width:100%;margin:0;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .loan-sticker-shop{color:#075e4e;font-size:7.5pt;font-weight:800}
+    .loan-sticker-number,.loan-sticker-customer,.loan-sticker-line{display:block;max-width:100%;margin:0;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .loan-sticker-number{color:#075e4e;font-size:8.5pt;font-weight:800}
     .loan-sticker-customer{font-size:8.5pt;font-weight:800}
     .loan-sticker-line{font-size:7pt;line-height:1.15}
@@ -40,12 +38,9 @@ function stickerCss(width, height, paper) {
 }
 
 export default function LoanStickerPrint({ onClose, standalone = false }) {
-  const { user } = useAuth();
   const [loans, setLoans] = useState([]);
-  const [shopNames, setShopNames] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [shopWarning, setShopWarning] = useState("");
   const [mode, setMode] = useState("customer");
   const [customerId, setCustomerId] = useState("");
   const [search, setSearch] = useState("");
@@ -64,25 +59,6 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
         const { data } = await api.get("/loans");
         if (!Array.isArray(data)) throw new Error("The server returned an invalid loan list.");
         if (active) setLoans(data);
-        try {
-          const first = await api.get("/reports", { params: { type: "all", page: 1, pageSize: 100 } });
-          const pages = [first.data];
-          const totalPages = Number(first.data?.pagination?.totalPages) || 1;
-          if (!Array.isArray(first.data?.rows)) throw new Error("The server returned invalid shop names for loans.");
-          if (totalPages > 1) {
-            const remaining = await Promise.all(Array.from({ length: totalPages - 1 }, (_, index) =>
-              api.get("/reports", { params: { type: "all", page: index + 2, pageSize: 100 } })
-            ));
-            pages.push(...remaining.map((response) => response.data));
-          }
-          const names = Object.fromEntries(pages.flatMap((page) => page.rows || [])
-            .filter((loan) => loan.id != null && loan.shop_name)
-            .map((loan) => [String(loan.id), loan.shop_name]));
-          if (active) setShopNames(names);
-        } catch (requestError) {
-          console.error("Gold shop names could not be loaded for loan stickers:", requestError);
-          if (active) setShopWarning("Shop names could not be loaded; stickers will use the default shop label.");
-        }
       } catch (requestError) {
         console.error("Loan stickers could not be loaded:", requestError);
         if (active) setError(requestError.response?.data?.message || requestError.message || "Unable to load loans.");
@@ -125,8 +101,6 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
   }, [loans, selectedIds]);
   const allVisibleSelected = visibleLoans.length > 0
     && visibleLoans.every((loan) => selectedIds.includes(String(loan.id)));
-  const shopName = user?.shop_name || user?.gold_shop_name || "Gold Shop";
-
   const changeMode = (nextMode) => {
     setMode(nextMode);
     setSearch("");
@@ -186,16 +160,12 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
         const y = paper === "a4" ? margin + Math.floor(position / columns) * (height + gap) : 0;
         const padding = Math.max(2, Math.min(3, height * 0.075));
         const copyWidth = width - padding * 2;
-        const shop = loan.shop_name || loan.gold_shop_name || shopNames[String(loan.id)] || shopName;
         const lines = [
-          { text: shop, size: 7, bold: true, color: [7, 94, 78] },
           { text: `Loan: ${loan.loan_number || loan.id}`, size: 8.2, bold: true, color: [7, 94, 78] },
           { text: loan.customer_name || "Unknown customer", size: 8.2, bold: true },
           { text: `Mobile: ${loan.customer_mobile || "—"}` },
-          { text: `${dateText(loan.loan_date)} · ${loan.jewellery_type || loan.metal_type || "Jewellery"}` },
-          { text: `Gross ${loan.gross_weight ?? "—"} g · Net ${loan.net_gold_weight ?? "—"} g` },
-          { text: `Amount: ${moneyText(loan.principal_amount)}` },
-          { text: `Due: ${dateText(loan.maturity_date)}` }
+          { text: `Start Date: ${dateText(loan.loan_date)}` },
+          { text: `End Date: ${dateText(loan.maturity_date)}` }
         ];
         let textY = y + padding + 2;
         for (const line of lines) {
@@ -222,14 +192,11 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
   const stickerMarkup = (loan, index) => (
     <article className="loan-sticker-card" data-loan-sticker={loan.id} key={`${loan.id}-${index}`} style={{ width: `${width}mm`, height: `${height}mm` }}>
       <div className="loan-sticker-copy">
-        <p className="loan-sticker-shop">{loan.shop_name || loan.gold_shop_name || shopNames[String(loan.id)] || shopName}</p>
         <p className="loan-sticker-number">Loan: {loan.loan_number || loan.id}</p>
         <p className="loan-sticker-customer">{loan.customer_name || "Unknown customer"}</p>
         <p className="loan-sticker-line">Mobile: {loan.customer_mobile || "—"}</p>
-        <p className="loan-sticker-line">Date: {dateText(loan.loan_date)} · {loan.jewellery_type || loan.metal_type || "Jewellery"}</p>
-        <p className="loan-sticker-line">Gross: {loan.gross_weight ?? "—"} g · Net: {loan.net_gold_weight ?? "—"} g</p>
-        <p className="loan-sticker-line">Loan: {moneyText(loan.principal_amount)}</p>
-        <p className="loan-sticker-line">Due: {dateText(loan.maturity_date)}</p>
+        <p className="loan-sticker-line">Start Date: {dateText(loan.loan_date)}</p>
+        <p className="loan-sticker-line">End Date: {dateText(loan.maturity_date)}</p>
       </div>
     </article>
   );
@@ -291,8 +258,6 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
           </label>
           <button type="button" disabled={loading || visibleLoans.length === 0} onClick={toggleVisible} className="rounded-lg border border-emerald-800 px-3 py-2 text-xs font-bold text-emerald-900 disabled:opacity-40">{allVisibleSelected ? "Deselect All" : "Select All"}</button>
         </div>
-
-        {shopWarning && <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{shopWarning}</p>}
 
         <div className="max-h-64 overflow-auto rounded-xl border border-slate-200">
           {loading ? <div className="flex items-center justify-center gap-2 p-8 text-sm text-slate-500"><LoaderCircle className="animate-spin" size={18} /> Loading loans...</div>
