@@ -585,15 +585,9 @@ export default function CreateLoan() {
     const { name, value } = event.target;
     setForm((current) => {
       if (name === "loan_date") {
-        const interestStartDate = current.interest_calculation_start_date === current.loan_date
-          || current.interest_calculation_start_date < value
-          ? value
-          : current.interest_calculation_start_date;
         return {
           ...current,
-          loan_date: value,
-          maturity_date: addMonthsToDate(interestStartDate, 11),
-          interest_calculation_start_date: interestStartDate
+          loan_date: value
         };
       }
       if (name === "interest_calculation_start_date") {
@@ -683,10 +677,6 @@ export default function CreateLoan() {
     const stone = Number(form.stone_weight || 0);
     if (gross <= 0 || stone < 0 || stone >= gross) {
       toast.error("Enter valid weights. Net gold weight must be greater than zero.");
-      return;
-    }
-    if (form.maturity_date <= form.loan_date) {
-      toast.error("Maturity date must be after the loan date.");
       return;
     }
     if (form.jewellery_type === "Other" && !otherJewelleryType.trim()) {
@@ -1081,9 +1071,8 @@ export default function CreateLoan() {
               form={form}
               onChange={handleChange}
               type="date"
-              min={form.loan_date}
               required
-              help="Must be on or after the loan date. Maturity is set to 11 months after this date."
+              help="Past dates are allowed. Maturity is set to 11 months after this date."
             />
             <FormField
               label={`Late Payment Rate (% / ${form.interest_frequency.replaceAll("_", " ")})`}
