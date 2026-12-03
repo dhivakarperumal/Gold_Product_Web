@@ -106,3 +106,9 @@
   line-height: 1.15;
 }
 
+.loan-sticker-dates {
+  display: flex;
+  justify-content: space-between;
+  gap: 1mm;
+}
+

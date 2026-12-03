@@ -30,6 +30,7 @@ function stickerCss(width, height, paper) {
     .loan-sticker-card{position:relative;display:flex;align-items:center;gap:2mm;width:${width}mm;height:${height}mm;overflow:hidden;padding:2.5mm;border:0.25mm solid #174b3e;border-radius:1.5mm;background:#fff;color:#111;break-inside:avoid;page-break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .loan-sticker-copy{display:flex;min-width:0;flex:1;flex-direction:column;justify-content:center;gap:.65mm;overflow:hidden}
     .loan-sticker-number,.loan-sticker-customer,.loan-sticker-line{display:block;max-width:100%;margin:0;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .loan-sticker-dates{display:flex;justify-content:space-between;gap:1mm}
     .loan-sticker-number{color:#075e4e;font-size:8.5pt;font-weight:800}
     .loan-sticker-customer{font-size:8.5pt;font-weight:800}
     .loan-sticker-line{font-size:7pt;line-height:1.15}
@@ -48,7 +49,7 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [paper, setPaper] = useState("a4");
   const [width, setWidth] = useState(70);
-  const [height, setHeight] = useState(40);
+  const [height, setHeight] = useState(30);
   const [exporting, setExporting] = useState(false);
   const previewRef = useRef(null);
 
@@ -164,8 +165,7 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
           { text: `Loan: ${loan.loan_number || loan.id}`, size: 8.2, bold: true, color: [7, 94, 78] },
           { text: loan.customer_name || "Unknown customer", size: 8.2, bold: true },
           { text: `Mobile: ${loan.customer_mobile || "—"}` },
-          { text: `Start Date: ${dateText(loan.loan_date)}` },
-          { text: `End Date: ${dateText(loan.maturity_date)}` }
+          { text: `Start: ${dateText(loan.loan_date)}  End: ${dateText(loan.maturity_date)}` }
         ];
         let textY = y + padding + 2;
         for (const line of lines) {
@@ -195,8 +195,10 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
         <p className="loan-sticker-number">Loan: {loan.loan_number || loan.id}</p>
         <p className="loan-sticker-customer">{loan.customer_name || "Unknown customer"}</p>
         <p className="loan-sticker-line">Mobile: {loan.customer_mobile || "—"}</p>
-        <p className="loan-sticker-line">Start Date: {dateText(loan.loan_date)}</p>
-        <p className="loan-sticker-line">End Date: {dateText(loan.maturity_date)}</p>
+        <p className="loan-sticker-line loan-sticker-dates">
+          <span>Start: {dateText(loan.loan_date)}</span>
+          <span>End: {dateText(loan.maturity_date)}</span>
+        </p>
       </div>
     </article>
   );
