@@ -126,8 +126,8 @@ const Header = ({
   const [lowStockItems, setLowStockItems] = useState([]);
   const [showLowStock, setShowLowStock] = useState(false);
   const lowStockRef = useRef(null);
-  const previousLowStockProductIds = useRef(new Set());
-  const hasLoadedLowStock = useRef(false);
+  const notifiedLowStockProductIds = useRef(new Set());
+  const currentLowStockItems = useRef([]);
   const [desktopNotificationPermission, setDesktopNotificationPermission] = useState(() => (
     !window.isSecureContext
       ? "insecure"
@@ -180,39 +180,55 @@ const Header = ({
       || !("Notification" in window)
       || window.Notification.permission !== "granted") return;
 
-    const productNames = products.slice(0, 3).map(product => {
+    const productsToNotify = products.filter(product => (
+      !notifiedLowStockProductIds.current.has(String(product.id))
+    ));
+    if (!productsToNotify.length) return;
+
+    const productIds = productsToNotify.map(product => String(product.id));
+    productIds.forEach(id => notifiedLowStockProductIds.current.add(id));
+
+    const productNames = productsToNotify.slice(0, 3).map(product => {
       const stock = parseInt(product.total_stock ?? product.stock ?? 0);
       return `${product.name || "Product"} (${stock})`;
     });
-    const additionalCount = products.length - productNames.length;
+    const additionalCount = productsToNotify.length - productNames.length;
     const productSummary = additionalCount > 0
       ? `${productNames.join(", ")}, and ${additionalCount} more`
       : productNames.join(", ");
     const options = {
-      body: `${products.length} product${products.length === 1 ? "" : "s"} need attention: ${productSummary}`,
+      body: `${productsToNotify.length} product${productsToNotify.length === 1 ? "" : "s"} need attention: ${productSummary}`,
       tag: "admin-low-stock-alert",
       data: { path: "/admin/products/stock" }
     };
 
+    let delivered = false;
     if ("serviceWorker" in navigator) {
       try {
         const registration = await navigator.serviceWorker.ready;
         await registration.showNotification("Low stock alert", options);
-        return;
+        delivered = true;
       } catch (error) {
         console.error("Failed to show service-worker low-stock notification:", error);
       }
     }
 
-    try {
-      const browserNotification = new window.Notification("Low stock alert", options);
-      browserNotification.onclick = () => {
-        window.focus();
-        navigate("/admin/products/stock");
-        browserNotification.close();
-      };
-    } catch (error) {
-      console.error("Failed to show low-stock notification:", error);
+    if (!delivered) {
+      try {
+        const browserNotification = new window.Notification("Low stock alert", options);
+        browserNotification.onclick = () => {
+          window.focus();
+          navigate("/admin/products/stock");
+          browserNotification.close();
+        };
+        delivered = true;
+      } catch (error) {
+        console.error("Failed to show low-stock notification:", error);
+      }
+    }
+
+    if (!delivered) {
+      productIds.forEach(id => notifiedLowStockProductIds.current.delete(id));
     }
   }, [navigate]);
 
@@ -406,18 +422,13 @@ const Header = ({
         const sb = parseInt(b.total_stock ?? b.stock ?? 0);
         return sa - sb; // worst first
       });
-      const isInitialLoad = !hasLoadedLowStock.current;
-      const newLowStockItems = isInitialLoad
-        ? alerts
-        : alerts.filter(product => !previousLowStockProductIds.current.has(String(product.id)));
-      previousLowStockProductIds.current = new Set(alerts.map(product => String(product.id)));
-      hasLoadedLowStock.current = true;
+      currentLowStockItems.current = alerts;
+      const currentLowStockIds = new Set(alerts.map(product => String(product.id)));
+      notifiedLowStockProductIds.current.forEach(id => {
+        if (!currentLowStockIds.has(id)) notifiedLowStockProductIds.current.delete(id);
+      });
       setLowStockItems(alerts);
-
-      if (newLowStockItems.length
-        && (isInitialLoad || document.visibilityState === "hidden" || !document.hasFocus())) {
-        void showLowStockDesktopNotification(newLowStockItems);
-      }
+      void showLowStockDesktopNotification(alerts);
     } catch (e) {
       console.error("Failed to fetch low stock", e);
     }
@@ -428,6 +439,25 @@ const Header = ({
     const interval = setInterval(fetchLowStockProducts, 60000); // refresh every 1 min
     return () => clearInterval(interval);
   }, [fetchLowStockProducts]);
+
+  useEffect(() => {
+    const refreshNotificationPermission = () => {
+      const permission = !window.isSecureContext
+        ? "insecure"
+        : "Notification" in window ? window.Notification.permission : "unsupported";
+      setDesktopNotificationPermission(permission);
+      if (permission === "granted") {
+        void showLowStockDesktopNotification(currentLowStockItems.current);
+      }
+    };
+
+    window.addEventListener("focus", refreshNotificationPermission);
+    document.addEventListener("visibilitychange", refreshNotificationPermission);
+    return () => {
+      window.removeEventListener("focus", refreshNotificationPermission);
+      document.removeEventListener("visibilitychange", refreshNotificationPermission);
+    };
+  }, [showLowStockDesktopNotification]);
 
   useEffect(() => {
     fetchNotifications();
