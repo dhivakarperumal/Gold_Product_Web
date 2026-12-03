@@ -118,6 +118,11 @@ const Header = ({
       ? "insecure"
       : "Notification" in window ? window.Notification.permission : "unsupported"
   ));
+  const [showDesktopNotificationPrompt, setShowDesktopNotificationPrompt] = useState(() => (
+    window.isSecureContext
+    && "Notification" in window
+    && window.Notification.permission === "default"
+  ));
   const [desktopNotificationError, setDesktopNotificationError] = useState("");
   const seenLoanNotificationIds = useRef(null);
 
@@ -425,6 +430,7 @@ const Header = ({
       : "Administrator";
 
   return (
+    <>
     <header className="sticky top-0 z-30 
       bg-white
       border-b border-slate-200/60
@@ -870,6 +876,49 @@ const Header = ({
         </div>
       </div>
     </header>
+    {showDesktopNotificationPrompt && (
+      <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/50 p-4">
+        <section
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="desktop-notification-title"
+          className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+        >
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-[#008577]">
+            <Bell className="h-6 w-6" />
+          </div>
+          <h2 id="desktop-notification-title" className="text-lg font-black text-slate-800">
+            Enable desktop notifications?
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            Get an alert when a new loan is created, even while you are working in another app.
+          </p>
+          {desktopNotificationError && (
+            <p role="alert" className="mt-3 text-sm text-rose-700">{desktopNotificationError}</p>
+          )}
+          <div className="mt-6 flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setShowDesktopNotificationPrompt(false)}
+              className="rounded-xl px-4 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-100"
+            >
+              Not now
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void requestDesktopNotificationPermission();
+                setShowDesktopNotificationPrompt(false);
+              }}
+              className="rounded-xl bg-[#008577] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#00695C]"
+            >
+              Enable notifications
+            </button>
+          </div>
+        </section>
+      </div>
+    )}
+    </>
   );
 };
 
