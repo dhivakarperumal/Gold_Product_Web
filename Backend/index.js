@@ -64,6 +64,7 @@ io.use(async (socket, next) => {
       return next(new Error('Administrator access is required'));
     }
     socket.data.adminUserId = user.user_id;
+    socket.data.adminRole = user.role;
     return next();
   } catch (error) {
     console.error('Unable to verify administrator socket access:', error);
@@ -73,6 +74,7 @@ io.use(async (socket, next) => {
 
 io.on('connection', (socket) => {
   socket.join(`admin:${socket.data.adminUserId}`);
+  if (socket.data.adminRole === 'superadmin') socket.join('superadmins');
 });
 
 app.use(cors());

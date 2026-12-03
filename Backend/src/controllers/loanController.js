@@ -609,7 +609,7 @@ async function postLoan(req, res, next) {
     const io = req.app.get('io');
     if (io) {
       try {
-        io.to(`admin:${req.adminUser.user_id}`).emit('loan:created', {
+        io.to(`admin:${req.adminUser.user_id}`).to('superadmins').emit('loan:created', {
           id: createdLoan.id,
           loan_number: createdLoan.loan_number,
           customer_name: createdLoan.customer_name,
