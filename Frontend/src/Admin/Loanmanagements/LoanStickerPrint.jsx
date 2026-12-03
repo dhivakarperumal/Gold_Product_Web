@@ -30,10 +30,10 @@ function stickerCss(width, height, paper) {
     .loan-sticker-card{position:relative;display:flex;align-items:center;gap:2mm;width:${width}mm;height:${height}mm;overflow:hidden;padding:2.5mm;border:0.25mm solid #174b3e;border-radius:1.5mm;background:#fff;color:#111;break-inside:avoid;page-break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .loan-sticker-copy{display:flex;min-width:0;flex:1;flex-direction:column;justify-content:center;gap:.65mm;overflow:hidden}
     .loan-sticker-number,.loan-sticker-customer,.loan-sticker-line{display:block;max-width:100%;margin:0;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .loan-sticker-dates{display:flex;justify-content:space-between;gap:1mm}
-    .loan-sticker-number{color:#075e4e;font-size:8.5pt;font-weight:800}
-    .loan-sticker-customer{font-size:8.5pt;font-weight:800}
-    .loan-sticker-line{font-size:7pt;line-height:1.15}
+    .loan-sticker-dates{display:flex;justify-content:flex-start;gap:2mm}
+    .loan-sticker-number{color:#075e4e;font-size:9pt;font-weight:800}
+    .loan-sticker-customer{font-size:9pt;font-weight:800}
+    .loan-sticker-line{font-size:8pt;line-height:1.15}
     @media print{html,body{width:auto}.loan-sticker-sheet{gap:2mm}.loan-sticker-card{margin:0}}
   `;
 }
@@ -49,7 +49,7 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [paper, setPaper] = useState("a4");
   const [width, setWidth] = useState(70);
-  const [height, setHeight] = useState(30);
+  const [height, setHeight] = useState(25);
   const [exporting, setExporting] = useState(false);
   const previewRef = useRef(null);
 
@@ -162,15 +162,15 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
         const padding = Math.max(2, Math.min(3, height * 0.075));
         const copyWidth = width - padding * 2;
         const lines = [
-          { text: `Loan: ${loan.loan_number || loan.id}`, size: 8.2, bold: true, color: [7, 94, 78] },
-          { text: loan.customer_name || "Unknown customer", size: 8.2, bold: true },
+          { text: `Loan: ${loan.loan_number || loan.id}`, size: 9, bold: true, color: [7, 94, 78] },
+          { text: loan.customer_name || "Unknown customer", size: 9, bold: true },
           { text: `Mobile: ${loan.customer_mobile || "—"}` },
-          { text: `Start: ${dateText(loan.loan_date)}  End: ${dateText(loan.maturity_date)}` }
+          { text: `Start: ${dateText(loan.loan_date)}  End: ${dateText(loan.maturity_date)}`, size: 7.8 }
         ];
         let textY = y + padding + 2;
         for (const line of lines) {
           doc.setFont("helvetica", line.bold ? "bold" : "normal");
-          doc.setFontSize(line.size || 6.8);
+          doc.setFontSize(line.size || 7.8);
           doc.setTextColor(...(line.color || [20, 20, 20]));
           const wrapped = doc.splitTextToSize(line.text, copyWidth);
           doc.text(wrapped[0] || "", x + padding, textY, { maxWidth: copyWidth });
@@ -250,7 +250,7 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="block space-y-1.5"><span className="text-xs font-bold text-slate-600">Paper</span><select value={paper} onChange={(event) => setPaper(event.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm"><option value="a4">A4 sheet</option><option value="thermal">Thermal sticker</option></select></label>
           <label className="block space-y-1.5"><span className="text-xs font-bold text-slate-600">Sticker width (mm)</span><input type="number" min="50" max="100" value={width} onChange={(event) => setWidth(Math.min(100, Math.max(50, Number(event.target.value) || 50)))} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm" /></label>
-          <label className="block space-y-1.5"><span className="text-xs font-bold text-slate-600">Sticker height (mm)</span><input type="number" min="30" max="70" value={height} onChange={(event) => setHeight(Math.min(70, Math.max(30, Number(event.target.value) || 30)))} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm" /></label>
+          <label className="block space-y-1.5"><span className="text-xs font-bold text-slate-600">Sticker height (mm)</span><input type="number" min="20" max="70" value={height} onChange={(event) => setHeight(Math.min(70, Math.max(20, Number(event.target.value) || 20)))} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm" /></label>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
