@@ -126,6 +126,14 @@ const Header = ({
   const [lowStockItems, setLowStockItems] = useState([]);
   const [showLowStock, setShowLowStock] = useState(false);
   const lowStockRef = useRef(null);
+  const previousLowStockProductIds = useRef(new Set());
+  const hasLoadedLowStock = useRef(false);
+  const [desktopNotificationPermission, setDesktopNotificationPermission] = useState(() => (
+    !window.isSecureContext
+      ? "insecure"
+      : "Notification" in window ? window.Notification.permission : "unsupported"
+  ));
+  const [desktopNotificationError, setDesktopNotificationError] = useState("");
 
   const searchInputRef = useRef(null);
   const notifRef = useRef(null);
@@ -163,6 +171,29 @@ const Header = ({
       navigate("/login", { replace: true });
     } catch (error) {
       console.error("Logout error:", error);
+    }
+  };
+
+  const requestDesktopNotificationPermission = async () => {
+    setDesktopNotificationError("");
+    if (!window.isSecureContext) {
+      setDesktopNotificationPermission("insecure");
+      return;
+    }
+    if (!("Notification" in window)) {
+      setDesktopNotificationPermission("unsupported");
+      return;
+    }
+    if (window.Notification.permission === "default") {
+      try {
+        const permission = await window.Notification.requestPermission();
+        setDesktopNotificationPermission(permission);
+      } catch (error) {
+        console.error("Failed to request browser notification permission:", error);
+        setDesktopNotificationError("The browser could not show its permission prompt. Check the browser's site notification settings.");
+      }
+    } else {
+      setDesktopNotificationPermission(window.Notification.permission);
     }
   };
 
@@ -317,7 +348,7 @@ const Header = ({
   }, [showSearch, searchQuery]); // Dependencies to check search state
 
   // Fetch low stock products
-  const fetchLowStockProducts = async () => {
+  const fetchLowStockProducts = useCallback(async () => {
     try {
       const res = await api.get("/products/mine");
       const products = Array.isArray(res.data?.products) ? res.data.products : [];
@@ -329,17 +360,66 @@ const Header = ({
         const sb = parseInt(b.total_stock ?? b.stock ?? 0);
         return sa - sb; // worst first
       });
+      const newLowStockItems = hasLoadedLowStock.current
+        ? alerts.filter(product => !previousLowStockProductIds.current.has(String(product.id)))
+        : [];
+      previousLowStockProductIds.current = new Set(alerts.map(product => String(product.id)));
+      hasLoadedLowStock.current = true;
       setLowStockItems(alerts);
+
+      if (newLowStockItems.length
+        && (document.visibilityState === "hidden" || !document.hasFocus())
+        && "Notification" in window
+        && window.Notification.permission === "granted") {
+        const productNames = newLowStockItems.slice(0, 3).map(product => {
+          const stock = parseInt(product.total_stock ?? product.stock ?? 0);
+          return `${product.name || "Product"} (${stock})`;
+        });
+        const additionalCount = newLowStockItems.length - productNames.length;
+        const productSummary = additionalCount > 0
+          ? `${productNames.join(", ")}, and ${additionalCount} more`
+          : productNames.join(", ");
+        const options = {
+          body: `${newLowStockItems.length} product${newLowStockItems.length === 1 ? "" : "s"} reached low stock: ${productSummary}`,
+          tag: "admin-low-stock-alert",
+          data: { path: "/admin/products/stock" }
+        };
+
+        const showDesktopNotification = async () => {
+          if ("serviceWorker" in navigator) {
+            try {
+              const registration = await navigator.serviceWorker.ready;
+              await registration.showNotification("Low stock alert", options);
+              return;
+            } catch (error) {
+              console.error("Failed to show service-worker low-stock notification:", error);
+            }
+          }
+
+          try {
+            const browserNotification = new window.Notification("Low stock alert", options);
+            browserNotification.onclick = () => {
+              window.focus();
+              navigate("/admin/products/stock");
+              browserNotification.close();
+            };
+          } catch (error) {
+            console.error("Failed to show low-stock notification:", error);
+          }
+        };
+
+        void showDesktopNotification();
+      }
     } catch (e) {
       console.error("Failed to fetch low stock", e);
     }
-  };
+  }, [navigate]);
 
   useEffect(() => {
     fetchLowStockProducts();
     const interval = setInterval(fetchLowStockProducts, 60000); // refresh every 1 min
     return () => clearInterval(interval);
-  }, []);
+  }, [fetchLowStockProducts]);
 
   useEffect(() => {
     fetchNotifications();
@@ -524,6 +604,21 @@ const Header = ({
                       {lowStockItems.length} Alert{lowStockItems.length !== 1 ? 's' : ''}
                     </span>
                   </div>
+
+                  {desktopNotificationPermission !== "granted" && (
+                    <div className="border-b border-amber-100 bg-amber-50/60 px-5 py-3">
+                      {desktopNotificationPermission === "default"
+                        ? <button type="button" onClick={() => void requestDesktopNotificationPermission()} className="text-xs font-bold text-amber-700 hover:underline">Enable desktop low-stock alerts</button>
+                        : <p className="text-xs leading-5 text-slate-600">
+                          {desktopNotificationPermission === "denied"
+                            ? "Desktop alerts are blocked. Allow notifications in your browser's site settings."
+                            : desktopNotificationPermission === "insecure"
+                              ? "Desktop alerts require HTTPS (or localhost)."
+                              : "This browser does not support desktop notifications."}
+                        </p>}
+                      {desktopNotificationError && <p role="alert" className="mt-1 text-xs text-rose-700">{desktopNotificationError}</p>}
+                    </div>
+                  )}
 
                   <div className="max-h-[400px] overflow-y-auto divide-y divide-slate-50">
                     {lowStockItems.length > 0 ? lowStockItems.map(product => {
