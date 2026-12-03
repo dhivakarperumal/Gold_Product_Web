@@ -284,6 +284,7 @@ export default function CreateLoan() {
   const [loanRecord, setLoanRecord] = useState(null);
   const [loadedFor, setLoadedFor] = useState(null);
   const [goldImageFile, setGoldImageFile] = useState(null);
+  const [goldImageError, setGoldImageError] = useState(false);
   const [goldImagePreview, setGoldImagePreview] = useState(null);
   const [compressingGoldImage, setCompressingGoldImage] = useState(false);
   const [activeLoanTab, setActiveLoanTab] = useState(0);
@@ -359,9 +360,12 @@ export default function CreateLoan() {
           throw new Error("The server returned invalid customer or interest-method data.");
         }
         setCustomers(customerResponse.data);
-        setInterestTypes(interestResponse.data.filter((type) => (
-          type.enabled || (loanResponse && type.type_key === loanResponse.data.interest_type)
-        )));
+        const availableInterestTypes = loanResponse
+          ? interestResponse.data.filter((type) => (
+            type.enabled || type.type_key === loanResponse.data.interest_type
+          ))
+          : interestResponse.data.filter((type) => type.enabled && type.type_key === "simple");
+        setInterestTypes(availableInterestTypes);
         if (!loanResponse) {
           setLoanRecord(null);
           setCustomer(null);
@@ -373,7 +377,7 @@ export default function CreateLoan() {
           setOtherJewelleryType("");
           setForm({
             ...initialLoan(),
-            interest_type: interestResponse.data.find((type) => type.enabled)?.type_key || ""
+            interest_type: availableInterestTypes[0]?.type_key || ""
           });
           if (preselectedCustomerId) {
             const customerDetails = customerResponse.data.find(
@@ -503,6 +507,7 @@ export default function CreateLoan() {
       selectedGoldImagePreview.current = URL.createObjectURL(optimizedFile);
       setGoldImagePreview({ key: optimizedFile, url: selectedGoldImagePreview.current });
       setGoldImageFile(optimizedFile);
+      setGoldImageError(false);
     } catch (error) {
       console.error("Failed to optimize pledged gold image:", error);
       toast.error(error.message || "Could not optimize the gold image. Please choose another image.");
@@ -580,13 +585,22 @@ export default function CreateLoan() {
     const { name, value } = event.target;
     setForm((current) => {
       if (name === "loan_date") {
+        const interestStartDate = current.interest_calculation_start_date === current.loan_date
+          || current.interest_calculation_start_date < value
+          ? value
+          : current.interest_calculation_start_date;
         return {
           ...current,
           loan_date: value,
-          maturity_date: addMonthsToDate(value, 11),
-          interest_calculation_start_date: current.interest_calculation_start_date === current.loan_date
-            ? value
-            : current.interest_calculation_start_date
+          maturity_date: addMonthsToDate(interestStartDate, 11),
+          interest_calculation_start_date: interestStartDate
+        };
+      }
+      if (name === "interest_calculation_start_date") {
+        return {
+          ...current,
+          interest_calculation_start_date: value,
+          maturity_date: addMonthsToDate(value, 11)
         };
       }
       return name === "metal_type"
@@ -606,6 +620,15 @@ export default function CreateLoan() {
     }
   };
 
+  const showGoldImageError = () => {
+    setGoldImageError(true);
+    setActiveLoanTab(1);
+    toast.error("Upload or take a photo of the pledged gold before continuing.");
+    requestAnimationFrame(() => {
+      goldImageInput.current?.parentElement?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  };
+
   const handleReset = () => {
     setForm(initialLoan());
     setActiveLoanTab(0);
@@ -618,6 +641,7 @@ export default function CreateLoan() {
     setCustomerLoans([]);
     setAllowExistingUnfinishedLoan(false);
     setGoldImageFile(null);
+    setGoldImageError(false);
     if (selectedGoldImagePreview.current) URL.revokeObjectURL(selectedGoldImagePreview.current);
     selectedGoldImagePreview.current = "";
     setGoldImagePreview(null);
@@ -670,7 +694,7 @@ export default function CreateLoan() {
       return;
     }
     if (!loanRecord && !goldImageFile) {
-      toast.error("Upload or take a photo of the pledged gold before creating the loan.");
+      showGoldImageError();
       return;
     }
     if (!loanRecord && !(appliedGoldRate > 0)) {
@@ -778,10 +802,10 @@ export default function CreateLoan() {
         toast.error("Enter valid weights. Net gold weight must be greater than zero.");
         return false;
       }
-      if (!loanRecord && !goldImageFile) {
-        toast.error("Upload or take a photo of the pledged gold before creating the loan.");
-        return false;
-      }
+    }
+    if (!loanRecord && activeLoanTab >= 1 && !goldImageFile) {
+      showGoldImageError();
+      return false;
     }
     return true;
   };
@@ -1051,7 +1075,16 @@ export default function CreateLoan() {
             {form.interest_frequency === "custom_period" && <FormField label="Custom Period (days)" name="custom_period_days" form={form} onChange={handleChange} type="number" min="1" max="3650" step="1" required />}
             {form.interest_type === "fixed" && <FormField label="Fixed Interest Amount (₹/period)" name="fixed_interest_amount" form={form} onChange={handleChange} type="number" min="0.01" step="0.01" required />}
             {form.interest_type === "compound" && <FormSelect label="Compounding Frequency" name="compounding_frequency" form={form} onChange={handleChange} options={COMPOUND_FREQUENCIES} required />}
-            <FormField label="Calculation Start Date" name="interest_calculation_start_date" form={form} onChange={handleChange} type="date" required />
+            <FormField
+              label="Calculation Start Date"
+              name="interest_calculation_start_date"
+              form={form}
+              onChange={handleChange}
+              type="date"
+              min={form.loan_date}
+              required
+              help="Must be on or after the loan date. Maturity is set to 11 months after this date."
+            />
             <FormField
               label={`Late Payment Rate (% / ${form.interest_frequency.replaceAll("_", " ")})`}
               name="late_payment_interest_rate"
@@ -1067,7 +1100,7 @@ export default function CreateLoan() {
           </div>
           {!loadingCustomers && interestTypes.length === 0 && (
             <p className="mt-4 rounded-lg bg-rose-50 p-3 text-xs text-rose-700">
-              No interest methods are enabled. An administrator must enable at least one in Interest Management before creating a loan.
+              Simple Interest is not enabled. An administrator must enable it in Interest Management before creating a loan.
             </p>
           )}
           {(form.interest_type === "slab_based" || form.interest_type === "custom") && (
@@ -1311,8 +1344,20 @@ export default function CreateLoan() {
               )}
               {loanAmountError && <p role="alert" className="mt-2 text-xs font-semibold text-rose-600">{loanAmountError}</p>}
             </div>
-            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4">
+            <div
+              id="pledged-gold-image"
+              aria-invalid={goldImageError && !goldImageFile && !loanRecord}
+              aria-describedby={goldImageError && !goldImageFile && !loanRecord ? "gold-image-error" : undefined}
+              className={`rounded-xl border border-dashed p-4 ${goldImageError && !goldImageFile && !loanRecord
+                ? "border-rose-400 bg-rose-50/70 ring-2 ring-rose-100"
+                : "border-slate-300 bg-slate-50/70"}`}
+            >
               <p className={labelClass}>Gold Image <span className="font-normal text-slate-400">({loanRecord ? "optional" : "required for new loans"}, PNG or JPG up to 5 MB)</span></p>
+              {goldImageError && !goldImageFile && !loanRecord && (
+                <p id="gold-image-error" role="alert" className="mt-1 text-xs font-semibold text-rose-700">
+                  Upload or take a gold photo before continuing.
+                </p>
+              )}
               {compressingGoldImage && <p role="status" className="mt-2 text-xs font-medium text-emerald-700">Optimizing image for faster upload and viewing...</p>}
               <input
                 ref={goldImageInput}
@@ -1367,7 +1412,7 @@ export default function CreateLoan() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-2">
             <label className={labelClass}>Loan Number<input className={`${fieldClass} bg-slate-50`} value={loanRecord?.loan_number || "Auto-generated on save"} readOnly placeholder="Auto-generated on save" /></label>
             <FormField label="Loan Date" name="loan_date" form={form} onChange={handleChange} type="date" required />
-            <FormField label="Maturity Date" name="maturity_date" form={form} onChange={handleChange} type="date" required readOnly help="Automatically set to 11 months after the loan date." />
+            <FormField label="Maturity Date" name="maturity_date" form={form} onChange={handleChange} type="date" required readOnly help="Automatically set to 11 months after the calculation start date." />
             <FormSelect label="Payment Frequency" name="payment_frequency" form={form} onChange={handleChange} options={PAYMENT_FREQUENCIES} required />
           </div>
           <label className={`${labelClass} mt-4`}>Notes<textarea className={fieldClass} name="notes" rows="3" maxLength="5000" value={form.notes} onChange={handleChange} placeholder="Enter any additional loan notes (optional)" /></label>
