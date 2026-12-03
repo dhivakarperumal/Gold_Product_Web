@@ -31,8 +31,8 @@ function stickerCss(width, height, paper) {
     .loan-sticker-copy{display:flex;min-width:0;flex:1;flex-direction:column;justify-content:center;gap:.65mm;overflow:hidden}
     .loan-sticker-number,.loan-sticker-customer,.loan-sticker-line{display:block;max-width:100%;margin:0;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .loan-sticker-dates{display:flex;justify-content:flex-start;gap:2mm}
-    .loan-sticker-number{color:#075e4e;font-size:9pt;font-weight:800}
-    .loan-sticker-customer{font-size:9pt;font-weight:800}
+    .loan-sticker-label{color:#111;font-weight:800}
+    .loan-sticker-number,.loan-sticker-customer{font-size:9pt}
     .loan-sticker-line{font-size:8pt;line-height:1.15}
     @media print{html,body{width:auto}.loan-sticker-sheet{gap:2mm}.loan-sticker-card{margin:0}}
   `;
@@ -162,18 +162,29 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
         const padding = Math.max(2, Math.min(3, height * 0.075));
         const copyWidth = width - padding * 2;
         const lines = [
-          { text: `Loan: ${loan.loan_number || loan.id}`, size: 9, bold: true, color: [7, 94, 78] },
-          { text: loan.customer_name || "Unknown customer", size: 9, bold: true },
-          { text: `Mobile: ${loan.customer_mobile || "—"}` },
-          { text: `Start: ${dateText(loan.loan_date)}  End: ${dateText(loan.maturity_date)}`, size: 7.8 }
+          { size: 9, parts: [{ text: "Loan No:", bold: true }, { text: ` ${loan.loan_number || loan.id}` }] },
+          { size: 9, parts: [{ text: "Name:", bold: true }, { text: ` ${loan.customer_name || "Unknown customer"}` }] },
+          { size: 7.8, parts: [{ text: "Phone:", bold: true }, { text: ` ${loan.customer_mobile || "—"}` }] },
+          { size: 7.8, parts: [
+            { text: "Start:", bold: true },
+            { text: ` ${dateText(loan.loan_date)}  ` },
+            { text: "End:", bold: true },
+            { text: ` ${dateText(loan.maturity_date)}` }
+          ] }
         ];
         let textY = y + padding + 2;
         for (const line of lines) {
-          doc.setFont("helvetica", line.bold ? "bold" : "normal");
-          doc.setFontSize(line.size || 7.8);
-          doc.setTextColor(...(line.color || [20, 20, 20]));
-          const wrapped = doc.splitTextToSize(line.text, copyWidth);
-          doc.text(wrapped[0] || "", x + padding, textY, { maxWidth: copyWidth });
+          let textX = x + padding;
+          for (const part of line.parts) {
+            doc.setFont("helvetica", part.bold ? "bold" : "normal");
+            doc.setFontSize(line.size);
+            doc.setTextColor(...(part.bold ? [7, 94, 78] : [20, 20, 20]));
+            const availableWidth = Math.max(0, copyWidth - (textX - (x + padding)));
+            const wrapped = doc.splitTextToSize(part.text, availableWidth);
+            const text = wrapped[0] || "";
+            doc.text(text, textX, textY, { maxWidth: availableWidth });
+            textX += doc.getTextWidth(text);
+          }
           textY += line.size ? 3.2 : 2.7;
         }
         doc.setDrawColor(7, 94, 78);
@@ -192,12 +203,12 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
   const stickerMarkup = (loan, index) => (
     <article className="loan-sticker-card" data-loan-sticker={loan.id} key={`${loan.id}-${index}`} style={{ width: `${width}mm`, height: `${height}mm` }}>
       <div className="loan-sticker-copy">
-        <p className="loan-sticker-number">Loan: {loan.loan_number || loan.id}</p>
-        <p className="loan-sticker-customer">{loan.customer_name || "Unknown customer"}</p>
-        <p className="loan-sticker-line">Mobile: {loan.customer_mobile || "—"}</p>
+        <p className="loan-sticker-number"><strong className="loan-sticker-label">Loan No:</strong> {loan.loan_number || loan.id}</p>
+        <p className="loan-sticker-customer"><strong className="loan-sticker-label">Name:</strong> {loan.customer_name || "Unknown customer"}</p>
+        <p className="loan-sticker-line"><strong className="loan-sticker-label">Phone:</strong> {loan.customer_mobile || "—"}</p>
         <p className="loan-sticker-line loan-sticker-dates">
-          <span>Start: {dateText(loan.loan_date)}</span>
-          <span>End: {dateText(loan.maturity_date)}</span>
+          <span><strong className="loan-sticker-label">Start:</strong> {dateText(loan.loan_date)}</span>
+          <span><strong className="loan-sticker-label">End:</strong> {dateText(loan.maturity_date)}</span>
         </p>
       </div>
     </article>
