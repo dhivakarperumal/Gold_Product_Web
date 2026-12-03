@@ -173,7 +173,7 @@ const Header = ({
     ]);
     playLoanNotificationSound();
 
-    if (document.visibilityState === "hidden"
+    if ((document.visibilityState === "hidden" || !document.hasFocus())
       && "Notification" in window
       && window.Notification.permission === "granted") {
       try {
