@@ -638,7 +638,7 @@ const SuperHeader = ({ onMenuClick }) => {
             </button>
 
             {showLowStock && (
-              <div className="absolute right-0 mt-4 w-80 bg-white border border-slate-100 rounded-2xl shadow-2xl z-50 overflow-hidden">
+              <div className="fixed bottom-4 right-4 w-[calc(100vw-2rem)] max-w-80 bg-white border border-slate-100 rounded-2xl shadow-2xl z-[70] overflow-hidden">
 
                   {/* Header */}
                   <div className="px-5 py-4 border-b border-slate-50 flex items-center justify-between bg-amber-50">
