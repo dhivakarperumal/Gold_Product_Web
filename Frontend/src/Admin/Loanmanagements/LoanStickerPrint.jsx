@@ -27,7 +27,7 @@ function stickerCss(width, height, paper) {
     html,body{margin:0;padding:0;background:#fff;color:#111;font-family:Arial,sans-serif}
     p{margin:0;padding:0}
     .loan-sticker-sheet{display:grid;width:100%;grid-template-columns:${paper === "a4" ? `repeat(auto-fill,${width}mm)` : `${width}mm`};gap:2mm;align-content:start}
-    .loan-sticker-card{position:relative;display:flex;align-items:center;gap:2mm;width:${width}mm;height:${height}mm;overflow:hidden;padding:2.5mm;border:0.25mm solid #174b3e;border-radius:1.5mm;background:#fff;color:#111;break-inside:avoid;page-break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .loan-sticker-card{position:relative;display:flex;align-items:center;gap:2mm;width:${width}mm;height:${height}mm;overflow:hidden;padding:2.5mm;border:0.25mm solid #cbd5e1;border-radius:1.5mm;background:#fff;color:#111;break-inside:avoid;page-break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .loan-sticker-copy{display:flex;min-width:0;flex:1;flex-direction:column;justify-content:center;gap:.8mm;overflow:hidden}
     .loan-sticker-number,.loan-sticker-customer,.loan-sticker-line{display:block;max-width:100%;margin:0;padding:0;overflow:hidden;text-overflow:ellipsis;line-height:1.15;white-space:nowrap}
     .loan-sticker-dates{display:flex;justify-content:flex-start;gap:2mm}
@@ -187,7 +187,7 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
           }
           textY += line.size ? 3.2 : 2.7;
         }
-        doc.setDrawColor(7, 94, 78);
+        doc.setDrawColor(203, 213, 225);
         doc.setLineWidth(0.25);
         doc.roundedRect(x + 0.15, y + 0.15, width - 0.3, height - 0.3, 1, 1, "S");
       }
