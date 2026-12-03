@@ -228,19 +228,37 @@ const SuperHeader = ({ onMenuClick }) => {
     if ((document.visibilityState === "hidden" || !document.hasFocus())
       && "Notification" in window
       && window.Notification.permission === "granted") {
-      try {
-        const browserNotification = new window.Notification("New loan created", {
+      const showDesktopNotification = async () => {
+        const options = {
           body: message,
-          tag: `loan-${loanId}`
-        });
-        browserNotification.onclick = () => {
-          window.focus();
-          navigate(path);
-          browserNotification.close();
+          tag: `loan-${loanId}`,
+          data: { path },
+          requireInteraction: true
         };
-      } catch (error) {
-        console.error("Failed to show new loan notification:", error);
-      }
+
+        if ("serviceWorker" in navigator) {
+          try {
+            const registration = await navigator.serviceWorker.ready;
+            await registration.showNotification("New loan created", options);
+            return;
+          } catch (error) {
+            console.error("Failed to show service-worker loan notification:", error);
+          }
+        }
+
+        try {
+          const browserNotification = new window.Notification("New loan created", options);
+          browserNotification.onclick = () => {
+            window.focus();
+            navigate(path);
+            browserNotification.close();
+          };
+        } catch (error) {
+          console.error("Failed to show new loan notification:", error);
+        }
+      };
+
+      void showDesktopNotification();
     }
   }, [isSuperAdmin, navigate]);
 
