@@ -174,6 +174,48 @@ const Header = ({
     }
   };
 
+  const showLowStockDesktopNotification = useCallback(async (products) => {
+    if (!products.length
+      || !window.isSecureContext
+      || !("Notification" in window)
+      || window.Notification.permission !== "granted") return;
+
+    const productNames = products.slice(0, 3).map(product => {
+      const stock = parseInt(product.total_stock ?? product.stock ?? 0);
+      return `${product.name || "Product"} (${stock})`;
+    });
+    const additionalCount = products.length - productNames.length;
+    const productSummary = additionalCount > 0
+      ? `${productNames.join(", ")}, and ${additionalCount} more`
+      : productNames.join(", ");
+    const options = {
+      body: `${products.length} product${products.length === 1 ? "" : "s"} need attention: ${productSummary}`,
+      tag: "admin-low-stock-alert",
+      data: { path: "/admin/products/stock" }
+    };
+
+    if ("serviceWorker" in navigator) {
+      try {
+        const registration = await navigator.serviceWorker.ready;
+        await registration.showNotification("Low stock alert", options);
+        return;
+      } catch (error) {
+        console.error("Failed to show service-worker low-stock notification:", error);
+      }
+    }
+
+    try {
+      const browserNotification = new window.Notification("Low stock alert", options);
+      browserNotification.onclick = () => {
+        window.focus();
+        navigate("/admin/products/stock");
+        browserNotification.close();
+      };
+    } catch (error) {
+      console.error("Failed to show low-stock notification:", error);
+    }
+  }, [navigate]);
+
   const requestDesktopNotificationPermission = async () => {
     setDesktopNotificationError("");
     if (!window.isSecureContext) {
@@ -184,9 +226,10 @@ const Header = ({
       setDesktopNotificationPermission("unsupported");
       return;
     }
-    if (window.Notification.permission === "default") {
+    let permission = window.Notification.permission;
+    if (permission === "default") {
       try {
-        const permission = await window.Notification.requestPermission();
+        permission = await window.Notification.requestPermission();
         setDesktopNotificationPermission(permission);
       } catch (error) {
         console.error("Failed to request browser notification permission:", error);
@@ -194,6 +237,9 @@ const Header = ({
       }
     } else {
       setDesktopNotificationPermission(window.Notification.permission);
+    }
+    if (permission === "granted") {
+      void showLowStockDesktopNotification(lowStockItems);
     }
   };
 
@@ -360,60 +406,22 @@ const Header = ({
         const sb = parseInt(b.total_stock ?? b.stock ?? 0);
         return sa - sb; // worst first
       });
-      const newLowStockItems = hasLoadedLowStock.current
-        ? alerts.filter(product => !previousLowStockProductIds.current.has(String(product.id)))
-        : [];
+      const isInitialLoad = !hasLoadedLowStock.current;
+      const newLowStockItems = isInitialLoad
+        ? alerts
+        : alerts.filter(product => !previousLowStockProductIds.current.has(String(product.id)));
       previousLowStockProductIds.current = new Set(alerts.map(product => String(product.id)));
       hasLoadedLowStock.current = true;
       setLowStockItems(alerts);
 
       if (newLowStockItems.length
-        && (document.visibilityState === "hidden" || !document.hasFocus())
-        && "Notification" in window
-        && window.Notification.permission === "granted") {
-        const productNames = newLowStockItems.slice(0, 3).map(product => {
-          const stock = parseInt(product.total_stock ?? product.stock ?? 0);
-          return `${product.name || "Product"} (${stock})`;
-        });
-        const additionalCount = newLowStockItems.length - productNames.length;
-        const productSummary = additionalCount > 0
-          ? `${productNames.join(", ")}, and ${additionalCount} more`
-          : productNames.join(", ");
-        const options = {
-          body: `${newLowStockItems.length} product${newLowStockItems.length === 1 ? "" : "s"} reached low stock: ${productSummary}`,
-          tag: "admin-low-stock-alert",
-          data: { path: "/admin/products/stock" }
-        };
-
-        const showDesktopNotification = async () => {
-          if ("serviceWorker" in navigator) {
-            try {
-              const registration = await navigator.serviceWorker.ready;
-              await registration.showNotification("Low stock alert", options);
-              return;
-            } catch (error) {
-              console.error("Failed to show service-worker low-stock notification:", error);
-            }
-          }
-
-          try {
-            const browserNotification = new window.Notification("Low stock alert", options);
-            browserNotification.onclick = () => {
-              window.focus();
-              navigate("/admin/products/stock");
-              browserNotification.close();
-            };
-          } catch (error) {
-            console.error("Failed to show low-stock notification:", error);
-          }
-        };
-
-        void showDesktopNotification();
+        && (isInitialLoad || document.visibilityState === "hidden" || !document.hasFocus())) {
+        void showLowStockDesktopNotification(newLowStockItems);
       }
     } catch (e) {
       console.error("Failed to fetch low stock", e);
     }
-  }, [navigate]);
+  }, [showLowStockDesktopNotification]);
 
   useEffect(() => {
     fetchLowStockProducts();
