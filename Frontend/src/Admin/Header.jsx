@@ -166,9 +166,9 @@ const Header = ({
     }
   };
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = useCallback(async () => {
     try {
-      const response = await api.get("/loans").catch(() => ({ data: [] }));
+      const response = await api.get("/loans");
       const loans = Array.isArray(response.data) ? response.data : (response.data?.loans || []);
 
       const activeLoans = loans.filter(l => l.loan_status === "Active" || l.loan_status === "Processing" || l.loan_status === "Pending");
@@ -204,7 +204,7 @@ const Header = ({
     } catch (error) {
       console.error("Failed to fetch notifications:", error);
     }
-  };
+  }, []);
 
   // Pre-fetch products & loans for search on mount
   useEffect(() => {
@@ -343,9 +343,18 @@ const Header = ({
 
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 30000);
-    return () => clearInterval(interval);
-  }, []);
+    const interval = window.setInterval(fetchNotifications, 30000);
+    const refreshWhenActive = () => {
+      if (document.visibilityState === "visible") fetchNotifications();
+    };
+    window.addEventListener("focus", refreshWhenActive);
+    document.addEventListener("visibilitychange", refreshWhenActive);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshWhenActive);
+      document.removeEventListener("visibilitychange", refreshWhenActive);
+    };
+  }, [fetchNotifications]);
 
   const handleNotificationClick = (orderId) => {
     navigate(`/admin/orders/${orderId}`);
