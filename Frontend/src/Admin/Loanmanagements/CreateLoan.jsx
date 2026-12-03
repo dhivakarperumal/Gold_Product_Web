@@ -284,6 +284,7 @@ export default function CreateLoan() {
   const [loanRecord, setLoanRecord] = useState(null);
   const [loadedFor, setLoadedFor] = useState(null);
   const [goldImageFile, setGoldImageFile] = useState(null);
+  const [goldImageError, setGoldImageError] = useState(false);
   const [goldImagePreview, setGoldImagePreview] = useState(null);
   const [compressingGoldImage, setCompressingGoldImage] = useState(false);
   const [activeLoanTab, setActiveLoanTab] = useState(0);
@@ -506,6 +507,7 @@ export default function CreateLoan() {
       selectedGoldImagePreview.current = URL.createObjectURL(optimizedFile);
       setGoldImagePreview({ key: optimizedFile, url: selectedGoldImagePreview.current });
       setGoldImageFile(optimizedFile);
+      setGoldImageError(false);
     } catch (error) {
       console.error("Failed to optimize pledged gold image:", error);
       toast.error(error.message || "Could not optimize the gold image. Please choose another image.");
@@ -609,6 +611,15 @@ export default function CreateLoan() {
     }
   };
 
+  const showGoldImageError = () => {
+    setGoldImageError(true);
+    setActiveLoanTab(1);
+    toast.error("Upload or take a photo of the pledged gold before continuing.");
+    requestAnimationFrame(() => {
+      goldImageInput.current?.parentElement?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  };
+
   const handleReset = () => {
     setForm(initialLoan());
     setActiveLoanTab(0);
@@ -621,6 +632,7 @@ export default function CreateLoan() {
     setCustomerLoans([]);
     setAllowExistingUnfinishedLoan(false);
     setGoldImageFile(null);
+    setGoldImageError(false);
     if (selectedGoldImagePreview.current) URL.revokeObjectURL(selectedGoldImagePreview.current);
     selectedGoldImagePreview.current = "";
     setGoldImagePreview(null);
@@ -673,7 +685,7 @@ export default function CreateLoan() {
       return;
     }
     if (!loanRecord && !goldImageFile) {
-      toast.error("Upload or take a photo of the pledged gold before creating the loan.");
+      showGoldImageError();
       return;
     }
     if (!loanRecord && !(appliedGoldRate > 0)) {
@@ -779,10 +791,10 @@ export default function CreateLoan() {
         toast.error("Enter valid weights. Net gold weight must be greater than zero.");
         return false;
       }
-      if (!loanRecord && !goldImageFile) {
-        toast.error("Upload or take a photo of the pledged gold before creating the loan.");
-        return false;
-      }
+    }
+    if (!loanRecord && activeLoanTab >= 1 && !goldImageFile) {
+      showGoldImageError();
+      return false;
     }
     return true;
   };
@@ -1312,8 +1324,20 @@ export default function CreateLoan() {
               )}
               {loanAmountError && <p role="alert" className="mt-2 text-xs font-semibold text-rose-600">{loanAmountError}</p>}
             </div>
-            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4">
+            <div
+              id="pledged-gold-image"
+              aria-invalid={goldImageError && !goldImageFile && !loanRecord}
+              aria-describedby={goldImageError && !goldImageFile && !loanRecord ? "gold-image-error" : undefined}
+              className={`rounded-xl border border-dashed p-4 ${goldImageError && !goldImageFile && !loanRecord
+                ? "border-rose-400 bg-rose-50/70 ring-2 ring-rose-100"
+                : "border-slate-300 bg-slate-50/70"}`}
+            >
               <p className={labelClass}>Gold Image <span className="font-normal text-slate-400">({loanRecord ? "optional" : "required for new loans"}, PNG or JPG up to 5 MB)</span></p>
+              {goldImageError && !goldImageFile && !loanRecord && (
+                <p id="gold-image-error" role="alert" className="mt-1 text-xs font-semibold text-rose-700">
+                  Upload or take a gold photo before continuing.
+                </p>
+              )}
               {compressingGoldImage && <p role="status" className="mt-2 text-xs font-medium text-emerald-700">Optimizing image for faster upload and viewing...</p>}
               <input
                 ref={goldImageInput}
