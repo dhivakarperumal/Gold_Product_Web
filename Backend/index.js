@@ -1,9 +1,12 @@
 require('dotenv').config();
+const http = require('node:http');
 const express = require('express');
 const cors = require('cors');
+const jwt = require('jsonwebtoken');
+const { Server } = require('socket.io');
 const path = require('node:path');
 const { initializeDatabase } = require('./src/config/db');
-const { initializeAuthModule } = require('./src/modules/authModule');
+const { getUserByUserId, initializeAuthModule } = require('./src/modules/authModule');
 const { initializeCategoryModule } = require('./src/modules/categoryModule');
 const { initializeMetalModule } = require('./src/modules/metalModule');
 const { initializeProductModule } = require('./src/modules/productModule');
@@ -37,6 +40,40 @@ const { postRazorpayWebhook } = require('./src/controllers/shopSubscriptionContr
 const app = express();
 const PORT = Number(process.env.PORT || 5000);
 const uploadsDirectory = path.join(__dirname, 'uploads');
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: true } });
+
+app.set('io', io);
+
+io.use(async (socket, next) => {
+  const token = socket.handshake.auth?.token;
+  if (!token || !process.env.JWT_SECRET) {
+    return next(new Error('Administrator authentication is required'));
+  }
+
+  let claims;
+  try {
+    claims = jwt.verify(token, process.env.JWT_SECRET);
+  } catch (error) {
+    return next(new Error('Your administrator session is invalid or expired'));
+  }
+
+  try {
+    const user = await getUserByUserId(claims.user_id);
+    if (!user || user.status !== 'Active' || !['admin', 'superadmin'].includes(user.role)) {
+      return next(new Error('Administrator access is required'));
+    }
+    socket.data.adminUserId = user.user_id;
+    return next();
+  } catch (error) {
+    console.error('Unable to verify administrator socket access:', error);
+    return next(new Error('Unable to authenticate administrator socket connection'));
+  }
+});
+
+io.on('connection', (socket) => {
+  socket.join(`admin:${socket.data.adminUserId}`);
+});
 
 app.use(cors());
 app.post('/api/webhooks/razorpay', express.raw({ type: 'application/json', limit: '2mb' }), postRazorpayWebhook);
@@ -112,7 +149,7 @@ async function startServer() {
   await initializeSubscriptionPlanModule();
   await initializeRevenueReportModule();
   await initializePaymentManagementModule();
-  const server = app.listen(PORT, () => {
+  server.listen(PORT, () => {
     console.log(`Backend server is running on port ${PORT}`);
   });
 

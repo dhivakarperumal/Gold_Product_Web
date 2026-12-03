@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useNavigate, Link, useLocation } from "react-router-dom";
+import { io } from "socket.io-client";
 import api from "../api";
 import {
   Menu,
@@ -19,6 +20,8 @@ import {
 
 import { useAuth } from "../PrivateRouter/AuthContext";
 import { formatCurrency } from "../utils/currency";
+import LoanNotificationToasts from "./LoanNotificationToasts";
+import { playLoanNotificationSound } from "./loanNotificationSound";
 
 const backendUrl = (import.meta.env.VITE_BACKEND_URL || "http://localhost:5000").replace(/\/$/, "");
 
@@ -111,6 +114,7 @@ const Header = ({
   const [showDropdown, setShowDropdown] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [loanToasts, setLoanToasts] = useState([]);
   const [notifications, setNotifications] = useState({ today: [], earlier: [] });
   const [unreadCount, setUnreadCount] = useState(0);
   const [desktopNotificationPermission, setDesktopNotificationPermission] = useState(() => (
@@ -124,7 +128,8 @@ const Header = ({
     && window.Notification.permission === "default"
   ));
   const [desktopNotificationError, setDesktopNotificationError] = useState("");
-  const seenLoanNotificationIds = useRef(null);
+  const initialLoanSnapshotLoaded = useRef(false);
+  const handledLoanNotificationIds = useRef(new Set());
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -148,6 +153,45 @@ const Header = ({
 
   const navigate = useNavigate();
   const location = useLocation();
+
+  const dismissLoanToast = useCallback((id) => {
+    setLoanToasts((current) => current.filter((toast) => toast.id !== id));
+  }, []);
+
+  const notifyNewLoan = useCallback((loan) => {
+    const loanId = String(loan.id || "");
+    if (!loanId || handledLoanNotificationIds.current.has(loanId)) return;
+    handledLoanNotificationIds.current.add(loanId);
+
+    const customerName = loan.customer_name || "Customer";
+    const loanNumber = loan.loan_number || `Loan #${loanId}`;
+    const principal = formatCurrency(loan.principal_amount || 0);
+
+    setLoanToasts((current) => [
+      ...current.slice(-2),
+      { id: loanId, customerName, loanNumber, principal }
+    ]);
+    playLoanNotificationSound();
+
+    if (document.visibilityState === "hidden"
+      && "Notification" in window
+      && window.Notification.permission === "granted") {
+      try {
+        const desktopNotification = new window.Notification("New loan created", {
+          body: `${loanNumber} · ${customerName} · ${principal}`,
+          icon: "/images/logo.png",
+          tag: `loan-${loanId}`
+        });
+        desktopNotification.onclick = () => {
+          window.focus();
+          navigate(`/admin/loans/details/${loanId}`);
+          desktopNotification.close();
+        };
+      } catch (error) {
+        console.error("Failed to show desktop loan notification:", error);
+      }
+    }
+  }, [navigate]);
 
   useEffect(() => {
     if (showSearch && searchInputRef.current) {
@@ -184,31 +228,12 @@ const Header = ({
       const loans = Array.isArray(response.data) ? response.data : (response.data?.loans || []);
 
       const activeLoans = loans.filter(l => l.loan_status === "Active" || l.loan_status === "Processing" || l.loan_status === "Pending");
-      const activeLoanIds = new Set(activeLoans.map((loan) => String(loan.id)));
-      if (seenLoanNotificationIds.current !== null
-        && document.visibilityState === "hidden"
-        && "Notification" in window
-        && window.Notification.permission === "granted") {
-        activeLoans
-          .filter((loan) => !seenLoanNotificationIds.current.has(String(loan.id)))
-          .forEach((loan) => {
-            try {
-              const desktopNotification = new window.Notification("New loan created", {
-                body: `${loan.loan_number || `Loan #${loan.id}`} · ${loan.customer_name || "Customer"} · ${formatCurrency(loan.principal_amount || 0)}`,
-                icon: "/images/logo.png",
-                tag: `loan-${loan.id}`
-              });
-              desktopNotification.onclick = () => {
-                window.focus();
-                navigate(`/admin/loans/details/${loan.id}`);
-                desktopNotification.close();
-              };
-            } catch (error) {
-              console.error("Failed to show desktop loan notification:", error);
-            }
-          });
+      if (!initialLoanSnapshotLoaded.current) {
+        activeLoans.forEach((loan) => handledLoanNotificationIds.current.add(String(loan.id)));
+        initialLoanSnapshotLoaded.current = true;
+      } else {
+        activeLoans.forEach(notifyNewLoan);
       }
-      seenLoanNotificationIds.current = activeLoanIds;
 
       const nowLocal = new Date();
       const todayY = nowLocal.getFullYear();
@@ -241,7 +266,7 @@ const Header = ({
     } catch (error) {
       console.error("Failed to fetch notifications:", error);
     }
-  }, [navigate]);
+  }, [notifyNewLoan]);
 
   const requestDesktopNotificationPermission = async () => {
     setDesktopNotificationError("");
@@ -415,6 +440,20 @@ const Header = ({
       document.removeEventListener("visibilitychange", refreshWhenActive);
     };
   }, [fetchNotifications]);
+
+  useEffect(() => {
+    if (!["admin", "superadmin"].includes(String(role || "").toLowerCase())) return undefined;
+    const token = localStorage.getItem("token");
+    if (!token) return undefined;
+
+    const socket = io(backendUrl, { auth: { token } });
+    socket.on("loan:created", notifyNewLoan);
+    socket.on("connect_error", (error) => {
+      console.error("Loan notification connection failed:", error.message);
+    });
+
+    return () => socket.disconnect();
+  }, [role, notifyNewLoan]);
 
   const handleNotificationClick = (orderId) => {
     navigate(`/admin/orders/${orderId}`);
@@ -918,6 +957,11 @@ const Header = ({
         </section>
       </div>
     )}
+    <LoanNotificationToasts
+      toasts={loanToasts}
+      onDismiss={dismissLoanToast}
+      onNavigate={(loanId) => navigate(`/admin/loans/details/${loanId}`)}
+    />
     </>
   );
 };
