@@ -33,7 +33,7 @@ function stickerCss(width, height, paper) {
     .loan-sticker-dates{display:flex;justify-content:flex-start;gap:2mm}
     .loan-sticker-label{color:#111;font-weight:800}
     .loan-sticker-number,.loan-sticker-customer{font-size:9pt}
-    .loan-sticker-line{font-size:8pt;line-height:1.15}
+    .loan-sticker-line{font-size:9pt;line-height:1.15}
     @media print{html,body{width:auto}.loan-sticker-sheet{gap:2mm}.loan-sticker-card{margin:0}}
   `;
 }
@@ -164,8 +164,8 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
         const lines = [
           { size: 9, parts: [{ text: "Loan No:", bold: true }, { text: ` ${loan.loan_number || loan.id}` }] },
           { size: 9, parts: [{ text: "Name:", bold: true }, { text: ` ${loan.customer_name || "Unknown customer"}` }] },
-          { size: 7.8, parts: [{ text: "Phone:", bold: true }, { text: ` ${loan.customer_mobile || "—"}` }] },
-          { size: 7.8, parts: [
+          { size: 9, parts: [{ text: "Phone:", bold: true }, { text: ` ${loan.customer_mobile || "—"}` }] },
+          { size: 9, parts: [
             { text: "Start:", bold: true },
             { text: ` ${dateText(loan.loan_date)}  ` },
             { text: "End:", bold: true },
