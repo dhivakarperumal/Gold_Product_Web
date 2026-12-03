@@ -215,7 +215,7 @@ function calculateEstimate(form, interestType) {
   };
 }
 
-function FormField({ label, name, form, onChange, type = "text", required = false, min, max, step, help, readOnly = false, placeholder }) {
+function FormField({ label, name, form, onChange, type = "text", required = false, min, step, help, readOnly = false, placeholder }) {
   const fieldPlaceholder = placeholder || (type === "date"
     ? `Select ${label.toLowerCase()}`
     : type === "number"
@@ -232,7 +232,6 @@ function FormField({ label, name, form, onChange, type = "text", required = fals
         onChange={onChange}
         required={required}
         min={min}
-        max={max}
         step={step}
         readOnly={readOnly}
         placeholder={fieldPlaceholder}
@@ -586,13 +585,22 @@ export default function CreateLoan() {
     const { name, value } = event.target;
     setForm((current) => {
       if (name === "loan_date") {
+        const interestStartDate = current.interest_calculation_start_date === current.loan_date
+          || current.interest_calculation_start_date < value
+          ? value
+          : current.interest_calculation_start_date;
         return {
           ...current,
           loan_date: value,
-          maturity_date: addMonthsToDate(value, 11),
-          interest_calculation_start_date: current.interest_calculation_start_date === current.loan_date
-            ? value
-            : current.interest_calculation_start_date
+          maturity_date: addMonthsToDate(interestStartDate, 11),
+          interest_calculation_start_date: interestStartDate
+        };
+      }
+      if (name === "interest_calculation_start_date") {
+        return {
+          ...current,
+          interest_calculation_start_date: value,
+          maturity_date: addMonthsToDate(value, 11)
         };
       }
       return name === "metal_type"
@@ -1072,9 +1080,8 @@ export default function CreateLoan() {
               onChange={handleChange}
               type="date"
               min={form.loan_date}
-              max={addDaysToDate(form.maturity_date, -1)}
               required
-              help="Must be on or after the loan date and before maturity."
+              help="Must be on or after the loan date. Maturity is set to 11 months after this date."
             />
             <FormField
               label={`Late Payment Rate (% / ${form.interest_frequency.replaceAll("_", " ")})`}
@@ -1403,7 +1410,7 @@ export default function CreateLoan() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-2">
             <label className={labelClass}>Loan Number<input className={`${fieldClass} bg-slate-50`} value={loanRecord?.loan_number || "Auto-generated on save"} readOnly placeholder="Auto-generated on save" /></label>
             <FormField label="Loan Date" name="loan_date" form={form} onChange={handleChange} type="date" required />
-            <FormField label="Maturity Date" name="maturity_date" form={form} onChange={handleChange} type="date" required readOnly help="Automatically set to 11 months after the loan date." />
+            <FormField label="Maturity Date" name="maturity_date" form={form} onChange={handleChange} type="date" required readOnly help="Automatically set to 11 months after the calculation start date." />
             <FormSelect label="Payment Frequency" name="payment_frequency" form={form} onChange={handleChange} options={PAYMENT_FREQUENCIES} required />
           </div>
           <label className={`${labelClass} mt-4`}>Notes<textarea className={fieldClass} name="notes" rows="3" maxLength="5000" value={form.notes} onChange={handleChange} placeholder="Enter any additional loan notes (optional)" /></label>
