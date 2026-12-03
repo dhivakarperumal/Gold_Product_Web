@@ -78,7 +78,7 @@
   flex: 1;
   flex-direction: column;
   justify-content: center;
-  gap: 0.65mm;
+  gap: 0.8mm;
   overflow: hidden;
 }
 
@@ -88,6 +88,7 @@
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 1.15;
   white-space: nowrap;
 }
 
@@ -103,7 +104,6 @@
 
 .loan-sticker-line {
   font-size: 9pt;
-  line-height: 1.15;
 }
 
 .loan-sticker-dates {
