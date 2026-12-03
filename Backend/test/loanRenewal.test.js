@@ -3,9 +3,165 @@ const test = require('node:test');
 const { postLoanRenewal } = require('../src/controllers/loanController');
 const {
   allocateRenewalPayment,
+  buildLoanInstallmentSchedule,
   isLoanReviewDue,
   makeRenewalPreview
 } = require('../src/modules/loanModule');
+
+test('carries unpaid interest into the next month balance', () => {
+  const loan = {
+    loan_date: '2026-01-15',
+    maturity_date: '2026-03-15',
+    principal_amount: '1200.00',
+    outstanding_principal: '1200.00',
+    interest_calculation_start_date: '2026-01-15',
+    interest_type: 'simple',
+    interest_rate: '1.0000',
+    interest_frequency: 'monthly',
+    grace_period_days: 0,
+    interest_free_days: 0
+  };
+
+  const breakdown = buildLoanInstallmentSchedule(loan, [], '2026-01-20');
+
+  assert.equal(breakdown.duration_months, 2);
+  assert.deepEqual(
+    breakdown.schedule.map(({ start_date, end_date, principal, interest, total_payable }) => ({
+      start_date, end_date, principal, interest, total_payable
+    })),
+    [
+      {
+        start_date: '2026-01-15',
+        end_date: '2026-02-14',
+        principal: '1200.00',
+        interest: '12.00',
+        total_payable: '1212.00'
+      },
+      {
+        start_date: '2026-02-15',
+        end_date: '2026-03-15',
+        principal: '1212.00',
+        interest: '12.12',
+        total_payable: '1224.12'
+      }
+    ]
+  );
+  assert.equal(breakdown.total_interest, '24.12');
+  assert.equal(breakdown.total_payable, '1224.12');
+});
+
+test('carries a fixed monthly interest amount forward with the balance', () => {
+  const loan = {
+    loan_date: '2026-01-15',
+    maturity_date: '2026-03-15',
+    principal_amount: '10.00',
+    outstanding_principal: '10.00',
+    interest_calculation_start_date: '2026-01-15',
+    interest_type: 'fixed',
+    fixed_interest_amount: '2.00',
+    interest_rate: '0.0000',
+    interest_frequency: 'monthly',
+    grace_period_days: 0,
+    interest_free_days: 0
+  };
+
+  const breakdown = buildLoanInstallmentSchedule(loan, [], '2026-01-15');
+
+  assert.equal(breakdown.schedule[0].principal, '10.00');
+  assert.equal(breakdown.schedule[0].interest, '2.00');
+  assert.equal(breakdown.schedule[0].total_payable, '12.00');
+  assert.equal(breakdown.schedule[1].principal, '12.00');
+  assert.equal(breakdown.schedule[1].interest, '2.00');
+  assert.equal(breakdown.schedule[1].total_payable, '14.00');
+});
+
+test('uses payment history for row status and the current outstanding balance', () => {
+  const loan = {
+    loan_date: '2026-01-01',
+    maturity_date: '2026-03-01',
+    principal_amount: '1000.00',
+    outstanding_principal: '910.00',
+    interest_calculation_start_date: '2026-01-31',
+    interest_type: 'simple',
+    interest_rate: '1.0000',
+    interest_frequency: 'monthly',
+    grace_period_days: 0,
+    interest_free_days: 0
+  };
+  const renewals = [{
+    renewal_date: '2026-01-31',
+    payment_amount: '100.00',
+    interest_paid: '10.00',
+    principal_paid: '90.00',
+    principal_after: '910.00',
+    accrued_interest: '10.00'
+  }];
+
+  const breakdown = buildLoanInstallmentSchedule(loan, renewals, '2026-02-01');
+
+  assert.equal(breakdown.schedule[0].status, 'Partially Paid');
+  assert.equal(breakdown.schedule[0].paid_amount, '100.00');
+  assert.equal(breakdown.schedule[0].remaining_balance, '910.00');
+  assert.equal(breakdown.total_paid, '100.00');
+  assert.equal(breakdown.remaining_balance, '910.32');
+});
+
+test('includes a final partial month and marks unpaid past rows overdue', () => {
+  const loan = {
+    loan_date: '2026-01-15',
+    maturity_date: '2026-02-14',
+    principal_amount: '1000.00',
+    outstanding_principal: '1000.00',
+    interest_calculation_start_date: '2026-01-15',
+    interest_type: 'simple',
+    interest_rate: '1.0000',
+    interest_frequency: 'monthly',
+    grace_period_days: 0,
+    interest_free_days: 0
+  };
+
+  const breakdown = buildLoanInstallmentSchedule(loan, [], '2026-03-01');
+
+  assert.equal(breakdown.duration_months, 1);
+  assert.equal(breakdown.schedule[0].end_date, '2026-02-14');
+  assert.equal(breakdown.schedule[0].interest, '9.68');
+  assert.equal(breakdown.schedule[0].status, 'Overdue');
+  assert.equal(breakdown.payment_status, 'Overdue');
+});
+
+test('stops projected installments after a recorded full settlement', () => {
+  const loan = {
+    loan_date: '2026-01-15',
+    maturity_date: '2026-04-15',
+    principal_amount: '3000.00',
+    outstanding_principal: '0.00',
+    interest_calculation_start_date: '2026-02-20',
+    interest_type: 'simple',
+    interest_rate: '1.0000',
+    interest_frequency: 'monthly',
+    grace_period_days: 0,
+    interest_free_days: 0
+  };
+  const renewals = [{
+    renewal_date: '2026-02-20',
+    payment_amount: '3040.00',
+    interest_paid: '50.00',
+    principal_paid: '2000.00',
+    principal_before: '2000.00',
+    principal_after: '0.00',
+    accrued_interest: '50.00'
+  }];
+
+  const breakdown = buildLoanInstallmentSchedule(loan, renewals, '2026-03-01');
+
+  assert.equal(breakdown.payment_status, 'Paid');
+  assert.equal(breakdown.remaining_balance, '0.00');
+  assert.equal(breakdown.schedule[1].status, 'Paid');
+  assert.equal(breakdown.schedule[2].status, 'Paid');
+  assert.equal(breakdown.schedule[2].total_payable, '0.00');
+  assert.equal(breakdown.total_principal, '3000.00');
+  assert.equal(breakdown.total_paid, '3040.00');
+});
 
 test('requires both maturity and the 15-month date before review is due', () => {
   const loan = {

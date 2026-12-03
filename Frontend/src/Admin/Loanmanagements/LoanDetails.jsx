@@ -12,9 +12,29 @@ const rateText = (value) => {
   return Number.isFinite(rate) ? rate.toFixed(2) : "—";
 };
 const dateText = (value) => value ? new Date(value).toLocaleDateString("en-IN") : "—";
+const scheduleDateText = (value) => {
+  const [year, month, day] = String(value || "").slice(0, 10).split("-");
+  return year && month && day ? `${day}-${month}-${year}` : "—";
+};
+
+function daysBetween(start, end) {
+  const startDate = String(start || "").slice(0, 10);
+  const endDate = String(end || "").slice(0, 10);
+  const startTime = Date.parse(`${startDate}T00:00:00Z`);
+  const endTime = Date.parse(`${endDate}T00:00:00Z`);
+  if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || endTime < startTime) return null;
+  return Math.round((endTime - startTime) / 86400000);
+}
 
 function Detail({ label, value }) {
   return <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 break-words text-sm font-semibold text-slate-800">{value || "—"}</p></div>;
+}
+
+function statusStyle(status) {
+  if (status === "Paid") return "bg-emerald-50 text-emerald-700";
+  if (status === "Partially Paid") return "bg-amber-50 text-amber-800";
+  if (status === "Overdue") return "bg-rose-50 text-rose-700";
+  return "bg-slate-100 text-slate-600";
 }
 
 export default function LoanDetails() {
@@ -22,6 +42,10 @@ export default function LoanDetails() {
   const [loan, setLoan] = useState(null);
   const [loading, setLoading] = useState(true);
   const [goldImage, setGoldImage] = useState(null);
+  const [scheduleResult, setScheduleResult] = useState(null);
+  const scheduleData = scheduleResult?.loanId === id ? scheduleResult.data : null;
+  const scheduleError = scheduleResult?.loanId === id ? scheduleResult.error : "";
+  const scheduleLoading = scheduleResult?.loanId !== id;
 
   useEffect(() => {
     let active = true;
@@ -32,6 +56,21 @@ export default function LoanDetails() {
         if (active) toast.error(error.response?.data?.message || "Could not load loan details.");
       })
       .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [id]);
+
+  useEffect(() => {
+    let active = true;
+    api.get(`/loans/${id}/installment-schedule`)
+      .then(({ data }) => { if (active) setScheduleResult({ loanId: id, data, error: "" }); })
+      .catch((error) => {
+        console.error("Failed to load loan installment schedule:", error);
+        if (active) setScheduleResult({
+          loanId: id,
+          data: null,
+          error: error.response?.data?.message || "Could not load the installment schedule."
+        });
+      });
     return () => { active = false; };
   }, [id]);
 
@@ -67,6 +106,8 @@ export default function LoanDetails() {
     : isAwaitingGoldRelease
       ? "Paid · Awaiting Gold Release"
       : loan.loan_status;
+  const interestStartDate = loan.interest_calculation_start_date || loan.loan_date;
+  const interestTermDays = daysBetween(interestStartDate, loan.maturity_date);
 
   return (
     <main className="space-y-5 p-4 sm:p-6">
@@ -121,6 +162,8 @@ export default function LoanDetails() {
       <section className="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
         <h2 className="mb-4 flex items-center gap-2 font-bold text-[#003B3B]"><FiCalendar /> Contract Terms</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Detail label="Interest Calculation Period" value={`${dateText(interestStartDate)} to ${dateText(loan.maturity_date)}`} />
+          <Detail label="Interest Term Length" value={interestTermDays == null ? "—" : `${interestTermDays} days`} />
           <Detail label="Interest Type" value={String(loan.interest_type || "").replaceAll("_", " ")} />
           <Detail label="Interest Rate" value={`${rateText(loan.interest_rate)}% / ${String(loan.interest_frequency || "").replaceAll("_", " ")}`} />
           {loan.custom_period_days != null && <Detail label="Custom Interest Period" value={`${loan.custom_period_days} days`} />}
@@ -143,6 +186,75 @@ export default function LoanDetails() {
         {isAwaitingGoldRelease
           ? <Link to={`/admin/loans/completeloan/${loan.id}`} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900 hover:bg-amber-100"><FiCalendar /> Complete loan and release gold</Link>
           : loan.release_status !== "Released" && <Link to={`/admin/loans/loanreniwel/${loan.id}`} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800 hover:bg-emerald-100"><FiCalendar /> Review payment and renew loan</Link>}
+      </section>
+
+      <section className="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
+        <div className="mb-4">
+          <h2 className="font-bold text-[#003B3B]">Month-wise Loan Breakdown</h2>
+          <p className="mt-1 text-sm text-slate-500">Projected monthly balance roll-forward; unpaid interest carries into the next month. Payment statuses and current balances use recorded payment history; actual payment processing is unchanged.</p>
+        </div>
+        {scheduleLoading ? (
+          <p className="py-6 text-sm text-slate-500">Loading installment schedule...</p>
+        ) : scheduleError ? (
+          <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{scheduleError}</p>
+        ) : scheduleData ? (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Detail label="Loan Start Date" value={scheduleDateText(scheduleData.start_date)} />
+              <Detail label="Loan End Date" value={scheduleDateText(scheduleData.end_date)} />
+              <Detail label="Total Loan Duration" value={`${scheduleData.duration_months} months`} />
+              <Detail label="Loan Principal Amount" value={money(scheduleData.principal_amount)} />
+              <Detail label="Interest Rate / Frequency" value={`${rateText(scheduleData.interest_rate)}% / ${String(scheduleData.interest_frequency || "").replaceAll("_", " ")}`} />
+              <Detail label="Total Interest (Projected)" value={money(scheduleData.total_interest)} />
+              <Detail label="Total Payable (Projected)" value={money(scheduleData.total_payable)} />
+              <Detail label="Payment Status" value={scheduleData.payment_status} />
+            </div>
+
+            <div className="mt-5 overflow-x-auto rounded-lg border border-slate-200">
+              <table className="min-w-[1050px] w-full border-collapse text-left text-sm">
+                <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-600">
+                  <tr>
+                    <th className="px-3 py-3">Month</th>
+                    <th className="px-3 py-3">Start Date</th>
+                    <th className="px-3 py-3">End Date</th>
+                    <th className="px-3 py-3 text-right">Opening Balance (₹)</th>
+                    <th className="px-3 py-3 text-right">Interest (₹)</th>
+                    <th className="px-3 py-3 text-right">Total Payable (₹)</th>
+                    <th className="px-3 py-3 text-right">Paid (₹)</th>
+                    <th className="px-3 py-3 text-right">Balance After Payment (₹)</th>
+                    <th className="px-3 py-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {scheduleData.schedule.map((row) => (
+                    <tr key={row.month} className="text-slate-700">
+                      <td className="px-3 py-3 font-semibold">{row.month}</td>
+                      <td className="whitespace-nowrap px-3 py-3">{scheduleDateText(row.start_date)}</td>
+                      <td className="whitespace-nowrap px-3 py-3">{scheduleDateText(row.end_date)}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right">{money(row.principal)}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right">{money(row.interest)}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right font-semibold">{money(row.total_payable)}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right">{money(row.paid_amount)}</td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right">{money(row.remaining_balance)}</td>
+                      <td className="px-3 py-3"><span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${statusStyle(row.status)}`}>{row.status}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-bold text-slate-800">
+                  <tr>
+                    <td className="px-3 py-3" colSpan={3}>Summary</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right">{money(scheduleData.total_principal)}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right">{money(scheduleData.total_interest)}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right">{money(scheduleData.total_payable)}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right">{money(scheduleData.total_paid)}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right">{money(scheduleData.remaining_balance)}</td>
+                    <td />
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </>
+        ) : null}
       </section>
     </main>
   );

@@ -13,6 +13,7 @@ const {
   getLoan,
   getLoanGoldImage,
   getLoanGoldReleaseDocument,
+  getLoanInstallmentScheduleDetails,
   getLoanRenewalDetails,
   getLoanRenewalHistoryList,
   getLoans,
@@ -52,6 +53,7 @@ router.post('/loans/:id/gold-release', (req, res, next) => {
 }, postGoldRelease);
 router.get('/loans/:id/renewal', getLoanRenewalDetails);
 router.get('/loans/:id/renewals', getLoanRenewalHistoryList);
+router.get('/loans/:id/installment-schedule', getLoanInstallmentScheduleDetails);
 router.post('/loans/:id/renewal', postLoanRenewal);
 router.post('/loans/:id/review-action', postLoanReviewAction);
 router.get('/loans/:id', getLoan);

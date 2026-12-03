@@ -679,6 +679,136 @@ function makeRenewalPreview(loan, renewalDate) {
   };
 }
 
+function buildLoanInstallmentSchedule(loan, renewals, today) {
+  const startDate = asDateString(loan.loan_date);
+  const endDate = asDateString(loan.maturity_date);
+  const todayDate = asDateString(today);
+  const principalCents = Math.round(Number(loan.principal_amount) * 100);
+  if (!isValidDateString(startDate) || !isValidDateString(endDate) || endDate < startDate
+    || !isValidDateString(todayDate) || !Number.isSafeInteger(principalCents) || principalCents <= 0) {
+    const error = new Error('Loan dates or principal are invalid for an installment schedule');
+    error.code = 'INVALID_LOAN_SCHEDULE';
+    throw error;
+  }
+
+  const periods = [];
+  for (let index = 0; ; index += 1) {
+    const periodStart = addMonths(startDate, index);
+    if (periodStart > endDate) break;
+    const nextPeriodStart = addMonths(startDate, index + 1);
+    const reachesMaturity = nextPeriodStart >= endDate;
+    periods.push({
+      start_date: periodStart,
+      end_date: reachesMaturity ? endDate : addDays(nextPeriodStart, -1),
+      interest_end_date: reachesMaturity ? endDate : nextPeriodStart
+    });
+    if (reachesMaturity) break;
+  }
+
+  const orderedRenewals = [...(renewals || [])].sort((left, right) =>
+    asDateString(left.renewal_date).localeCompare(asDateString(right.renewal_date))
+  );
+  const paymentCentsTotal = orderedRenewals.reduce(
+    (total, renewal) => total + Math.round(Number(renewal.payment_amount || 0) * 100),
+    0
+  );
+  const currentPrincipalCents = Math.max(
+    0,
+    Math.round(Number(loan.outstanding_principal ?? loan.principal_amount) * 100)
+  );
+  const payoffEvent = orderedRenewals.find((renewal) => Number(renewal.principal_after) <= 0);
+  const payoffDate = payoffEvent ? asDateString(payoffEvent.renewal_date) : "";
+  let projectedBalanceCents = principalCents;
+  let totalInterestCents = 0;
+
+  const rows = periods.map((period, index) => {
+    const closedBeforePeriod = Boolean(payoffDate && payoffDate < period.start_date);
+    const rowRenewals = orderedRenewals.filter((renewal) =>
+      asDateString(renewal.renewal_date) >= period.start_date
+      && asDateString(renewal.renewal_date) <= period.end_date
+    );
+    const closesInPeriod = rowRenewals.some((renewal) => Number(renewal.principal_after) <= 0);
+    const openingBalanceCents = closedBeforePeriod ? 0 : projectedBalanceCents;
+    let interestCents = closedBeforePeriod ? 0 : Math.round(calculateRenewalInterest(
+      loan,
+      period.start_date,
+      closesInPeriod
+        ? rowRenewals.find((renewal) => Number(renewal.principal_after) <= 0).renewal_date
+        : period.interest_end_date,
+      openingBalanceCents / 100
+    ) * 100);
+    const actualPaymentCents = rowRenewals.reduce(
+      (total, renewal) => total + Math.round(Number(renewal.payment_amount || 0) * 100),
+      0
+    );
+    totalInterestCents += interestCents;
+
+    const totalPayableCents = openingBalanceCents + interestCents;
+    const lastRenewal = rowRenewals.at(-1);
+    const remainingBalanceCents = closedBeforePeriod || closesInPeriod
+      ? 0
+      : lastRenewal
+        ? Math.max(0, Math.round(Number(lastRenewal.principal_after) * 100))
+        : Math.max(0, totalPayableCents - actualPaymentCents);
+    projectedBalanceCents = remainingBalanceCents;
+
+    let status;
+    if (closedBeforePeriod || closesInPeriod || (totalPayableCents === 0 && payoffDate)) {
+      status = 'Paid';
+    } else if (actualPaymentCents >= totalPayableCents && totalPayableCents > 0) {
+      status = 'Paid';
+    } else if (actualPaymentCents > 0) {
+      status = 'Partially Paid';
+    } else if (period.end_date < todayDate) {
+      status = 'Overdue';
+    } else {
+      status = 'Pending';
+    }
+
+    return {
+      month: index + 1,
+      start_date: period.start_date,
+      end_date: period.end_date,
+      principal: (openingBalanceCents / 100).toFixed(2),
+      interest: (interestCents / 100).toFixed(2),
+      total_payable: (totalPayableCents / 100).toFixed(2),
+      paid_amount: (actualPaymentCents / 100).toFixed(2),
+      remaining_balance: (remainingBalanceCents / 100).toFixed(2),
+      status
+    };
+  });
+
+  const totalPayableCents = principalCents + totalInterestCents;
+  let remainingBalanceCents = currentPrincipalCents;
+  const interestPeriodStart = asDateString(loan.interest_calculation_start_date) || startDate;
+  if (currentPrincipalCents > 0 && todayDate >= interestPeriodStart) {
+    remainingBalanceCents = Math.round(makeRenewalPreview(loan, todayDate).total_due * 100);
+  }
+  const paymentStatus = remainingBalanceCents <= 0
+    ? 'Paid'
+    : endDate < todayDate
+      ? 'Overdue'
+      : paymentCentsTotal > 0
+        ? 'Partially Paid'
+        : 'Pending';
+
+  return {
+    start_date: startDate,
+    end_date: endDate,
+    duration_months: periods.length,
+    principal_amount: (principalCents / 100).toFixed(2),
+    total_principal: (principalCents / 100).toFixed(2),
+    interest_rate: Number(loan.interest_rate || 0),
+    interest_frequency: loan.interest_frequency,
+    total_interest: (totalInterestCents / 100).toFixed(2),
+    total_payable: (totalPayableCents / 100).toFixed(2),
+    total_paid: (paymentCentsTotal / 100).toFixed(2),
+    remaining_balance: (remainingBalanceCents / 100).toFixed(2),
+    payment_status: paymentStatus,
+    schedule: rows
+  };
+}
+
 function allocateRenewalPayment(preview, paymentAmount) {
   const amount = Math.round(Number(paymentAmount) * 100) / 100;
   const interestPaid = Math.min(amount, preview.accrued_interest);
@@ -1023,6 +1153,29 @@ async function getLoanRenewalHistory(id, ownerShopId) {
   return rows;
 }
 
+async function getLoanInstallmentSchedule(id, ownerShopId) {
+  const connection = await pool.getConnection();
+  try {
+    const loan = await getLoanByIdFrom(connection, id, ownerShopId);
+    if (!loan) return null;
+    const [renewals] = await connection.execute(
+      `SELECT id, renewal_date, previous_maturity_date, new_maturity_date,
+        payment_amount, principal_paid, principal_before, principal_after, accrued_interest
+       FROM loan_renewals WHERE loan_id = ? ORDER BY renewal_date, id`,
+      [id]
+    );
+    const [[dateRow]] = await connection.query(
+      "SELECT DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS today"
+    );
+    return {
+      loan,
+      ...buildLoanInstallmentSchedule(loan, renewals, dateRow.today)
+    };
+  } finally {
+    connection.release();
+  }
+}
+
 async function getLoanById(id, ownerShopId) {
   return getLoanByIdFrom(pool, id, ownerShopId);
 }
@@ -1286,10 +1439,12 @@ module.exports = {
   createLoan,
   allocateRenewalPayment,
   calculateRenewalInterest,
+  buildLoanInstallmentSchedule,
   canAccessLoanGoldImage,
   deleteLoan,
   getGoldReleaseDetails,
   getLoanById,
+  getLoanInstallmentSchedule,
   getLoanRenewal,
   getLoanRenewalHistory,
   isLoanReviewDue,

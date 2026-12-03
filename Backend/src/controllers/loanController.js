@@ -6,6 +6,7 @@ const {
   deleteLoan,
   getGoldReleaseDetails,
   getLoanById,
+  getLoanInstallmentSchedule,
   getLoanRenewal,
   getLoanRenewalHistory,
   listInterestTypes,
@@ -417,6 +418,20 @@ async function getLoanRenewalHistoryList(req, res, next) {
   }
 }
 
+async function getLoanInstallmentScheduleDetails(req, res, next) {
+  if (!validId(req.params.id)) return res.status(400).json({ message: 'Loan ID is invalid' });
+  try {
+    const schedule = await getLoanInstallmentSchedule(req.params.id, loanOwnerShopId(req));
+    if (!schedule) return res.status(404).json({ message: 'Loan not found' });
+    return res.json(schedule);
+  } catch (error) {
+    if (error.code === 'INVALID_LOAN_PAYMENT_DATE' || error.code === 'INVALID_LOAN_SCHEDULE') {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+}
+
 async function getGoldReleaseList(req, res, next) {
   try {
     return res.json(await listGoldReleaseEligible(loanOwnerShopId(req)));
@@ -772,6 +787,7 @@ module.exports = {
   getGoldReleaseRecord,
   getInterestTypes,
   getLoan,
+  getLoanInstallmentScheduleDetails,
   getLoanRenewalDetails,
   getLoanRenewalHistoryList,
   getLoanGoldImage,
