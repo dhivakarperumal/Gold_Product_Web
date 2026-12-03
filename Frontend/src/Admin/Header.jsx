@@ -114,8 +114,11 @@ const Header = ({
   const [notifications, setNotifications] = useState({ today: [], earlier: [] });
   const [unreadCount, setUnreadCount] = useState(0);
   const [desktopNotificationPermission, setDesktopNotificationPermission] = useState(() => (
-    window.isSecureContext && "Notification" in window ? window.Notification.permission : "unsupported"
+    !window.isSecureContext
+      ? "insecure"
+      : "Notification" in window ? window.Notification.permission : "unsupported"
   ));
+  const [desktopNotificationError, setDesktopNotificationError] = useState("");
   const seenLoanNotificationIds = useRef(null);
 
   // Search state
@@ -236,7 +239,12 @@ const Header = ({
   }, [navigate]);
 
   const requestDesktopNotificationPermission = async () => {
-    if (!window.isSecureContext || !("Notification" in window)) {
+    setDesktopNotificationError("");
+    if (!window.isSecureContext) {
+      setDesktopNotificationPermission("insecure");
+      return;
+    }
+    if (!("Notification" in window)) {
       setDesktopNotificationPermission("unsupported");
       return;
     }
@@ -246,6 +254,7 @@ const Header = ({
         setDesktopNotificationPermission(permission);
       } catch (error) {
         console.error("Failed to request desktop notification permission:", error);
+        setDesktopNotificationError("The browser could not show its permission prompt. Check the browser's site notification settings.");
       }
     } else {
       setDesktopNotificationPermission(window.Notification.permission);
@@ -631,7 +640,10 @@ const Header = ({
           {/* NOTIFICATION */}
           <div className="relative" ref={notifRef}>
             <button
-              onClick={() => setShowNotifications(p => !p)}
+              onClick={() => {
+                void requestDesktopNotificationPermission();
+                setShowNotifications(p => !p);
+              }}
               className={`relative p-2.5 rounded-xl transition-all active:scale-95
               ${showNotifications
                 ? 'bg-gradient-to-br from-[#004D40] to-[#008577] text-white shadow-lg shadow-emerald-900/20'
@@ -660,17 +672,20 @@ const Header = ({
                     </span>
                   </div>
 
-                  {desktopNotificationPermission !== "granted" && (
-                    <div className="border-b border-slate-100 bg-emerald-50/60 px-5 py-3">
-                      {desktopNotificationPermission === "default"
-                        ? <button type="button" onClick={() => void requestDesktopNotificationPermission()} className="text-xs font-bold text-[#00695C] hover:underline">Enable desktop alerts</button>
+                  <div className="border-b border-slate-100 bg-emerald-50/60 px-5 py-3">
+                    {desktopNotificationPermission === "default"
+                      ? <button type="button" onClick={() => void requestDesktopNotificationPermission()} className="text-xs font-bold text-[#00695C] hover:underline">Enable desktop alerts</button>
+                      : desktopNotificationPermission === "granted"
+                        ? <p className="text-xs font-semibold text-emerald-800">Desktop alerts are enabled for new loans.</p>
                         : <p className="text-xs leading-5 text-slate-600">
                           {desktopNotificationPermission === "denied"
-                            ? "Desktop alerts are blocked. Allow notifications for this site in your browser settings."
-                            : "Desktop alerts require a secure connection and browser notification support."}
+                            ? "Notifications are blocked for this site. Allow them in your browser's site settings, then reload."
+                            : desktopNotificationPermission === "insecure"
+                              ? "Browser alerts require HTTPS (or localhost). Open this site using a secure address."
+                              : "This browser does not support desktop notifications."}
                         </p>}
-                    </div>
-                  )}
+                    {desktopNotificationError && <p role="alert" className="mt-1 text-xs text-rose-700">{desktopNotificationError}</p>}
+                  </div>
 
                   <div className="max-h-[450px] overflow-y-auto custom-scrollbar">
                     {notifications.today?.length > 0 || notifications.earlier?.length > 0 ? (
