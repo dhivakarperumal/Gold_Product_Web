@@ -135,7 +135,7 @@ export default function LoanDetails() {
           <Detail label="Loan Date" value={dateText(loan.loan_date)} />
           <Detail label="Maturity Date" value={dateText(loan.maturity_date)} />
           <Detail label="Payment Frequency" value={loan.payment_frequency} />
-          {loan.fixed_interest_amount != null && <Detail label="Fixed Interest Amount" value={money(loan.fixed_interest_amount)} />}
+          {loan.fixed_interest_amount != null && <Detail label={loan.interest_type === "fixed" ? "Fixed Interest Amount" : "Projected Interest at Maturity"} value={money(loan.fixed_interest_amount)} />}
           {loan.minimum_interest_amount != null && <Detail label="Minimum Interest" value={money(loan.minimum_interest_amount)} />}
           {loan.maximum_interest_amount != null && <Detail label="Maximum Interest" value={money(loan.maximum_interest_amount)} />}
         </div>

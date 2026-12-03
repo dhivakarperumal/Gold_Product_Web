@@ -111,10 +111,9 @@ function normalizeLoan(body) {
   if (!validDate(body.loan_date) || !validDate(body.maturity_date)) {
     return { error: 'Enter valid loan and maturity dates' };
   }
-  if (body.maturity_date <= body.loan_date) return { error: 'Maturity date must be after the loan date' };
   const startDate = body.interest_calculation_start_date || body.loan_date;
-  if (!validDate(startDate) || startDate < body.loan_date || startDate >= body.maturity_date) {
-    return { error: 'Interest start date must be on or after the loan date and before maturity' };
+  if (!validDate(startDate) || startDate >= body.maturity_date) {
+    return { error: 'Interest start date must be before maturity' };
   }
   const principal = parseAmount(body.principal_amount, 'Loan amount', { min: 0.01 });
   if (principal.error) return principal;
