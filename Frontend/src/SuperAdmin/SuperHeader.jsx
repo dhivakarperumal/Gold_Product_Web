@@ -110,6 +110,9 @@ const SuperHeader = ({ onMenuClick }) => {
   const [showSearch, setShowSearch] = useState(false);
   const [notifications, setNotifications] = useState({ today: [], earlier: [] });
   const [unreadCount, setUnreadCount] = useState(0);
+  const [platformAlerts, setPlatformAlerts] = useState([]);
+  const seenPlatformEvents = useRef(new Set());
+  const hasLoadedPlatformEvents = useRef(false);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -169,6 +172,17 @@ const SuperHeader = ({ onMenuClick }) => {
     }
   };
 
+  const requestBrowserNotificationPermission = async () => {
+    if (!isSuperAdmin || !("Notification" in window) || !window.isSecureContext) return;
+    if (window.Notification.permission === "default") {
+      try {
+        await window.Notification.requestPermission();
+      } catch (error) {
+        console.error("Failed to request browser notification permission:", error);
+      }
+    }
+  };
+
   const fetchNotifications = useCallback(async () => {
     try {
       if (isSuperAdmin) {
@@ -180,25 +194,59 @@ const SuperHeader = ({ onMenuClick }) => {
 
         const events = [
           ...analytics.recentShops.map((shop) => ({
-            id: `shop-${shop.id}`,
+            id: `shop-${shop.id}-${shop.approval_status || "pending"}`,
             type: "shop",
+            title: "Gold shop activity",
             path: `/superadmin/goldshop/${shop.id}`,
             loan_number: shop.shop_name,
             jewellery_type: shop.owner_name || shop.email || "New shop registration",
             loan_status: shop.approval_status || "pending",
+            message: `${shop.shop_name || "A gold shop"} · ${shop.owner_name || shop.email || "New registration"}`,
             date: shop.created_at,
           })),
           ...analytics.recentPayments.map((payment) => ({
-            id: `payment-${payment.id}`,
+            id: `payment-${payment.id}-${payment.payment_status || "pending"}`,
             type: "payment",
+            title: "Payment activity",
             path: "/superadmin/payments",
             loan_number: payment.paymentId,
             jewellery_type: `${payment.shop_name} · ${payment.plan_name}`,
             loan_status: payment.payment_status,
             principal_amount: payment.amount,
+            message: `${payment.shop_name || "Gold shop"} · ${payment.paymentId} · ${payment.payment_status || "Pending"} · ${formatCurrency(payment.amount || 0)}`,
             date: payment.payment_date,
           }))
         ].sort((first, second) => new Date(second.date).getTime() - new Date(first.date).getTime());
+
+        const eventIds = events.map((event) => event.id);
+        if (hasLoadedPlatformEvents.current) {
+          const newEvents = events.filter((event) => !seenPlatformEvents.current.has(event.id));
+          if (newEvents.length) {
+            setPlatformAlerts((current) => [...newEvents, ...current].slice(0, 4));
+            newEvents.forEach((event) => {
+              if (document.visibilityState === "hidden"
+                && "Notification" in window
+                && window.Notification.permission === "granted") {
+                try {
+                  const browserNotification = new window.Notification(event.title, {
+                    body: event.message,
+                    tag: event.id,
+                  });
+                  browserNotification.onclick = () => {
+                    window.focus();
+                    navigate(event.path);
+                    browserNotification.close();
+                  };
+                } catch (error) {
+                  console.error("Failed to show browser notification:", error);
+                }
+              }
+            });
+          }
+        } else {
+          hasLoadedPlatformEvents.current = true;
+        }
+        eventIds.forEach((id) => seenPlatformEvents.current.add(id));
 
         const now = new Date();
         const isToday = (value) => {
@@ -252,7 +300,7 @@ const SuperHeader = ({ onMenuClick }) => {
     } catch (error) {
       console.error("Failed to fetch notifications:", error);
     }
-  }, [isSuperAdmin]);
+  }, [isSuperAdmin, navigate]);
 
   // Pre-fetch products & loans for search on mount
   useEffect(() => {
@@ -399,6 +447,14 @@ const SuperHeader = ({ onMenuClick }) => {
       clearInterval(interval);
     };
   }, [fetchNotifications]);
+
+  useEffect(() => {
+    if (!platformAlerts.length) return undefined;
+    const timers = platformAlerts.map((alert) => window.setTimeout(() => {
+      setPlatformAlerts((current) => current.filter((item) => item.id !== alert.id));
+    }, 7000));
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [platformAlerts]);
 
   // ✅ Safe values
   const userName = profileName || "Admin";
@@ -611,7 +667,10 @@ const SuperHeader = ({ onMenuClick }) => {
           {/* NOTIFICATION */}
           <div className="relative" ref={notifRef}>
             <button
-              onClick={() => setShowNotifications(p => !p)}
+              onClick={() => {
+                void requestBrowserNotificationPermission();
+                setShowNotifications((previous) => !previous);
+              }}
               className={`relative p-2.5 rounded-xl transition-all active:scale-95
               ${showNotifications
                 ? 'bg-gradient-to-br from-[#004D40] to-[#008577] text-white shadow-lg shadow-emerald-900/20'
@@ -841,6 +900,44 @@ const SuperHeader = ({ onMenuClick }) => {
           </div>
         </div>
       </div>
+      {isSuperAdmin && platformAlerts.length > 0 && (
+        <div className="fixed bottom-5 right-5 z-[100] flex w-[min(24rem,calc(100vw-2.5rem))] flex-col gap-3">
+          {platformAlerts.map((alert) => (
+            <div
+              key={alert.id}
+              role="status"
+              aria-live="polite"
+              className="flex items-start gap-3 rounded-2xl border border-emerald-100 bg-white p-4 shadow-[0_16px_50px_rgba(15,23,42,0.2)]"
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#008577]">
+                {alert.type === "shop"
+                  ? <Store className="h-5 w-5" />
+                  : <CreditCard className="h-5 w-5" />}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  navigate(alert.path);
+                  setPlatformAlerts((current) => current.filter((item) => item.id !== alert.id));
+                }}
+                className="min-w-0 flex-1 text-left"
+              >
+                <p className="text-sm font-extrabold text-slate-900">{alert.title}</p>
+                <p className="mt-1 truncate text-xs font-medium text-slate-600">{alert.message}</p>
+                <p className="mt-2 text-[10px] font-black uppercase tracking-wider text-[#008577]">Open activity</p>
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() => setPlatformAlerts((current) => current.filter((item) => item.id !== alert.id))}
+                className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </header>
   );
 };
