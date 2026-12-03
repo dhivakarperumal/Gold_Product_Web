@@ -113,6 +113,10 @@ const Header = ({
   const [showSearch, setShowSearch] = useState(false);
   const [notifications, setNotifications] = useState({ today: [], earlier: [] });
   const [unreadCount, setUnreadCount] = useState(0);
+  const [desktopNotificationPermission, setDesktopNotificationPermission] = useState(() => (
+    window.isSecureContext && "Notification" in window ? window.Notification.permission : "unsupported"
+  ));
+  const seenLoanNotificationIds = useRef(null);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -166,12 +170,37 @@ const Header = ({
     }
   };
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = useCallback(async () => {
     try {
-      const response = await api.get("/loans").catch(() => ({ data: [] }));
+      const response = await api.get("/loans");
       const loans = Array.isArray(response.data) ? response.data : (response.data?.loans || []);
 
       const activeLoans = loans.filter(l => l.loan_status === "Active" || l.loan_status === "Processing" || l.loan_status === "Pending");
+      const activeLoanIds = new Set(activeLoans.map((loan) => String(loan.id)));
+      if (seenLoanNotificationIds.current !== null
+        && document.visibilityState === "hidden"
+        && "Notification" in window
+        && window.Notification.permission === "granted") {
+        activeLoans
+          .filter((loan) => !seenLoanNotificationIds.current.has(String(loan.id)))
+          .forEach((loan) => {
+            try {
+              const desktopNotification = new window.Notification("New loan created", {
+                body: `${loan.loan_number || `Loan #${loan.id}`} · ${loan.customer_name || "Customer"} · ${formatCurrency(loan.principal_amount || 0)}`,
+                icon: "/images/logo.png",
+                tag: `loan-${loan.id}`
+              });
+              desktopNotification.onclick = () => {
+                window.focus();
+                navigate(`/admin/loans/details/${loan.id}`);
+                desktopNotification.close();
+              };
+            } catch (error) {
+              console.error("Failed to show desktop loan notification:", error);
+            }
+          });
+      }
+      seenLoanNotificationIds.current = activeLoanIds;
 
       const nowLocal = new Date();
       const todayY = nowLocal.getFullYear();
@@ -203,6 +232,23 @@ const Header = ({
       setUnreadCount(activeLoans.length || 3);
     } catch (error) {
       console.error("Failed to fetch notifications:", error);
+    }
+  }, [navigate]);
+
+  const requestDesktopNotificationPermission = async () => {
+    if (!window.isSecureContext || !("Notification" in window)) {
+      setDesktopNotificationPermission("unsupported");
+      return;
+    }
+    if (window.Notification.permission === "default") {
+      try {
+        const permission = await window.Notification.requestPermission();
+        setDesktopNotificationPermission(permission);
+      } catch (error) {
+        console.error("Failed to request desktop notification permission:", error);
+      }
+    } else {
+      setDesktopNotificationPermission(window.Notification.permission);
     }
   };
 
@@ -343,9 +389,18 @@ const Header = ({
 
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 30000);
-    return () => clearInterval(interval);
-  }, []);
+    const interval = window.setInterval(fetchNotifications, 30000);
+    const refreshWhenActive = () => {
+      if (document.visibilityState === "visible") fetchNotifications();
+    };
+    window.addEventListener("focus", refreshWhenActive);
+    document.addEventListener("visibilitychange", refreshWhenActive);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshWhenActive);
+      document.removeEventListener("visibilitychange", refreshWhenActive);
+    };
+  }, [fetchNotifications]);
 
   const handleNotificationClick = (orderId) => {
     navigate(`/admin/orders/${orderId}`);
@@ -604,6 +659,18 @@ const Header = ({
                       {(notifications.today?.length || 0) + (notifications.earlier?.length || 0)} Active
                     </span>
                   </div>
+
+                  {desktopNotificationPermission !== "granted" && (
+                    <div className="border-b border-slate-100 bg-emerald-50/60 px-5 py-3">
+                      {desktopNotificationPermission === "default"
+                        ? <button type="button" onClick={() => void requestDesktopNotificationPermission()} className="text-xs font-bold text-[#00695C] hover:underline">Enable desktop alerts</button>
+                        : <p className="text-xs leading-5 text-slate-600">
+                          {desktopNotificationPermission === "denied"
+                            ? "Desktop alerts are blocked. Allow notifications for this site in your browser settings."
+                            : "Desktop alerts require a secure connection and browser notification support."}
+                        </p>}
+                    </div>
+                  )}
 
                   <div className="max-h-[450px] overflow-y-auto custom-scrollbar">
                     {notifications.today?.length > 0 || notifications.earlier?.length > 0 ? (
