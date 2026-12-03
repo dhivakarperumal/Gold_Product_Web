@@ -1,6 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useNavigate, Link, useLocation } from "react-router-dom";
-import { io } from "socket.io-client";
 import api from "../api";
 import {
   Menu,
@@ -20,7 +19,6 @@ import {
 
 import { useAuth } from "../PrivateRouter/AuthContext";
 import { formatCurrency } from "../utils/currency";
-import { playLoanNotificationSound } from "../Admin/loanNotificationSound";
 
 const backendUrl = (import.meta.env.VITE_BACKEND_URL || "http://localhost:5000").replace(/\/$/, "");
 
@@ -126,7 +124,6 @@ const SuperHeader = ({ onMenuClick }) => {
   const [desktopNotificationError, setDesktopNotificationError] = useState("");
   const seenPlatformEvents = useRef(new Set());
   const hasLoadedPlatformEvents = useRef(false);
-  const handledLoanNotificationIds = useRef(new Set());
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -209,59 +206,6 @@ const SuperHeader = ({ onMenuClick }) => {
     }
   };
 
-  const notifyNewLoan = useCallback((loan) => {
-    const loanId = String(loan?.id || "");
-    if (!isSuperAdmin || !loanId || handledLoanNotificationIds.current.has(loanId)) return;
-    handledLoanNotificationIds.current.add(loanId);
-
-    const loanNumber = loan.loan_number || `Loan #${loanId}`;
-    const customerName = loan.customer_name || "Customer";
-    const message = `${loanNumber} · ${customerName} · ${formatCurrency(loan.principal_amount || 0)}`;
-    const path = `/admin/loans/details/${loanId}`;
-
-    setPlatformAlerts((current) => [
-      { id: `loan-${loanId}`, type: "loan", title: "New loan created", message, path },
-      ...current
-    ].slice(0, 4));
-    playLoanNotificationSound();
-
-    if ((document.visibilityState === "hidden" || !document.hasFocus())
-      && "Notification" in window
-      && window.Notification.permission === "granted") {
-      const showDesktopNotification = async () => {
-        const options = {
-          body: message,
-          tag: `loan-${loanId}`,
-          data: { path },
-          requireInteraction: true
-        };
-
-        if ("serviceWorker" in navigator) {
-          try {
-            const registration = await navigator.serviceWorker.ready;
-            await registration.showNotification("New loan created", options);
-            return;
-          } catch (error) {
-            console.error("Failed to show service-worker loan notification:", error);
-          }
-        }
-
-        try {
-          const browserNotification = new window.Notification("New loan created", options);
-          browserNotification.onclick = () => {
-            window.focus();
-            navigate(path);
-            browserNotification.close();
-          };
-        } catch (error) {
-          console.error("Failed to show new loan notification:", error);
-        }
-      };
-
-      void showDesktopNotification();
-    }
-  }, [isSuperAdmin, navigate]);
-
   const fetchNotifications = useCallback(async () => {
     try {
       if (isSuperAdmin) {
@@ -273,9 +217,9 @@ const SuperHeader = ({ onMenuClick }) => {
 
         const events = [
           ...analytics.recentShops.map((shop) => ({
-            id: `shop-${shop.id}-${shop.approval_status || "pending"}`,
+            id: `shop-${shop.id}`,
             type: "shop",
-            title: "Gold shop activity",
+            title: "Gold shop created",
             path: `/superadmin/goldshop/${shop.id}`,
             loan_number: shop.shop_name,
             jewellery_type: shop.owner_name || shop.email || "New shop registration",
@@ -283,18 +227,24 @@ const SuperHeader = ({ onMenuClick }) => {
             message: `${shop.shop_name || "A gold shop"} · ${shop.owner_name || shop.email || "New registration"}`,
             date: shop.created_at,
           })),
-          ...analytics.recentPayments.map((payment) => ({
-            id: `payment-${payment.id}-${payment.payment_status || "pending"}`,
-            type: "payment",
-            title: "Payment activity",
-            path: "/superadmin/payments",
-            loan_number: payment.paymentId,
-            jewellery_type: `${payment.shop_name} · ${payment.plan_name}`,
-            loan_status: payment.payment_status,
-            principal_amount: payment.amount,
-            message: `${payment.shop_name || "Gold shop"} · ${payment.paymentId} · ${payment.payment_status || "Pending"} · ${formatCurrency(payment.amount || 0)}`,
-            date: payment.payment_date,
-          }))
+          ...analytics.recentPayments.map((payment) => {
+            const paymentStatus = String(payment.payment_status || "pending").toLowerCase();
+            const paymentTitle = paymentStatus === "paid"
+              ? "Subscription payment received"
+              : `Subscription payment ${paymentStatus}`;
+            return {
+              id: `payment-${payment.id}-${paymentStatus}`,
+              type: "payment",
+              title: paymentTitle,
+              path: "/superadmin/payments",
+              loan_number: payment.paymentId,
+              jewellery_type: `${payment.shop_name} · ${payment.plan_name}`,
+              loan_status: paymentStatus,
+              principal_amount: payment.amount,
+              message: `${payment.shop_name || "Gold shop"} · ${payment.plan_name || "Subscription"} · ${payment.paymentId} · ${paymentStatus} · ${formatCurrency(payment.amount || 0)}`,
+              date: payment.payment_date,
+            };
+          })
         ].sort((first, second) => new Date(second.date).getTime() - new Date(first.date).getTime());
 
         const eventIds = events.map((event) => event.id);
@@ -303,22 +253,37 @@ const SuperHeader = ({ onMenuClick }) => {
           if (newEvents.length) {
             setPlatformAlerts((current) => [...newEvents, ...current].slice(0, 4));
             newEvents.forEach((event) => {
-              if (document.visibilityState === "hidden"
+              if ((document.visibilityState === "hidden" || !document.hasFocus())
                 && "Notification" in window
                 && window.Notification.permission === "granted") {
-                try {
-                  const browserNotification = new window.Notification(event.title, {
-                    body: event.message,
-                    tag: event.id,
-                  });
-                  browserNotification.onclick = () => {
-                    window.focus();
-                    navigate(event.path);
-                    browserNotification.close();
-                  };
-                } catch (error) {
-                  console.error("Failed to show browser notification:", error);
-                }
+                const options = {
+                  body: event.message,
+                  tag: event.id,
+                  data: { path: event.path },
+                };
+                const showDesktopNotification = async () => {
+                  if ("serviceWorker" in navigator) {
+                    try {
+                      const registration = await navigator.serviceWorker.ready;
+                      await registration.showNotification(event.title, options);
+                      return;
+                    } catch (error) {
+                      console.error("Failed to show service-worker platform notification:", error);
+                    }
+                  }
+
+                  try {
+                    const browserNotification = new window.Notification(event.title, options);
+                    browserNotification.onclick = () => {
+                      window.focus();
+                      navigate(event.path);
+                      browserNotification.close();
+                    };
+                  } catch (error) {
+                    console.error("Failed to show platform notification:", error);
+                  }
+                };
+                void showDesktopNotification();
               }
             });
           }
@@ -526,20 +491,6 @@ const SuperHeader = ({ onMenuClick }) => {
       clearInterval(interval);
     };
   }, [fetchNotifications]);
-
-  useEffect(() => {
-    if (!isSuperAdmin) return undefined;
-    const token = localStorage.getItem("token");
-    if (!token) return undefined;
-
-    const socket = io(backendUrl, { auth: { token } });
-    socket.on("loan:created", notifyNewLoan);
-    socket.on("connect_error", (error) => {
-      console.error("Loan notification connection failed:", error.message);
-    });
-
-    return () => socket.disconnect();
-  }, [isSuperAdmin, notifyNewLoan]);
 
   useEffect(() => {
     if (!platformAlerts.length) return undefined;
@@ -1021,9 +972,7 @@ const SuperHeader = ({ onMenuClick }) => {
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#008577]">
                 {alert.type === "shop"
                   ? <Store className="h-5 w-5" />
-                  : alert.type === "loan"
-                    ? <Package className="h-5 w-5" />
-                    : <CreditCard className="h-5 w-5" />}
+                  : <CreditCard className="h-5 w-5" />}
               </div>
               <button
                 type="button"

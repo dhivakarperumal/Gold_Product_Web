@@ -606,20 +606,6 @@ async function postLoan(req, res, next) {
       fundCreatedByUserId: req.adminUser.user_id,
       fundAdminName: req.adminUser.name || req.adminUser.username
     });
-    const io = req.app.get('io');
-    if (io && req.adminUser.role === 'admin') {
-      try {
-        io.to('superadmins').emit('loan:created', {
-          id: createdLoan.id,
-          loan_number: createdLoan.loan_number,
-          customer_name: createdLoan.customer_name,
-          principal_amount: createdLoan.principal_amount,
-          loan_status: createdLoan.loan_status
-        });
-      } catch (notificationError) {
-        console.error('Unable to emit new loan notification:', notificationError);
-      }
-    }
     return res.status(201).json(createdLoan);
   } catch (createError) {
     try {
