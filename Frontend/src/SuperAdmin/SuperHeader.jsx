@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useNavigate, Link, useLocation } from "react-router-dom";
+import { io } from "socket.io-client";
 import api from "../api";
 import {
   Menu,
@@ -19,6 +20,7 @@ import {
 
 import { useAuth } from "../PrivateRouter/AuthContext";
 import { formatCurrency } from "../utils/currency";
+import { playLoanNotificationSound } from "../Admin/loanNotificationSound";
 
 const backendUrl = (import.meta.env.VITE_BACKEND_URL || "http://localhost:5000").replace(/\/$/, "");
 
@@ -111,8 +113,20 @@ const SuperHeader = ({ onMenuClick }) => {
   const [notifications, setNotifications] = useState({ today: [], earlier: [] });
   const [unreadCount, setUnreadCount] = useState(0);
   const [platformAlerts, setPlatformAlerts] = useState([]);
+  const [desktopNotificationPermission, setDesktopNotificationPermission] = useState(() => (
+    !window.isSecureContext
+      ? "insecure"
+      : "Notification" in window ? window.Notification.permission : "unsupported"
+  ));
+  const [showDesktopNotificationPrompt, setShowDesktopNotificationPrompt] = useState(() => (
+    window.isSecureContext
+    && "Notification" in window
+    && window.Notification.permission === "default"
+  ));
+  const [desktopNotificationError, setDesktopNotificationError] = useState("");
   const seenPlatformEvents = useRef(new Set());
   const hasLoadedPlatformEvents = useRef(false);
+  const handledLoanNotificationIds = useRef(new Set());
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -173,15 +187,62 @@ const SuperHeader = ({ onMenuClick }) => {
   };
 
   const requestBrowserNotificationPermission = async () => {
-    if (!isSuperAdmin || !("Notification" in window) || !window.isSecureContext) return;
+    setDesktopNotificationError("");
+    if (!window.isSecureContext) {
+      setDesktopNotificationPermission("insecure");
+      return;
+    }
+    if (!("Notification" in window)) {
+      setDesktopNotificationPermission("unsupported");
+      return;
+    }
     if (window.Notification.permission === "default") {
       try {
-        await window.Notification.requestPermission();
+        const permission = await window.Notification.requestPermission();
+        setDesktopNotificationPermission(permission);
       } catch (error) {
         console.error("Failed to request browser notification permission:", error);
+        setDesktopNotificationError("The browser could not show its permission prompt. Check the browser's site notification settings.");
       }
+    } else {
+      setDesktopNotificationPermission(window.Notification.permission);
     }
   };
+
+  const notifyNewLoan = useCallback((loan) => {
+    const loanId = String(loan?.id || "");
+    if (!isSuperAdmin || !loanId || handledLoanNotificationIds.current.has(loanId)) return;
+    handledLoanNotificationIds.current.add(loanId);
+
+    const loanNumber = loan.loan_number || `Loan #${loanId}`;
+    const customerName = loan.customer_name || "Customer";
+    const message = `${loanNumber} · ${customerName} · ${formatCurrency(loan.principal_amount || 0)}`;
+    const path = `/admin/loans/details/${loanId}`;
+
+    setPlatformAlerts((current) => [
+      { id: `loan-${loanId}`, type: "loan", title: "New loan created", message, path },
+      ...current
+    ].slice(0, 4));
+    playLoanNotificationSound();
+
+    if ((document.visibilityState === "hidden" || !document.hasFocus())
+      && "Notification" in window
+      && window.Notification.permission === "granted") {
+      try {
+        const browserNotification = new window.Notification("New loan created", {
+          body: message,
+          tag: `loan-${loanId}`
+        });
+        browserNotification.onclick = () => {
+          window.focus();
+          navigate(path);
+          browserNotification.close();
+        };
+      } catch (error) {
+        console.error("Failed to show new loan notification:", error);
+      }
+    }
+  }, [isSuperAdmin, navigate]);
 
   const fetchNotifications = useCallback(async () => {
     try {
@@ -449,6 +510,20 @@ const SuperHeader = ({ onMenuClick }) => {
   }, [fetchNotifications]);
 
   useEffect(() => {
+    if (!isSuperAdmin) return undefined;
+    const token = localStorage.getItem("token");
+    if (!token) return undefined;
+
+    const socket = io(backendUrl, { auth: { token } });
+    socket.on("loan:created", notifyNewLoan);
+    socket.on("connect_error", (error) => {
+      console.error("Loan notification connection failed:", error.message);
+    });
+
+    return () => socket.disconnect();
+  }, [isSuperAdmin, notifyNewLoan]);
+
+  useEffect(() => {
     if (!platformAlerts.length) return undefined;
     const timers = platformAlerts.map((alert) => window.setTimeout(() => {
       setPlatformAlerts((current) => current.filter((item) => item.id !== alert.id));
@@ -467,6 +542,7 @@ const SuperHeader = ({ onMenuClick }) => {
       : "Administrator";
 
   return (
+    <>
     <header className="sticky top-0 z-30 
       bg-white
       border-b border-slate-200/60
@@ -699,6 +775,21 @@ const SuperHeader = ({ onMenuClick }) => {
                     </span>
                   </div>
 
+                  {desktopNotificationPermission !== "granted" && (
+                    <div className="border-b border-slate-100 bg-emerald-50/60 px-5 py-3">
+                      {desktopNotificationPermission === "default"
+                        ? <button type="button" onClick={() => void requestBrowserNotificationPermission()} className="text-xs font-bold text-[#00695C] hover:underline">Enable desktop alerts</button>
+                        : <p className="text-xs leading-5 text-slate-600">
+                          {desktopNotificationPermission === "denied"
+                            ? "Notifications are blocked for this site. Allow them in your browser's site settings, then reload."
+                            : desktopNotificationPermission === "insecure"
+                              ? "Browser alerts require HTTPS (or localhost). Open this site using a secure address."
+                              : "This browser does not support desktop notifications."}
+                        </p>}
+                      {desktopNotificationError && <p role="alert" className="mt-1 text-xs text-rose-700">{desktopNotificationError}</p>}
+                    </div>
+                  )}
+
                   <div className="max-h-[450px] overflow-y-auto custom-scrollbar">
                     {notifications.today?.length > 0 || notifications.earlier?.length > 0 ? (
                       <div className="divide-y divide-slate-50">
@@ -912,7 +1003,9 @@ const SuperHeader = ({ onMenuClick }) => {
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#008577]">
                 {alert.type === "shop"
                   ? <Store className="h-5 w-5" />
-                  : <CreditCard className="h-5 w-5" />}
+                  : alert.type === "loan"
+                    ? <Package className="h-5 w-5" />
+                    : <CreditCard className="h-5 w-5" />}
               </div>
               <button
                 type="button"
@@ -938,7 +1031,50 @@ const SuperHeader = ({ onMenuClick }) => {
           ))}
         </div>
       )}
+      {showDesktopNotificationPrompt && isSuperAdmin && (
+        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/50 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="superadmin-desktop-notification-title"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-[#008577]">
+              <Bell className="h-6 w-6" />
+            </div>
+            <h2 id="superadmin-desktop-notification-title" className="text-lg font-black text-slate-800">
+              Enable superadmin desktop alerts?
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              Get notified when an admin creates a new loan, even while you are working in another app.
+            </p>
+            {desktopNotificationError && (
+              <p role="alert" className="mt-3 text-sm text-rose-700">{desktopNotificationError}</p>
+            )}
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowDesktopNotificationPrompt(false)}
+                className="rounded-xl px-4 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Not now
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void requestBrowserNotificationPermission();
+                  setShowDesktopNotificationPrompt(false);
+                }}
+                className="rounded-xl bg-[#008577] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#00695C]"
+              >
+                Enable notifications
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </header>
+    </>
   );
 };
 

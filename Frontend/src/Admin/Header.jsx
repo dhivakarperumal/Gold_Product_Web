@@ -1,6 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useNavigate, Link, useLocation } from "react-router-dom";
-import { io } from "socket.io-client";
 import api from "../api";
 import {
   Menu,
@@ -20,8 +19,6 @@ import {
 
 import { useAuth } from "../PrivateRouter/AuthContext";
 import { formatCurrency } from "../utils/currency";
-import LoanNotificationToasts from "./LoanNotificationToasts";
-import { playLoanNotificationSound } from "./loanNotificationSound";
 
 const backendUrl = (import.meta.env.VITE_BACKEND_URL || "http://localhost:5000").replace(/\/$/, "");
 
@@ -114,22 +111,8 @@ const Header = ({
   const [showDropdown, setShowDropdown] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
-  const [loanToasts, setLoanToasts] = useState([]);
   const [notifications, setNotifications] = useState({ today: [], earlier: [] });
   const [unreadCount, setUnreadCount] = useState(0);
-  const [desktopNotificationPermission, setDesktopNotificationPermission] = useState(() => (
-    !window.isSecureContext
-      ? "insecure"
-      : "Notification" in window ? window.Notification.permission : "unsupported"
-  ));
-  const [showDesktopNotificationPrompt, setShowDesktopNotificationPrompt] = useState(() => (
-    window.isSecureContext
-    && "Notification" in window
-    && window.Notification.permission === "default"
-  ));
-  const [desktopNotificationError, setDesktopNotificationError] = useState("");
-  const initialLoanSnapshotLoaded = useRef(false);
-  const handledLoanNotificationIds = useRef(new Set());
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -153,45 +136,6 @@ const Header = ({
 
   const navigate = useNavigate();
   const location = useLocation();
-
-  const dismissLoanToast = useCallback((id) => {
-    setLoanToasts((current) => current.filter((toast) => toast.id !== id));
-  }, []);
-
-  const notifyNewLoan = useCallback((loan) => {
-    const loanId = String(loan.id || "");
-    if (!loanId || handledLoanNotificationIds.current.has(loanId)) return;
-    handledLoanNotificationIds.current.add(loanId);
-
-    const customerName = loan.customer_name || "Customer";
-    const loanNumber = loan.loan_number || `Loan #${loanId}`;
-    const principal = formatCurrency(loan.principal_amount || 0);
-
-    setLoanToasts((current) => [
-      ...current.slice(-2),
-      { id: loanId, customerName, loanNumber, principal }
-    ]);
-    playLoanNotificationSound();
-
-    if ((document.visibilityState === "hidden" || !document.hasFocus())
-      && "Notification" in window
-      && window.Notification.permission === "granted") {
-      try {
-        const desktopNotification = new window.Notification("New loan created", {
-          body: `${loanNumber} · ${customerName} · ${principal}`,
-          icon: "/images/logo.png",
-          tag: `loan-${loanId}`
-        });
-        desktopNotification.onclick = () => {
-          window.focus();
-          navigate(`/admin/loans/details/${loanId}`);
-          desktopNotification.close();
-        };
-      } catch (error) {
-        console.error("Failed to show desktop loan notification:", error);
-      }
-    }
-  }, [navigate]);
 
   useEffect(() => {
     if (showSearch && searchInputRef.current) {
@@ -228,12 +172,6 @@ const Header = ({
       const loans = Array.isArray(response.data) ? response.data : (response.data?.loans || []);
 
       const activeLoans = loans.filter(l => l.loan_status === "Active" || l.loan_status === "Processing" || l.loan_status === "Pending");
-      if (!initialLoanSnapshotLoaded.current) {
-        activeLoans.forEach((loan) => handledLoanNotificationIds.current.add(String(loan.id)));
-        initialLoanSnapshotLoaded.current = true;
-      } else {
-        activeLoans.forEach(notifyNewLoan);
-      }
 
       const nowLocal = new Date();
       const todayY = nowLocal.getFullYear();
@@ -266,30 +204,7 @@ const Header = ({
     } catch (error) {
       console.error("Failed to fetch notifications:", error);
     }
-  }, [notifyNewLoan]);
-
-  const requestDesktopNotificationPermission = async () => {
-    setDesktopNotificationError("");
-    if (!window.isSecureContext) {
-      setDesktopNotificationPermission("insecure");
-      return;
-    }
-    if (!("Notification" in window)) {
-      setDesktopNotificationPermission("unsupported");
-      return;
-    }
-    if (window.Notification.permission === "default") {
-      try {
-        const permission = await window.Notification.requestPermission();
-        setDesktopNotificationPermission(permission);
-      } catch (error) {
-        console.error("Failed to request desktop notification permission:", error);
-        setDesktopNotificationError("The browser could not show its permission prompt. Check the browser's site notification settings.");
-      }
-    } else {
-      setDesktopNotificationPermission(window.Notification.permission);
-    }
-  };
+  }, []);
 
   // Pre-fetch products & loans for search on mount
   useEffect(() => {
@@ -441,20 +356,6 @@ const Header = ({
     };
   }, [fetchNotifications]);
 
-  useEffect(() => {
-    if (!["admin", "superadmin"].includes(String(role || "").toLowerCase())) return undefined;
-    const token = localStorage.getItem("token");
-    if (!token) return undefined;
-
-    const socket = io(backendUrl, { auth: { token } });
-    socket.on("loan:created", notifyNewLoan);
-    socket.on("connect_error", (error) => {
-      console.error("Loan notification connection failed:", error.message);
-    });
-
-    return () => socket.disconnect();
-  }, [role, notifyNewLoan]);
-
   const handleNotificationClick = (orderId) => {
     navigate(`/admin/orders/${orderId}`);
     setShowNotifications(false);
@@ -469,7 +370,6 @@ const Header = ({
       : "Administrator";
 
   return (
-    <>
     <header className="sticky top-0 z-30 
       bg-white
       border-b border-slate-200/60
@@ -685,10 +585,7 @@ const Header = ({
           {/* NOTIFICATION */}
           <div className="relative" ref={notifRef}>
             <button
-              onClick={() => {
-                void requestDesktopNotificationPermission();
-                setShowNotifications(p => !p);
-              }}
+              onClick={() => setShowNotifications(p => !p)}
               className={`relative p-2.5 rounded-xl transition-all active:scale-95
               ${showNotifications
                 ? 'bg-gradient-to-br from-[#004D40] to-[#008577] text-white shadow-lg shadow-emerald-900/20'
@@ -715,21 +612,6 @@ const Header = ({
                     <span className="text-[10px] font-black bg-emerald-50 text-[#008577] px-2.5 py-1 rounded-lg uppercase">
                       {(notifications.today?.length || 0) + (notifications.earlier?.length || 0)} Active
                     </span>
-                  </div>
-
-                  <div className="border-b border-slate-100 bg-emerald-50/60 px-5 py-3">
-                    {desktopNotificationPermission === "default"
-                      ? <button type="button" onClick={() => void requestDesktopNotificationPermission()} className="text-xs font-bold text-[#00695C] hover:underline">Enable desktop alerts</button>
-                      : desktopNotificationPermission === "granted"
-                        ? <p className="text-xs font-semibold text-emerald-800">Desktop alerts are enabled for new loans.</p>
-                        : <p className="text-xs leading-5 text-slate-600">
-                          {desktopNotificationPermission === "denied"
-                            ? "Notifications are blocked for this site. Allow them in your browser's site settings, then reload."
-                            : desktopNotificationPermission === "insecure"
-                              ? "Browser alerts require HTTPS (or localhost). Open this site using a secure address."
-                              : "This browser does not support desktop notifications."}
-                        </p>}
-                    {desktopNotificationError && <p role="alert" className="mt-1 text-xs text-rose-700">{desktopNotificationError}</p>}
                   </div>
 
                   <div className="max-h-[450px] overflow-y-auto custom-scrollbar">
@@ -915,54 +797,6 @@ const Header = ({
         </div>
       </div>
     </header>
-    {showDesktopNotificationPrompt && (
-      <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/50 p-4">
-        <section
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="desktop-notification-title"
-          className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
-        >
-          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-[#008577]">
-            <Bell className="h-6 w-6" />
-          </div>
-          <h2 id="desktop-notification-title" className="text-lg font-black text-slate-800">
-            Enable desktop notifications?
-          </h2>
-          <p className="mt-2 text-sm leading-6 text-slate-600">
-            Get an alert when a new loan is created, even while you are working in another app.
-          </p>
-          {desktopNotificationError && (
-            <p role="alert" className="mt-3 text-sm text-rose-700">{desktopNotificationError}</p>
-          )}
-          <div className="mt-6 flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={() => setShowDesktopNotificationPrompt(false)}
-              className="rounded-xl px-4 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-100"
-            >
-              Not now
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                void requestDesktopNotificationPermission();
-                setShowDesktopNotificationPrompt(false);
-              }}
-              className="rounded-xl bg-[#008577] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#00695C]"
-            >
-              Enable notifications
-            </button>
-          </div>
-        </section>
-      </div>
-    )}
-    <LoanNotificationToasts
-      toasts={loanToasts}
-      onDismiss={dismissLoanToast}
-      onNavigate={(loanId) => navigate(`/admin/loans/details/${loanId}`)}
-    />
-    </>
   );
 };
 
