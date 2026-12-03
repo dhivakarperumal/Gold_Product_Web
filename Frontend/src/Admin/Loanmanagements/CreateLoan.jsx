@@ -215,7 +215,7 @@ function calculateEstimate(form, interestType) {
   };
 }
 
-function FormField({ label, name, form, onChange, type = "text", required = false, min, step, help, readOnly = false, placeholder }) {
+function FormField({ label, name, form, onChange, type = "text", required = false, min, max, step, help, readOnly = false, placeholder }) {
   const fieldPlaceholder = placeholder || (type === "date"
     ? `Select ${label.toLowerCase()}`
     : type === "number"
@@ -232,6 +232,7 @@ function FormField({ label, name, form, onChange, type = "text", required = fals
         onChange={onChange}
         required={required}
         min={min}
+        max={max}
         step={step}
         readOnly={readOnly}
         placeholder={fieldPlaceholder}
@@ -1064,7 +1065,17 @@ export default function CreateLoan() {
             {form.interest_frequency === "custom_period" && <FormField label="Custom Period (days)" name="custom_period_days" form={form} onChange={handleChange} type="number" min="1" max="3650" step="1" required />}
             {form.interest_type === "fixed" && <FormField label="Fixed Interest Amount (₹/period)" name="fixed_interest_amount" form={form} onChange={handleChange} type="number" min="0.01" step="0.01" required />}
             {form.interest_type === "compound" && <FormSelect label="Compounding Frequency" name="compounding_frequency" form={form} onChange={handleChange} options={COMPOUND_FREQUENCIES} required />}
-            <FormField label="Calculation Start Date" name="interest_calculation_start_date" form={form} onChange={handleChange} type="date" required />
+            <FormField
+              label="Calculation Start Date"
+              name="interest_calculation_start_date"
+              form={form}
+              onChange={handleChange}
+              type="date"
+              min={form.loan_date}
+              max={addDaysToDate(form.maturity_date, -1)}
+              required
+              help="Must be on or after the loan date and before maturity."
+            />
             <FormField
               label={`Late Payment Rate (% / ${form.interest_frequency.replaceAll("_", " ")})`}
               name="late_payment_interest_rate"
