@@ -816,21 +816,21 @@ export default function LoanCustomerManagement() {
         <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950/55 p-3 sm:p-5" role="presentation" onMouseDown={(event) => {
           if (event.target === event.currentTarget) closeForm();
         }}>
-          <section className="my-auto flex max-h-[calc(100vh-24px)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:max-h-[calc(100vh-40px)]" role="dialog" aria-modal="true" aria-labelledby="customer-form-title">
-            <header className="flex shrink-0 items-center justify-between border-b border-white/15 bg-gradient-to-r from-[#064A41] via-[#056458] to-[#087568] px-4 py-4 text-white sm:px-6">
+          <section className="my-auto max-h-[95vh] w-full max-w-5xl overflow-y-auto overscroll-contain rounded-2xl bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="customer-form-title">
+            <header className="sticky top-0 z-10 flex items-center justify-between border-b border-white/15 bg-gradient-to-r from-[#064A41] via-[#056458] to-[#087568] px-4 py-4 text-white sm:px-6">
               <div>
                 <h2 id="customer-form-title" className="text-lg font-extrabold text-white">{editingCustomer ? "Edit Customer" : "Add New Customer"}</h2>
                 <p className="mt-0.5 text-xs text-emerald-50/80">Complete customer, address, guarantor, photo, and KYC details.</p>
               </div>
               <button type="button" onClick={closeForm} aria-label="Close form" className="rounded-lg p-2 text-white/80 transition hover:bg-white/10 hover:text-white"><FiX size={20} /></button>
             </header>
-            <form onSubmit={handleSave} className="flex min-h-0 flex-1 flex-col">
+            <form onSubmit={handleSave} className="space-y-5 bg-slate-50/40 p-4 sm:p-6">
               {saveError && (
-                <div role="alert" aria-live="assertive" className="mx-5 mt-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
+                <div role="alert" aria-live="assertive" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
                   {saveError}
                 </div>
               )}
-              <div className="flex-1 space-y-5 overflow-y-auto bg-slate-50/40 p-4 sm:p-6">
+              <div className="space-y-5">
                 <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
                   <div>
                     <h3 className="text-sm font-bold text-[#003B3B]">Personal Details</h3>
@@ -1027,7 +1027,7 @@ export default function LoanCustomerManagement() {
                   <CustomerSelect label="KYC Status" name="kyc_status" value={form.kyc_status} onChange={handleChange} options={["Pending", "Verified", "Rejected"]} />
                 </section>
               </div>
-              <footer className="flex shrink-0 justify-end gap-2 border-t border-slate-100 bg-white px-4 py-3 shadow-[0_-4px_12px_rgba(15,23,42,0.04)] sm:px-6">
+              <footer className="flex justify-end gap-2 border-t border-slate-100 bg-white px-4 py-3 sm:px-6">
                 <button type="button" onClick={closeForm} disabled={saving || uploadingPhoto} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Close</button>
                 <button type="submit" disabled={saving || uploadingPhoto} className="rounded-lg bg-[#003B3B] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#008577] disabled:opacity-60">
                   {saving ? "Saving..." : editingCustomer ? "Save Changes" : "Add Customer"}
