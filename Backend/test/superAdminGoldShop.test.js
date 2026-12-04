@@ -384,7 +384,7 @@ test('creation never accepts client-supplied price or paid status', () => {
   });
 });
 
-test('requires a transaction reference and supported method for manual payment confirmation', () => {
+test('allows an optional transaction reference and requires a supported method for manual payment confirmation', () => {
   assert.deepEqual(validatePaymentConfirmation({
     transactionId: '  UPI-REF-2048  ',
     paymentMethod: 'upi',
@@ -400,10 +400,17 @@ test('requires a transaction reference and supported method for manual payment c
     transactionId: 'UPI-REF-2048',
     paymentMethod: 'upi'
   }).confirmation.verificationRemarks, null);
-  assert.equal(validatePaymentConfirmation({ transactionId: '', paymentMethod: 'upi' }).error,
-    'Enter a valid transaction/reference ID (up to 120 characters)');
+  assert.deepEqual(validatePaymentConfirmation({ transactionId: '', paymentMethod: 'upi' }), {
+    confirmation: { transactionId: null, paymentMethod: 'UPI', verificationRemarks: null }
+  });
+  assert.equal(validatePaymentConfirmation({ transactionId: 'x'.repeat(121), paymentMethod: 'upi' }).error,
+    'Transaction/reference ID must be 120 characters or fewer');
   assert.equal(validatePaymentConfirmation({ transactionId: 'REF-1', paymentMethod: 'unknown' }).error,
     'Select a valid payment method');
+  for (const paymentMethod of ['bank_transfer', 'card', 'other']) {
+    assert.equal(validatePaymentConfirmation({ transactionId: 'REF-1', paymentMethod }).error,
+      'Select a valid payment method');
+  }
   assert.ok(validatePaymentConfirmation({
     transactionId: 'REF-1',
     paymentMethod: 'upi',

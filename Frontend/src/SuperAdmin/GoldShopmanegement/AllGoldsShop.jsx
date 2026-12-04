@@ -73,7 +73,7 @@ const formatAmount = formatCurrency;
 
 const paymentMethodValue = (value) => {
   const method = String(value || "").trim().toLowerCase();
-  return method === "bank transfer" ? "bank_transfer" : method;
+  return ["cash", "upi"].includes(method) ? method : "";
 };
 
 const isVerifiablePayment = (shop, payment) => Boolean(payment)
@@ -988,15 +988,14 @@ export default function AllGoldsShop() {
             </section>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Transaction / reference ID
+                Transaction / reference ID <span className="font-normal normal-case text-slate-400">(optional)</span>
                 <input
                   autoFocus
-                  required
                   maxLength={120}
                   value={paymentForm.transactionId}
                   onChange={(event) => setPaymentForm((current) => ({ ...current, transactionId: event.target.value }))}
                   className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm normal-case"
-                  placeholder="Enter bank, UPI, or receipt reference"
+                  placeholder="Optional: enter bank, UPI, or receipt reference"
                 />
               </label>
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -1007,11 +1006,8 @@ export default function AllGoldsShop() {
                   onChange={(event) => setPaymentForm((current) => ({ ...current, paymentMethod: event.target.value }))}
                   className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm normal-case"
                 >
-                  <option value="upi">UPI</option>
-                  <option value="bank_transfer">Bank transfer</option>
                   <option value="cash">Cash</option>
-                  <option value="card">Card</option>
-                  <option value="other">Other</option>
+                  <option value="upi">UPI</option>
                 </CustomSelect>
               </label>
             </div>
@@ -1141,7 +1137,7 @@ export default function AllGoldsShop() {
           )}
         >
           <form id="shop-subscription-form" onSubmit={submitSubscription} className="space-y-4">
-            <p className="text-sm text-stone-600">A new subscription starts as pending. The server calculates the amount and expiry. After verifying receipt, confirm payment from the shop’s payment history using its transaction/reference ID.</p>
+            <p className="text-sm text-stone-600">A new subscription starts as pending. The server calculates the amount and expiry. After verifying receipt, you can optionally enter a transaction/reference ID when confirming payment.</p>
             <label className="block text-xs font-semibold uppercase tracking-wide text-stone-600">
               Plan
               <CustomSelect className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case" value={subscriptionForm.planId} onChange={(event) => setSubscriptionForm((current) => ({ ...current, planId: event.target.value }))} required>

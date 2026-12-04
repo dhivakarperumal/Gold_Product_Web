@@ -28,10 +28,7 @@ const SHOP_STATUSES = new Set(['active', 'inactive', 'pending', 'suspended']);
 const DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly']);
 const PAYMENT_METHODS = new Map([
   ['upi', 'UPI'],
-  ['bank_transfer', 'Bank transfer'],
-  ['cash', 'Cash'],
-  ['card', 'Card'],
-  ['other', 'Other']
+  ['cash', 'Cash']
 ]);
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^[6-9]\d{9}$/;
@@ -130,14 +127,14 @@ function validatePaymentConfirmation(body) {
   const transactionId = String(body?.transactionId || '').trim();
   const paymentMethod = PAYMENT_METHODS.get(String(body?.paymentMethod || '').trim().toLowerCase());
   const verificationRemarks = String(body?.verificationRemarks || '').trim();
-  if (!transactionId || transactionId.length > 120 || /[\u0000-\u001f\u007f]/.test(transactionId)) {
-    return { error: 'Enter a valid transaction/reference ID (up to 120 characters)' };
+  if (transactionId.length > 120 || /[\u0000-\u001f\u007f]/.test(transactionId)) {
+    return { error: 'Transaction/reference ID must be 120 characters or fewer' };
   }
   if (!paymentMethod) return { error: 'Select a valid payment method' };
   if (verificationRemarks.length > 1000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(verificationRemarks)) {
     return { error: 'Verification remarks must be 1000 characters or fewer' };
   }
-  return { confirmation: { transactionId, paymentMethod, verificationRemarks: verificationRemarks || null } };
+  return { confirmation: { transactionId: transactionId || null, paymentMethod, verificationRemarks: verificationRemarks || null } };
 }
 
 function validateShop(body, { creating = false } = {}) {
