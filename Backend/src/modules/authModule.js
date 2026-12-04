@@ -96,6 +96,63 @@ async function getUserById(id) {
   return users[0] || null;
 }
 
+async function getManagedUserDetails(id) {
+  const [users] = await pool.execute(
+    `SELECT id, user_id, username, name, email, phone, gold_shop_id, address,
+            profile_image, notification_preferences, role,
+            CASE WHEN status = 'active' THEN 'Active' ELSE 'Inactive' END AS status,
+            created_at, updated_at
+     FROM users WHERE id = ?`,
+    [id]
+  );
+  const user = users[0];
+  if (!user) return null;
+  const [[counts]] = await pool.execute(`
+    SELECT
+      (SELECT COUNT(*) FROM loans WHERE created_by = ?) AS loans,
+      (SELECT COUNT(*) FROM billings WHERE user_id = ?) AS billings,
+      (SELECT COUNT(*) FROM tack_orders WHERE user_id = ?) AS tack_orders,
+      (SELECT COUNT(*)
+       FROM loan_customers customer
+       WHERE customer.canonical_customer_id IS NULL
+         AND (
+           customer.created_by = ?
+           OR EXISTS (
+             SELECT 1
+             FROM customer_shops shop_customer
+             JOIN users shop_owner ON shop_owner.gold_shop_id = shop_customer.shop_id
+             WHERE shop_customer.customer_id = customer.id
+               AND shop_owner.user_id = ?
+               AND shop_customer.status = 'active'
+           )
+         )) AS customers,
+      (SELECT COUNT(*) FROM products WHERE created_by = ?) AS products
+  `, [user.user_id, user.user_id, user.user_id, user.user_id, user.user_id, user.user_id]);
+  let notificationPreferences = { email: true, orders: true };
+  if (user.notification_preferences) {
+    try {
+      notificationPreferences = {
+        ...notificationPreferences,
+        ...JSON.parse(user.notification_preferences)
+      };
+    } catch (error) {
+      console.error(`Invalid notification preferences for user ${id}:`, error);
+    }
+  }
+  const { notification_preferences: storedPreferences, ...details } = user;
+  return {
+    ...details,
+    notification_preferences: notificationPreferences,
+    usage_counts: {
+      loans: Number(counts.loans) || 0,
+      billings: Number(counts.billings) || 0,
+      tack_orders: Number(counts.tack_orders) || 0,
+      customers: Number(counts.customers) || 0,
+      products: Number(counts.products) || 0
+    }
+  };
+}
+
 async function getUserByUserId(userId) {
   const [users] = await pool.execute(
     `SELECT ${USER_COLUMNS} FROM users WHERE user_id = ?`,
@@ -255,6 +312,7 @@ module.exports = {
   deleteUser,
   findUserForLogin,
   getOwnProfile,
+  getManagedUserDetails,
   getPasswordHash,
   getUserById,
   getUserByUserId,

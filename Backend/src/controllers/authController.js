@@ -5,6 +5,7 @@ const {
   deactivateOwnAccount,
   deleteUser,
   findUserForLogin,
+  getManagedUserDetails: findManagedUserDetails,
   getOwnProfile,
   getPasswordHash,
   hashPassword,
@@ -233,6 +234,20 @@ async function getUsers(req, res, next) {
   }
 }
 
+async function getManagedUser(req, res, next) {
+  const userId = Number(req.params.id);
+  if (!Number.isSafeInteger(userId) || userId < 1) {
+    return res.status(400).json({ message: 'Customer ID is invalid' });
+  }
+  try {
+    const user = await findManagedUserDetails(userId);
+    if (!user) return res.status(404).json({ message: 'Customer not found' });
+    return res.json({ user });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function createManagedUser(req, res, next) {
   const username = String(req.body.username || req.body.name || '').trim();
   const name = String(req.body.name || username).trim();
@@ -332,6 +347,7 @@ module.exports = {
   createSubscriptionAccess,
   deactivateMyAccount,
   getUsers,
+  getManagedUser,
   getMyProfile,
   login,
 
