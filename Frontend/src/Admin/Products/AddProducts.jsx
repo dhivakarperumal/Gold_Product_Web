@@ -20,13 +20,6 @@ import useGoldRates from "../../PrivateRouter/useGoldRates";
 import { formatCurrency } from "../../utils/currency";
 
 const GOLD_SHOP = "Sri Gold";
-const GOLD_PURITY_LABELS = {
-  "999": "24K / 999",
-  "916": "22K / 916",
-  "833": "20K / 833",
-  "750": "18K / 750",
-  "585": "14K / 585"
-};
 
 function getPurityOptions(metalType, rateSet) {
   const type = String(metalType || "").toLowerCase();
@@ -35,8 +28,7 @@ function getPurityOptions(metalType, rateSet) {
   ) || [];
   const formattedPurities = activeRates
     .map((rate) => String(rate.purity || "").trim())
-    .filter(Boolean)
-    .map((purity) => GOLD_PURITY_LABELS[purity] || purity);
+    .filter(Boolean);
   return [...new Set(formattedPurities)];
 }
 
