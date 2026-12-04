@@ -334,6 +334,7 @@ const Profile = () => {
     <nav role="tablist" aria-label="Profile sections" className="flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-2 shadow-[0_5px_18px_rgba(15,23,42,0.04)]">
       {[
         ["personal-information", UserRound, "Personal Information"],
+        ["shop-information", Building2, "Shop Information"],
         ["change-password", LockKeyhole, "Change Password"],
         ["notification-preferences", Bell, "Notifications"],
         ["activity-log", Activity, "Activity Log"],
@@ -421,31 +422,32 @@ const Profile = () => {
           </dl>
         </section>}
 
-        {activeSection === "personal-information" && <section className="rounded-[22px] border border-emerald-100 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.045)] sm:p-5">
-          <div className="mb-3.5 flex items-center gap-3 border-b border-emerald-50 pb-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800"><Building2 size={17} /></span>
-            <span><h2 className="text-sm font-black text-slate-900">Shop Information</h2><p className="mt-1 text-[11px] text-slate-500">Business details used on receipts.</p></span>
-          </div>
-          {shopDetailsLoading ? (
-            <p className="py-3 text-xs font-semibold text-slate-500" role="status">Loading shop details…</p>
-          ) : shopDetailsError ? (
-            <div className="py-2" role="alert">
-              <p className="text-xs font-semibold text-rose-700">{shopDetailsError}</p>
-              <button type="button" onClick={retryShopDetails} className="mt-2 text-xs font-extrabold text-emerald-800 hover:underline">Try again</button>
-            </div>
-          ) : (
-            <dl className="divide-y divide-slate-100 rounded-xl border border-slate-100 bg-slate-50/80 px-3.5 text-xs">
-              <div className="py-2.5"><dt className="text-slate-500">Shop name</dt><dd className="mt-1 break-words font-bold text-slate-800">{shopDetails?.shopName || "Not set"}</dd></div>
-              <div className="py-2.5"><dt className="text-slate-500">Address</dt><dd className="mt-1 whitespace-pre-line break-words font-medium text-slate-700">{shopDetails?.address || "Not set"}</dd></div>
-              <div className="flex justify-between gap-3 py-2.5"><dt className="text-slate-500">GSTIN</dt><dd className="break-all text-right font-bold text-slate-700">{shopDetails?.gstNumber || "Not set"}</dd></div>
-              <div className="flex justify-between gap-3 py-2.5"><dt className="text-slate-500">Phone</dt><dd className="break-all text-right font-bold text-slate-700">{shopDetails?.phone || "Not set"}</dd></div>
-              <div className="flex justify-between gap-3 py-2.5"><dt className="text-slate-500">Email</dt><dd className="break-all text-right font-bold text-slate-700">{shopDetails?.email || "Not set"}</dd></div>
-            </dl>
-          )}
-          <Link to="/admin/settings/receipt" className="mt-3 inline-flex text-xs font-extrabold text-emerald-800 hover:underline">Edit shop details</Link>
-        </section>}
       </div>
     </div>
+
+    {activeSection === "shop-information" && <section id="profile-panel-shop-information" role="tabpanel" aria-labelledby="profile-tab-shop-information" className="rounded-[22px] border border-emerald-100 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.045)] sm:p-5">
+      <div className="mb-3.5 flex items-center gap-3 border-b border-emerald-50 pb-3">
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800"><Building2 size={17} /></span>
+        <span><h2 className="text-sm font-black text-slate-900">Shop Information</h2><p className="mt-1 text-[11px] text-slate-500">Business details used on receipts.</p></span>
+      </div>
+      {shopDetailsLoading ? (
+        <p className="py-3 text-xs font-semibold text-slate-500" role="status">Loading shop details…</p>
+      ) : shopDetailsError ? (
+        <div className="py-2" role="alert">
+          <p className="text-xs font-semibold text-rose-700">{shopDetailsError}</p>
+          <button type="button" onClick={retryShopDetails} className="mt-2 text-xs font-extrabold text-emerald-800 hover:underline">Try again</button>
+        </div>
+      ) : (
+        <dl className="divide-y divide-slate-100 rounded-xl border border-slate-100 bg-slate-50/80 px-3.5 text-xs">
+          <div className="py-2.5"><dt className="text-slate-500">Shop name</dt><dd className="mt-1 break-words font-bold text-slate-800">{shopDetails?.shopName || "Not set"}</dd></div>
+          <div className="py-2.5"><dt className="text-slate-500">Address</dt><dd className="mt-1 whitespace-pre-line break-words font-medium text-slate-700">{shopDetails?.address || "Not set"}</dd></div>
+          <div className="flex justify-between gap-3 py-2.5"><dt className="text-slate-500">GSTIN</dt><dd className="break-all text-right font-bold text-slate-700">{shopDetails?.gstNumber || "Not set"}</dd></div>
+          <div className="flex justify-between gap-3 py-2.5"><dt className="text-slate-500">Phone</dt><dd className="break-all text-right font-bold text-slate-700">{shopDetails?.phone || "Not set"}</dd></div>
+          <div className="flex justify-between gap-3 py-2.5"><dt className="text-slate-500">Email</dt><dd className="break-all text-right font-bold text-slate-700">{shopDetails?.email || "Not set"}</dd></div>
+        </dl>
+      )}
+      <Link to="/admin/settings/receipt" className="mt-3 inline-flex text-xs font-extrabold text-emerald-800 hover:underline">Edit shop details</Link>
+    </section>}
 
     {activeSection === "activity-log" && <section id="profile-panel-activity-log" role="tabpanel" aria-labelledby="profile-tab-activity-log" className="rounded-[22px] border border-slate-200/80 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.045)] sm:p-6">
       <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
