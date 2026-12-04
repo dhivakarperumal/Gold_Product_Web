@@ -172,6 +172,11 @@ function getUniqueCustomers(lists) {
   return [...groups.values()];
 }
 
+function belongsToCategory(customer, category) {
+  return Boolean(customer.sources[category])
+    && !(["orders", "bills"].includes(category) && Boolean(customer.sources.loans));
+}
+
 function getRecords(data, label) {
   const records = Array.isArray(data)
     ? data
@@ -372,7 +377,7 @@ export default function UserManagement() {
   const filteredCustomers = useMemo(() => {
     const query = search.trim().toLowerCase();
     return uniqueCustomers.filter((customer) => {
-      const belongsToCategory = activeCategory === "all" || Boolean(customer.sources[activeCategory]);
+      const matchesCategory = activeCategory === "all" || belongsToCategory(customer, activeCategory);
       const hasStatus = statusFilter === "all" || Object.values(customer.sources)
         .some((source) => source.status.includes(statusFilter));
       const matchesSearch = !query || [
@@ -384,13 +389,13 @@ export default function UserManagement() {
           ...details.status
         ])
       ].some((value) => String(value || "").toLowerCase().includes(query));
-      return belongsToCategory && hasStatus && matchesSearch;
+      return matchesCategory && hasStatus && matchesSearch;
     });
   }, [activeCategory, search, statusFilter, uniqueCustomers]);
   const totalPages = Math.ceil(filteredCustomers.length / PAGE_SIZE);
   const safePage = Math.min(currentPage, Math.max(totalPages, 1));
   const visibleCustomers = filteredCustomers.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-  const customerCount = (key) => uniqueCustomers.filter((customer) => customer.sources[key]).length;
+  const customerCount = (key) => uniqueCustomers.filter((customer) => belongsToCategory(customer, key)).length;
 
   return (
     <section className="min-h-full space-y-5 bg-slate-50/70 p-3 sm:p-5">
