@@ -1,12 +1,13 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity, Bell, CalendarDays, Camera, Check, ChevronRight, Eye, EyeOff, LogOut,
+  Activity, Bell, Building2, CalendarDays, Camera, Check, ChevronRight, Eye, EyeOff, LogOut,
   Info, LockKeyhole, Mail, MapPin, Phone, Save, ShieldCheck, Trash2, Upload, UserRound
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { AuthContext } from "../../PrivateRouter/AuthContext";
 import api from "../../api";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { getReceiptSettings } from "./receiptSettings";
 
 const EMPTY_PROFILE = {
   user_id: "",
@@ -41,6 +42,9 @@ const Profile = () => {
   const { user, login, logout } = useContext(AuthContext);
   const navigate = useNavigate();
   const [profile, setProfile] = useState(EMPTY_PROFILE);
+  const [shopDetails, setShopDetails] = useState(null);
+  const [shopDetailsLoading, setShopDetailsLoading] = useState(true);
+  const [shopDetailsError, setShopDetailsError] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -78,6 +82,28 @@ const Profile = () => {
   useEffect(() => {
     void loadProfile();
   }, [loadProfile]);
+
+  const requestShopDetails = useCallback(() => getReceiptSettings(), []);
+
+  const retryShopDetails = () => {
+    setShopDetailsLoading(true);
+    setShopDetailsError("");
+    requestShopDetails()
+      .then(setShopDetails)
+      .catch((error) => setShopDetailsError(error.response?.data?.message || "Unable to load shop details."))
+      .finally(() => setShopDetailsLoading(false));
+  };
+
+  useEffect(() => {
+    let active = true;
+    requestShopDetails()
+      .then((settings) => { if (active) setShopDetails(settings); })
+      .catch((error) => {
+        if (active) setShopDetailsError(error.response?.data?.message || "Unable to load shop details.");
+      })
+      .finally(() => { if (active) setShopDetailsLoading(false); });
+    return () => { active = false; };
+  }, [requestShopDetails]);
 
   const initials = useMemo(() => (profile.name || profile.username || "A")
     .trim()
@@ -393,6 +419,30 @@ const Profile = () => {
             <div className="flex justify-between gap-3 py-2.5"><dt className="text-slate-500">Last login</dt><dd className="font-bold text-slate-700">Not tracked</dd></div>
             <div className="flex justify-between gap-3 py-2.5"><dt className="text-slate-500">Member since</dt><dd className="font-bold text-slate-700">{memberSince}</dd></div>
           </dl>
+        </section>}
+
+        {activeSection === "personal-information" && <section className="rounded-[22px] border border-emerald-100 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.045)] sm:p-5">
+          <div className="mb-3.5 flex items-center gap-3 border-b border-emerald-50 pb-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800"><Building2 size={17} /></span>
+            <span><h2 className="text-sm font-black text-slate-900">Shop Information</h2><p className="mt-1 text-[11px] text-slate-500">Business details used on receipts.</p></span>
+          </div>
+          {shopDetailsLoading ? (
+            <p className="py-3 text-xs font-semibold text-slate-500" role="status">Loading shop details…</p>
+          ) : shopDetailsError ? (
+            <div className="py-2" role="alert">
+              <p className="text-xs font-semibold text-rose-700">{shopDetailsError}</p>
+              <button type="button" onClick={retryShopDetails} className="mt-2 text-xs font-extrabold text-emerald-800 hover:underline">Try again</button>
+            </div>
+          ) : (
+            <dl className="divide-y divide-slate-100 rounded-xl border border-slate-100 bg-slate-50/80 px-3.5 text-xs">
+              <div className="py-2.5"><dt className="text-slate-500">Shop name</dt><dd className="mt-1 break-words font-bold text-slate-800">{shopDetails?.shopName || "Not set"}</dd></div>
+              <div className="py-2.5"><dt className="text-slate-500">Address</dt><dd className="mt-1 whitespace-pre-line break-words font-medium text-slate-700">{shopDetails?.address || "Not set"}</dd></div>
+              <div className="flex justify-between gap-3 py-2.5"><dt className="text-slate-500">GSTIN</dt><dd className="break-all text-right font-bold text-slate-700">{shopDetails?.gstNumber || "Not set"}</dd></div>
+              <div className="flex justify-between gap-3 py-2.5"><dt className="text-slate-500">Phone</dt><dd className="break-all text-right font-bold text-slate-700">{shopDetails?.phone || "Not set"}</dd></div>
+              <div className="flex justify-between gap-3 py-2.5"><dt className="text-slate-500">Email</dt><dd className="break-all text-right font-bold text-slate-700">{shopDetails?.email || "Not set"}</dd></div>
+            </dl>
+          )}
+          <Link to="/admin/settings/receipt" className="mt-3 inline-flex text-xs font-extrabold text-emerald-800 hover:underline">Edit shop details</Link>
         </section>}
       </div>
     </div>
