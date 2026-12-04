@@ -233,13 +233,13 @@ export default function AllLoans() {
       <section aria-label="All loans overview" className="relative overflow-hidden rounded-[24px] bg-gradient-to-r from-[#064A41] via-[#08695B] to-[#087E6F] px-6 py-7 text-white shadow-[0_16px_40px_rgba(0,59,59,0.18)] sm:px-8 sm:py-8">
         <div className="pointer-events-none absolute -right-10 -top-20 h-64 w-64 rounded-full border border-white/10" />
         <div className="pointer-events-none absolute -right-1 -top-12 h-48 w-48 rounded-full border border-white/10" />
-        <div className="relative flex flex-wrap items-center justify-between gap-6">
-          <div className="max-w-2xl">
+        <div className="relative grid gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-center">
+          <div className="max-w-2xl lg:max-w-none">
             <p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-emerald-100">Loan Management · Portfolio Overview</p>
             <h1 className="mt-3 text-2xl font-black tracking-tight sm:text-3xl">All Loans</h1>
             <p className="mt-2 text-sm text-emerald-50/90 sm:text-base">Track customer loans, outstanding balances, repayment status, and maturity.</p>
           </div>
-          <div className="ml-auto flex flex-wrap justify-end gap-2">
+          <div className="flex w-full flex-wrap justify-end gap-2">
             <button type="button" onClick={() => { setSelectedReleaseCustomerId(""); setReleaseSelectorOpen(true); }} disabled={loading} className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl border border-white/40 bg-white/10 px-4 py-3 text-sm font-extrabold text-white transition hover:bg-white/20 focus:outline-none focus:ring-4 focus:ring-white/30 disabled:cursor-not-allowed disabled:opacity-50">
               <FiCheckCircle size={17} /> Gold Release
             </button>
