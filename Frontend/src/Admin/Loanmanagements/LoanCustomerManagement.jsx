@@ -237,6 +237,15 @@ export default function LoanCustomerManagement() {
     pendingPreviewUrls.current.clear();
   }, []);
 
+  useEffect(() => {
+    if (!isFormOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isFormOpen]);
+
   const filteredCustomers = useMemo(() => {
     const query = search.trim().toLowerCase();
     return customers.filter((customer) => {
