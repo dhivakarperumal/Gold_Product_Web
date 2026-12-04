@@ -27,12 +27,6 @@ const getMetalImageUrl = (image) => {
   return typeof image === "string" ? resolveBackendImageUrl(image) : "";
 };
 
-const formatAuditDateTime = (dateString) => (
-  dateString
-    ? new Date(dateString).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })
-    : "—"
-);
-
 const Metals = () => {
   const { user } = useAuth();
   const { data: metals, setData: setMetals, loading, refreshing } = useAdminCachedList(
@@ -305,16 +299,15 @@ const Metals = () => {
             <table className="w-full min-w-[1000px] border-separate border-spacing-0 text-left">
               <colgroup>
                 <col className="w-[6%]" />
-                <col className="w-[21%]" />
-                <col className="w-[10%]" />
-                <col className="w-[19%]" />
+                <col className="w-[22%]" />
                 <col className="w-[12%]" />
-                <col className="w-[23%]" />
-                <col className="w-[9%]" />
+                <col className="w-[26%]" />
+                <col className="w-[14%]" />
+                <col className="w-[20%]" />
               </colgroup>
               <thead>
                 <tr className="bg-gradient-to-r from-[#064e45] via-[#087968] to-[#008577]">
-                  {["S No", "Metal", "Purity", "Description", "Status", "Created / Updated", "Actions"].map((heading) => (
+                  {["S No", "Metal", "Purity", "Description", "Status", "Actions"].map((heading) => (
                     <th key={heading} scope="col" className="whitespace-nowrap border-b border-white/15 px-5 py-4 text-[11px] font-extrabold uppercase tracking-[0.14em] text-white">{heading}</th>
                   ))}
                 </tr>
@@ -342,10 +335,6 @@ const Metals = () => {
                         <span className={`inline-flex rounded-full border px-3 py-1 text-[11px] font-bold ${status === "Active" ? "border-emerald-100 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-slate-100 text-slate-600"}`}>
                           {status}
                         </span>
-                      </td>
-                      <td className="border-b border-slate-100 px-5 py-4 text-xs text-slate-500">
-                        <p className="whitespace-nowrap"><span className="font-bold text-slate-700">Created:</span> {metal.created_by_name || metal.created_by || "—"} · {formatAuditDateTime(metal.created_at)}</p>
-                        <p className="mt-1 whitespace-nowrap"><span className="font-bold text-slate-700">Updated:</span> {metal.updated_by_name || metal.updated_by || "—"} · {formatAuditDateTime(metal.updated_at)}</p>
                       </td>
                       <td className="border-b border-slate-100 px-5 py-4">
                         <div className="flex items-center justify-center gap-2">
@@ -384,10 +373,6 @@ const Metals = () => {
                       <h3 className="truncate text-base font-extrabold text-slate-900">{metal.name}</h3>
                       <p className="mt-1.5 text-xs text-slate-500">Purity: <span className="font-bold text-slate-700">{metal.purity || "Not specified"}</span></p>
                       <p className="mt-2 line-clamp-2 min-h-9 text-xs leading-5 text-slate-500">{metal.description || "No description provided."}</p>
-                    </div>
-                    <div className="mt-3 space-y-1 border-t border-slate-100 pt-3 text-[10px] leading-4 text-slate-500">
-                      <p className="truncate"><span className="font-bold text-slate-700">Created:</span> {metal.created_by_name || metal.created_by || "—"} · {formatAuditDateTime(metal.created_at)}</p>
-                      <p className="truncate"><span className="font-bold text-slate-700">Updated:</span> {metal.updated_by_name || metal.updated_by || "—"} · {formatAuditDateTime(metal.updated_at)}</p>
                     </div>
                     <div className="mt-4 flex gap-2">
                       <button type="button" disabled={refreshing} onClick={() => openEditModal(metal)} className="flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#07564B] to-[#008577] px-3 py-2 text-xs font-extrabold text-white shadow-[0_4px_10px_rgba(0,107,98,0.18)] transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">

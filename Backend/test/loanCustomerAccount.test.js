@@ -21,6 +21,22 @@ const {
   normalizeCustomerUsername
 } = require('../src/controllers/loanCustomerController');
 
+function handleCodeGenerationQuery(sql, values, ownerUserId, sequences) {
+  const sequenceKey = `${ownerUserId}:${values[1]}`;
+  if (sql.includes('SELECT gold_shop.shop_name')) return [[{ shop_name: 'Sri Gold' }], []];
+  if (sql.includes('admin_code_settings')) return [[], []];
+  if (sql.startsWith('INSERT IGNORE INTO admin_code_sequences')) return [{ affectedRows: 1 }, []];
+  if (sql.includes('SELECT next_number FROM admin_code_sequences')) {
+    return [[{ next_number: sequences.get(sequenceKey) || 0 }], []];
+  }
+  if (sql.includes('REGEXP')) return [[{ max_number: 0 }], []];
+  if (sql.startsWith('UPDATE admin_code_sequences')) {
+    sequences.set(`${values[1]}:${values[2]}`, Number(values[0]));
+    return [{ affectedRows: 1 }, []];
+  }
+  return null;
+}
+
 test('describes duplicate customer account fields clearly', () => {
   assert.equal(
     duplicateCustomerAccountMessage(new Error("Duplicate entry '9876543210' for key 'users.phone'")),
@@ -47,6 +63,7 @@ test('stores the creating admin UUID in both customer audit fields', async () =>
   let insertedCustomerValues;
   let insertedUserValues;
   let assignedCustomerCode;
+  const codeSequences = new Map();
 
   pool.getConnection = async () => ({
     async beginTransaction() {},
@@ -54,6 +71,8 @@ test('stores the creating admin UUID in both customer audit fields', async () =>
     async rollback() {},
     release() {},
     async execute(sql, values) {
+      const codeGenerationResult = handleCodeGenerationQuery(sql, values, adminUserId, codeSequences);
+      if (codeGenerationResult) return codeGenerationResult;
       if (sql.includes('SELECT user_id, gold_shop_id FROM users')) {
         return [[{ user_id: adminUserId, gold_shop_id: 1 }], []];
       }
@@ -86,7 +105,7 @@ test('stores the creating admin UUID in both customer audit fields', async () =>
     assert.equal(insertedCustomerValues[2], adminUserId);
     assert.equal(customer.created_by, adminUserId);
     assert.equal(customer.updated_by, adminUserId);
-    assert.equal(assignedCustomerCode, 'CUS-000001');
+    assert.equal(assignedCustomerCode, 'SR-CUST-001');
     assert.equal(insertedUserValues[3], 'loan-customer-9876543210@customers.invalid');
   } finally {
     pool.getConnection = originalGetConnection;
@@ -99,6 +118,7 @@ test('creates a customer when another account already uses the same full name', 
   const originalExecute = pool.execute;
   let insertedUserValues;
   let insertedCustomerValues;
+  const codeSequences = new Map();
 
   pool.getConnection = async () => ({
     async beginTransaction() {},
@@ -106,6 +126,8 @@ test('creates a customer when another account already uses the same full name', 
     async rollback() {},
     release() {},
     async execute(sql, values) {
+      const codeGenerationResult = handleCodeGenerationQuery(sql, values, 'admin-one', codeSequences);
+      if (codeGenerationResult) return codeGenerationResult;
       if (sql.includes('SELECT user_id, gold_shop_id FROM users')) {
         return [[{ user_id: 'admin-one', gold_shop_id: 1 }], []];
       }
@@ -148,7 +170,7 @@ test('creates a customer when another account already uses the same full name', 
 test('numbers customer codes independently for each admin', async () => {
   const originalGetConnection = pool.getConnection;
   const originalExecute = pool.execute;
-  const nextCodeByAdmin = new Map();
+  const codeSequences = new Map();
   const assignedCodes = [];
   let nextCustomerId = 1;
 
@@ -160,6 +182,8 @@ test('numbers customer codes independently for each admin', async () => {
       async rollback() {},
       release() {},
       async execute(sql, values) {
+        const codeGenerationResult = handleCodeGenerationQuery(sql, values, ownerUserId, codeSequences);
+        if (codeGenerationResult) return codeGenerationResult;
         if (sql.includes('SELECT user_id, gold_shop_id FROM users')) {
           ownerUserId = values[0];
           return [[{ user_id: ownerUserId, gold_shop_id: ownerUserId === 'admin-one' ? 1 : 2 }], []];
@@ -167,16 +191,12 @@ test('numbers customer codes independently for each admin', async () => {
         if (sql.includes('FROM loan_customers') && sql.includes('FOR UPDATE')) return [[], []];
         if (sql.includes('FROM users') && sql.includes('WHERE username = ?')) return [[], []];
         if (sql.startsWith('INSERT INTO users')) return [{ insertId: 100 }, []];
-        if (sql.includes('SELECT COALESCE(MAX(')) {
-          return [[{ max_code: nextCodeByAdmin.get(values[0]) || 0 }], []];
-        }
         if (sql.startsWith('INSERT INTO loan_customers')) {
           return [{ insertId: nextCustomerId++ }, []];
         }
         if (sql.startsWith('UPDATE loan_customers SET customer_code')) {
           const code = values[0];
           assignedCodes.push({ ownerUserId, code });
-          nextCodeByAdmin.set(ownerUserId, Number(code.slice(4)));
         }
         return [{ affectedRows: 1 }, []];
       }
@@ -191,9 +211,9 @@ test('numbers customer codes independently for each admin', async () => {
     await createLoanCustomer(customer, 'Customer Three', 'customer-pass-123', 'admin-one');
 
     assert.deepEqual(assignedCodes, [
-      { ownerUserId: 'admin-one', code: 'CUS-000001' },
-      { ownerUserId: 'admin-two', code: 'CUS-000001' },
-      { ownerUserId: 'admin-one', code: 'CUS-000002' }
+      { ownerUserId: 'admin-one', code: 'SR-CUST-001' },
+      { ownerUserId: 'admin-two', code: 'SR-CUST-001' },
+      { ownerUserId: 'admin-one', code: 'SR-CUST-002' }
     ]);
   } finally {
     pool.getConnection = originalGetConnection;
@@ -373,6 +393,7 @@ test('links one customer identity to Shops A-D without creating duplicate login 
   const links = new Set();
   const loans = [];
   const documents = [];
+  const codeSequences = new Map();
   let nextCustomerId = 1;
   let nextUserId = 1;
 
@@ -382,6 +403,8 @@ test('links one customer identity to Shops A-D without creating duplicate login 
     async rollback() {},
     release() {},
     async execute(sql, values = []) {
+      const codeGenerationResult = handleCodeGenerationQuery(sql, values, values[0], codeSequences);
+      if (codeGenerationResult) return codeGenerationResult;
       if (sql.includes('SELECT user_id, gold_shop_id FROM users')) {
         return [[{ user_id: values[0], gold_shop_id: shopByAdmin.get(values[0]) }], []];
       }

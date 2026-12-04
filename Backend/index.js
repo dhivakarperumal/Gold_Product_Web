@@ -19,6 +19,7 @@ const { initializeStoreModule } = require('./src/modules/storeModule');
 const { initializeBillingModule } = require('./src/modules/billingModule');
 const { initializeTackOrderModule } = require('./src/modules/tackOrderModule');
 const { initializeReceiptSettingsModule } = require('./src/modules/receiptSettingsModule');
+const { initializeCodeGenerationModule } = require('./src/modules/codeGenerationModule');
 const { initializeHomeSectionModule } = require('./src/modules/homeSectionModule');
 const { initializeFundsModule } = require('./src/modules/fundsModule');
 const { initializeEnquiryModule } = require('./src/modules/enquiryModule');
@@ -91,6 +92,7 @@ app.use((error, req, res, next) => {
 async function startServer() {
   await initializeDatabase();
   await initializeAuthModule();
+  await initializeCodeGenerationModule();
   await initializeKycModule();
   await initializeFundsModule();
   await initializeEnquiryModule();

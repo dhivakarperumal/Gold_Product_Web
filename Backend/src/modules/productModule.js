@@ -1,5 +1,6 @@
 const { pool } = require('../config/db');
 const { addDateRangeCondition } = require('../utils/dateRange');
+const { getNextEntityCode } = require('./codeGenerationModule');
 
 const PRODUCT_COLUMNS = `
   id, product_code, name, brand, category, subcategory, metal_type, product_type,
@@ -369,14 +370,7 @@ async function getProductById(id) {
 }
 
 async function getLatestProductCode(userId) {
-  if (!userId) throw new Error('A user_id is required to generate a product code');
-  const [[row]] = await pool.execute(
-    `SELECT MAX(CAST(SUBSTRING_INDEX(product_code, '-', -1) AS UNSIGNED)) AS latest_number
-     FROM products
-     WHERE created_by = ? AND product_code REGEXP '^GOLD-PRD-[0-9]+$'`,
-    [userId]
-  );
-  return `GOLD-PRD-${String(Number(row.latest_number || 0) + 1).padStart(3, '0')}`;
+  return getNextEntityCode('product', userId);
 }
 
 async function createProduct(product) {

@@ -98,6 +98,7 @@ const pageTitles = {
   "/admin/funds": "Fund Management",
   "/admin/settings/daily-gold-rate": "Daily Gold Rate",
   "/admin/settings/receipt": "Receipt Settings",
+  "/admin/settings/codes": "Code Generation",
   "/admin/profile": "Profile",
   "/admin/settings/profile": "Profile",
 };

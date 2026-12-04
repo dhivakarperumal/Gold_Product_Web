@@ -699,6 +699,7 @@ const TackOrders = () => {
       setMetalFilter("ALL");
       setTackOrdersSearch("");
       setOrderStep("products");
+      navigate("/admin/tackAllOrders");
     } catch (submitError) {
       console.error("Failed to create tack order:", submitError);
       toast.error(submitError.response?.data?.message || "Could not add take order.");

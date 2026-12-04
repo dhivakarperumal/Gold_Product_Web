@@ -56,7 +56,7 @@ async function initializeBillingModule() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS billings (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-      invoice_no VARCHAR(50) NOT NULL UNIQUE,
+      invoice_no VARCHAR(50) NOT NULL,
       user_id VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,
       source_tack_order_id BIGINT UNSIGNED NULL,
       customers JSON NOT NULL,
@@ -107,6 +107,7 @@ async function initializeBillingModule() {
   if (discountColumns.length === 0) {
     await pool.query('ALTER TABLE billings ADD COLUMN discount_amount DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER sub_total');
   }
+  await ensureBillingInvoiceUniquePerUser();
   const [paidColumns] = await pool.query("SHOW COLUMNS FROM billings LIKE 'paid_amount'");
   if (paidColumns.length === 0) {
     await pool.query('ALTER TABLE billings ADD COLUMN paid_amount DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER total_amount');
@@ -134,6 +135,39 @@ async function initializeBillingModule() {
       INDEX idx_billing_payments_bill (billing_id, payment_date, id)
     )
   `);
+}
+
+async function ensureBillingInvoiceUniquePerUser() {
+  const [indexRows] = await pool.execute(
+    `SELECT INDEX_NAME, COLUMN_NAME, SEQ_IN_INDEX, NON_UNIQUE
+     FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'billings'
+     ORDER BY INDEX_NAME, SEQ_IN_INDEX`
+  );
+  const indexes = new Map();
+  for (const row of indexRows) {
+    if (!indexes.has(row.INDEX_NAME)) {
+      indexes.set(row.INDEX_NAME, { nonUnique: Number(row.NON_UNIQUE), columns: [] });
+    }
+    indexes.get(row.INDEX_NAME).columns.push(row.COLUMN_NAME);
+  }
+  for (const [name, index] of indexes) {
+    if (index.nonUnique === 0 && index.columns.length === 1 && index.columns[0] === 'invoice_no') {
+      const escapedName = String(name).replace(/`/g, '``');
+      await pool.query(`ALTER TABLE billings DROP INDEX \`${escapedName}\``);
+    }
+  }
+  const hasScopedUniqueKey = Array.from(indexes.values()).some((index) =>
+    index.nonUnique === 0
+      && index.columns.length === 2
+      && index.columns[0] === 'user_id'
+      && index.columns[1] === 'invoice_no'
+  );
+  if (!hasScopedUniqueKey) {
+    await pool.query(
+      'ALTER TABLE billings ADD UNIQUE KEY uq_billings_user_invoice (user_id, invoice_no)'
+    );
+  }
 }
 
 async function listBillings(userId, dateRange = {}, customerFilter = null) {
