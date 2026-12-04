@@ -51,7 +51,7 @@ const AdminLayout = () => {
                 />
 
                 {/* Page Content */}
-                <main className={`flex-1 overflow-y-auto ${isTackOrdersPage ? "flex min-h-0 flex-col p-0" : "p-4 sm:p-5 lg:p-6"}`}>
+                <main id="admin-page-scroll" className={`flex-1 overflow-y-auto ${isTackOrdersPage ? "flex min-h-0 flex-col p-0" : "p-4 sm:p-5 lg:p-6"}`}>
                     <div className={`glass-container ${isTackOrdersPage ? "flex min-h-0 flex-1 flex-col" : ""}`}>
                         <Outlet context={{ tackOrdersSearch, setTackOrdersSearch }} />
                     </div>
