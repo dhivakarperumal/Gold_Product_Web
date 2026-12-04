@@ -363,11 +363,31 @@ test('includes product image snapshots in the tack-order list for card thumbnail
 
 test('creates tack orders with a persisted Order Placed status', async () => {
   const originalExecute = pool.execute;
+  const originalGetConnection = pool.getConnection;
   let capturedQuery;
+  let codeSequence = 0;
   pool.execute = async (query, values) => {
     capturedQuery = { query, values };
     return [{ insertId: 42 }, []];
   };
+  pool.getConnection = async () => ({
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(query, values = []) {
+      if (query.includes('FROM users')) return [[{ shop_name: 'Sri Gold' }], []];
+      if (query.includes('admin_code_settings')) return [[], []];
+      if (query.startsWith('INSERT IGNORE INTO admin_code_sequences')) return [{ affectedRows: 1 }, []];
+      if (query.includes('SELECT next_number FROM admin_code_sequences')) return [[{ next_number: codeSequence }], []];
+      if (query.includes('REGEXP')) return [[{ max_number: 0 }], []];
+      if (query.startsWith('UPDATE admin_code_sequences')) {
+        codeSequence = Number(values[0]);
+        return [{ affectedRows: 1 }, []];
+      }
+      return [{ affectedRows: 1 }, []];
+    }
+  });
   let order;
   try {
     order = await createTackOrder({
@@ -387,9 +407,10 @@ test('creates tack orders with a persisted Order Placed status', async () => {
     }, 'shop-user-1');
   } finally {
     pool.execute = originalExecute;
+    pool.getConnection = originalGetConnection;
   }
   assert.equal(order.order_status, 'Order Placed');
-  assert.match(order.order_no, /^TAKE-\d{8}-[A-F0-9]{8}$/);
+  assert.equal(order.order_no, 'SR-TO-001');
   assert.match(capturedQuery.query, /total_amount, order_status,\s*payment_status,\s*advance_amount/);
   assert.equal(capturedQuery.values[12], 'Order Placed');
   assert.equal(capturedQuery.values[13], 'Pending');
@@ -397,6 +418,7 @@ test('creates tack orders with a persisted Order Placed status', async () => {
 
 test('migrates legacy TACK order numbers and payment references to TAKE', async () => {
   const originalQuery = pool.query;
+  const originalExecute = pool.execute;
   const originalGetConnection = pool.getConnection;
   const connectionQueries = [];
   let committed = false;
@@ -411,11 +433,13 @@ test('migrates legacy TACK order numbers and payment references to TAKE', async 
     release: () => {}
   };
   pool.query = async () => [[], []];
+  pool.execute = async () => [[], []];
   pool.getConnection = async () => connection;
   try {
     await initializeTackOrderModule();
   } finally {
     pool.query = originalQuery;
+    pool.execute = originalExecute;
     pool.getConnection = originalGetConnection;
   }
   const paymentReferenceMigration = connectionQueries.find((query) => query.includes('UPDATE billing_payments'));

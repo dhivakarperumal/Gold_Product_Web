@@ -1,4 +1,4 @@
-import { FiArrowRight, FiPrinter, FiSettings, FiDollarSign, FiBookOpen } from "react-icons/fi";
+import { FiArrowRight, FiPrinter, FiSettings, FiDollarSign, FiBookOpen, FiHash } from "react-icons/fi";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../PrivateRouter/AuthContext";
 
@@ -31,6 +31,13 @@ const settingsLinks = [
         icon: <FiPrinter />
     },
     {
+        title: "Code Generation",
+        description: "Customize the shop prefix, type codes, separators, and sequence length used for new records.",
+        path: "/admin/settings/codes",
+        label: "Configure codes",
+        icon: <FiHash />
+    },
+    {
         title: "Product Catalog",
         description: "Browse your complete product list and download a filtered, print-ready PDF catalog.",
         path: "/admin/catalog",
@@ -50,7 +57,7 @@ const Settings = () => {
     const { user } = useAuth();
     const visibleSettingsLinks = user?.role === "admin"
         ? settingsLinks
-        : settingsLinks.filter((setting) => setting.path !== "/admin/funds");
+        : settingsLinks.filter((setting) => !["/admin/funds", "/admin/settings/codes"].includes(setting.path));
 
     return (
         <main className="space-y-6">

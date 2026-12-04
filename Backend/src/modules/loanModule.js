@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const { pool } = require('../config/db');
+const { generateEntityCode } = require('./codeGenerationModule');
 const { getFundBalance, insertFundRecord } = require('./fundsModule');
 const { addDateRangeCondition } = require('../utils/dateRange');
 
@@ -1336,12 +1337,7 @@ async function createLoan(loan, {
     }
     const fundBalance = await getFundBalance(connection, fundCreatedByUserId, true);
     const disbursementAmount = validateLoanDisbursement(loan.principal_amount, fundBalance);
-    const [loanSequences] = await connection.execute(
-      `SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(loan_number, '-', -1) AS UNSIGNED)), 0) AS max_number
-       FROM loans
-       WHERE created_by = ? AND loan_number REGEXP '^GL-[0-9]{8}-[0-9]+$'`,
-      [loan.created_by]
-    );
+    const loanNumber = await generateEntityCode('loan', loan.created_by, connection);
     const loanToInsert = {
       ...loan,
       customer_id: canonicalCustomerId,
@@ -1359,7 +1355,6 @@ async function createLoan(loan, {
       [temporaryNumber, temporaryPledgeNumber, canonicalCustomerId, ...fields.map((field) => loanToInsert[field])]
     );
     loanId = result.insertId;
-    const loanNumber = `GL-${loan.loan_date.replaceAll('-', '')}-${String(Number(loanSequences[0]?.max_number || 0) + 1).padStart(6, '0')}`;
     const pledgeNumber = `GP-${loan.loan_date.replaceAll('-', '')}-${String(loanId).padStart(6, '0')}`;
     await connection.execute(
       'UPDATE loans SET loan_number = ?, gold_pledge_number = ? WHERE id = ?',

@@ -1,5 +1,6 @@
 const { pool } = require('../config/db');
 const { addDateRangeCondition } = require('../utils/dateRange');
+const { getNextEntityCode } = require('./codeGenerationModule');
 
 const PRODUCT_COLUMNS = `
   id, product_code, name, brand, category, subcategory, metal_type, product_type,
@@ -368,34 +369,8 @@ async function getProductById(id) {
   return rows[0] ? parseProduct(rows[0]) : null;
 }
 
-function getShopCodePrefix(shopName) {
-  const letters = String(shopName || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9]/g, '');
-  return letters.slice(0, 2).toUpperCase() || 'GS';
-}
-
 async function getLatestProductCode(userId) {
-  if (!userId) throw new Error('A user_id is required to generate a product code');
-  const [[shop]] = await pool.execute(
-    `SELECT gold_shop.id, gold_shop.shop_name
-     FROM users
-     JOIN gold_shops gold_shop
-       ON gold_shop.id = users.gold_shop_id AND gold_shop.deleted_at IS NULL
-     WHERE users.user_id = ?`,
-    [userId]
-  );
-  if (!shop) throw new Error('A linked gold shop is required to generate a product code');
-
-  const codePrefix = `${getShopCodePrefix(shop.shop_name)}-${shop.id}`;
-  const [[row]] = await pool.execute(
-    `SELECT MAX(CAST(SUBSTRING_INDEX(product_code, '-', -1) AS UNSIGNED)) AS latest_number
-     FROM products
-     WHERE created_by = ? AND product_code REGEXP ?`,
-    [userId, `^${codePrefix}-[0-9]+$`]
-  );
-  return `${codePrefix}-${String(Number(row.latest_number || 0) + 1).padStart(3, '0')}`;
+  return getNextEntityCode('product', userId);
 }
 
 async function createProduct(product) {
