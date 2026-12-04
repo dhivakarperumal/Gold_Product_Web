@@ -213,7 +213,7 @@ const AddProducts = () => {
             subcategory: Array.isArray(category?.subcategory) ? category.subcategory[0] || "" : "",
             metal_type: metalList.find((metal) => metal.status === "Active" && metal.name.toLowerCase() === "gold")?.name
               || metalList.find((metal) => metal.status === "Active")?.name || "",
-            product_code: productResponse.data.latestCode || "GOLD-PRD-001"
+            product_code: productResponse.data.latestCode || ""
           }));
         }
       } catch (error) {

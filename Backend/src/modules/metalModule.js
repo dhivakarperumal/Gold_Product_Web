@@ -1,6 +1,7 @@
 const { pool } = require('../config/db');
+const { generateEntityCode } = require('./codeGenerationModule');
 
-const METAL_COLUMNS = 'm.id, m.name, m.purity, m.description, m.image, m.status, m.created_at, m.updated_at';
+const METAL_COLUMNS = 'm.id, m.metal_code, m.name, m.purity, m.description, m.image, m.status, m.created_at, m.updated_at';
 const METAL_AUDIT_COLUMNS = `
   m.created_by, creator.username AS created_by_name,
   m.updated_by, updater.username AS updated_by_name
@@ -10,6 +11,7 @@ async function initializeMetalModule() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS metals (
       id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      metal_code VARCHAR(50) NULL,
       name VARCHAR(100) NOT NULL,
       purity VARCHAR(50) NULL,
       description TEXT NULL,
@@ -19,6 +21,10 @@ async function initializeMetalModule() {
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     )
   `);
+  const [metalCodeColumns] = await pool.query("SHOW COLUMNS FROM metals LIKE 'metal_code'");
+  if (metalCodeColumns.length === 0) {
+    await pool.query('ALTER TABLE metals ADD COLUMN metal_code VARCHAR(50) NULL AFTER id');
+  }
 
   const [imageColumns] = await pool.query("SHOW COLUMNS FROM metals LIKE 'image'");
   if (imageColumns.length === 0) {
@@ -43,6 +49,34 @@ async function initializeMetalModule() {
   }
   await ensureMetalAuditForeignKey('created_by', 'fk_metals_created_by_user_id');
   await ensureMetalAuditForeignKey('updated_by', 'fk_metals_updated_by_user_id');
+  await ensureMetalCodeUniquePerCreator();
+}
+
+async function ensureMetalCodeUniquePerCreator() {
+  const [indexRows] = await pool.execute(
+    `SELECT INDEX_NAME, COLUMN_NAME, SEQ_IN_INDEX, NON_UNIQUE
+     FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'metals'
+     ORDER BY INDEX_NAME, SEQ_IN_INDEX`
+  );
+  const indexes = new Map();
+  for (const row of indexRows) {
+    if (!indexes.has(row.INDEX_NAME)) {
+      indexes.set(row.INDEX_NAME, { nonUnique: Number(row.NON_UNIQUE), columns: [] });
+    }
+    indexes.get(row.INDEX_NAME).columns.push(row.COLUMN_NAME);
+  }
+  const hasScopedUniqueKey = Array.from(indexes.values()).some((index) =>
+    index.nonUnique === 0
+      && index.columns.length === 2
+      && index.columns[0] === 'created_by'
+      && index.columns[1] === 'metal_code'
+  );
+  if (!hasScopedUniqueKey) {
+    await pool.query(
+      'ALTER TABLE metals ADD UNIQUE KEY uq_metals_creator_code (created_by, metal_code)'
+    );
+  }
 }
 
 async function ensureMetalAuditForeignKey(column, constraintName) {
@@ -103,11 +137,12 @@ async function getMetalById(id, { createdBy } = {}) {
 }
 
 async function createMetal({ name, purity, description, image, status, createdBy, updatedBy }) {
+  const metalCode = await generateEntityCode('metal', createdBy);
   const [result] = await pool.execute(
     `INSERT INTO metals
-      (name, purity, description, image, status, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [name, purity || null, description || null, image || null, status, createdBy, updatedBy]
+      (metal_code, name, purity, description, image, status, created_by, updated_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [metalCode, name, purity || null, description || null, image || null, status, createdBy, updatedBy]
   );
   return getMetalById(result.insertId, { createdBy });
 }

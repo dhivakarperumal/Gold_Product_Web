@@ -1,5 +1,5 @@
-const { randomUUID } = require('node:crypto');
 const { pool } = require('../config/db');
+const { generateEntityCode } = require('./codeGenerationModule');
 
 const MANUAL_ORDER_STATUSES = Object.freeze([
   'Order Placed',
@@ -11,7 +11,7 @@ async function initializeTackOrderModule() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tack_orders (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-      order_no VARCHAR(50) NOT NULL UNIQUE,
+      order_no VARCHAR(50) NOT NULL,
       user_id VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
       customer JSON NOT NULL,
       items JSON NOT NULL,
@@ -61,6 +61,40 @@ async function initializeTackOrderModule() {
     WHERE order_status = 'Bill Completed'
   `);
   await migrateTackOrderNumbers();
+  await ensureTackOrderNumberUniquePerUser();
+}
+
+async function ensureTackOrderNumberUniquePerUser() {
+  const [indexRows] = await pool.execute(
+    `SELECT INDEX_NAME, COLUMN_NAME, SEQ_IN_INDEX, NON_UNIQUE
+     FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tack_orders'
+     ORDER BY INDEX_NAME, SEQ_IN_INDEX`
+  );
+  const indexes = new Map();
+  for (const row of indexRows) {
+    if (!indexes.has(row.INDEX_NAME)) {
+      indexes.set(row.INDEX_NAME, { nonUnique: Number(row.NON_UNIQUE), columns: [] });
+    }
+    indexes.get(row.INDEX_NAME).columns.push(row.COLUMN_NAME);
+  }
+  for (const [name, index] of indexes) {
+    if (index.nonUnique === 0 && index.columns.length === 1 && index.columns[0] === 'order_no') {
+      const escapedName = String(name).replace(/`/g, '``');
+      await pool.query(`ALTER TABLE tack_orders DROP INDEX \`${escapedName}\``);
+    }
+  }
+  const hasScopedUniqueKey = Array.from(indexes.values()).some((index) =>
+    index.nonUnique === 0
+      && index.columns.length === 2
+      && index.columns[0] === 'user_id'
+      && index.columns[1] === 'order_no'
+  );
+  if (!hasScopedUniqueKey) {
+    await pool.query(
+      'ALTER TABLE tack_orders ADD UNIQUE KEY uq_tack_orders_user_order_no (user_id, order_no)'
+    );
+  }
 }
 
 async function migrateTackOrderNumbers() {
@@ -131,7 +165,7 @@ function getFirstProductImage(product) {
 }
 
 async function createTackOrder(tackOrder, userId) {
-  const orderNo = `TAKE-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().slice(0, 8).toUpperCase()}`;
+  const orderNo = await generateEntityCode('tackOrder', userId);
   const [result] = await pool.execute(
     `INSERT INTO tack_orders
       (order_no, user_id, customer, items, sub_total, gst_included, gst_rate, gst_amount,

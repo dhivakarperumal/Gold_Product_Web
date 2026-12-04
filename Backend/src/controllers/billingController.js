@@ -15,6 +15,7 @@ const { findGoldRateForPurity, getCurrentGoldRates } = require('../modules/goldR
 const { getTackOrderById } = require('../modules/tackOrderModule');
 const { getLoanCustomerById } = require('../modules/loanCustomerModule');
 const { parseDateRange } = require('../utils/dateRange');
+const { generateEntityCode } = require('../modules/codeGenerationModule');
 
 const PAYMENT_TYPES = new Set(['FULL_PAYMENT', 'EXCHANGE_GOLD']);
 const PAYMENT_METHODS = new Set(['Cash', 'UPI', 'Card', 'Bank Transfer', 'Cheque', 'Other']);
@@ -472,7 +473,7 @@ function normalizeBilling(body, currentRateSet = null, gstDefaults = DEFAULT_BIL
 
   return {
     billing: {
-      invoice_no: `BILL-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().slice(0, 8).toUpperCase()}`,
+      invoice_no: '',
       customers: customers.value,
       products: products.value,
       exchanges,
@@ -673,6 +674,7 @@ async function postBilling(req, res, next) {
     if (cashCollectedAmount > 0 && !PAYMENT_METHODS.has(req.body?.cash_collection_method)) {
       return res.status(400).json({ message: 'Select a valid payment method for the cash collected' });
     }
+    billing.invoice_no = await generateEntityCode('billing', req.adminUser.user_id);
     let initialPayment = null;
     if (tackOrder && Number(tackOrder.advance_amount) > 0) {
       if (Number(tackOrder.advance_amount) > billing.total_amount) {
