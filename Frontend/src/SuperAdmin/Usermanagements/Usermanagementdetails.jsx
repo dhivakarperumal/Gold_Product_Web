@@ -4,13 +4,22 @@ import {
     ArrowLeft,
     Box,
     ClipboardList,
+    Clock3,
+    CreditCard,
+    Download,
+    FileText,
+    History,
     ReceiptText,
     ShieldCheck,
+    Store,
     UserRound,
     UsersRound,
     WalletCards,
+    Wallet,
 } from "lucide-react";
 import api from "../../api";
+import { formatCurrency } from "../../utils/currency";
+import { toast } from "react-hot-toast";
 
 function formatDate(value) {
     if (!value) return "Not available";
@@ -38,13 +47,63 @@ function DetailCard({ label, value, wide = false }) {
 }
 
 function StatusBadge({ status }) {
-    const isActive = String(status).toLowerCase() === "active";
+    const normalizedStatus = String(status || "unknown").toLowerCase();
+    const tone = ["active", "approved", "paid", "completed"].includes(normalizedStatus)
+        ? "bg-emerald-100 text-emerald-800"
+        : ["pending", "partial", "unpaid"].includes(normalizedStatus)
+            ? "bg-amber-100 text-amber-800"
+            : "bg-rose-100 text-rose-800";
     return (
-        <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-bold ${isActive ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"}`}>
-            <span className={`h-2 w-2 rounded-full ${isActive ? "bg-emerald-500" : "bg-rose-500"}`} />
+        <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-bold ${tone}`}>
+            <span className="h-2 w-2 rounded-full bg-current" />
             {status || "Unknown"}
         </span>
     );
+}
+
+function SectionHeading({ icon: Icon, title, description }) {
+    return (
+        <div className="flex items-start gap-3 border-b border-slate-100 pb-5">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-800">
+                <Icon size={20} />
+            </span>
+            <div>
+                <h2 className="text-lg font-bold text-slate-900">{title}</h2>
+                <p className="mt-1 text-sm text-slate-500">{description}</p>
+            </div>
+        </div>
+    );
+}
+
+function EmptyState({ children }) {
+    return (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-10 text-center text-sm text-slate-500">
+            {children}
+        </div>
+    );
+}
+
+function ShopDataState({ loading, error, shop, onRetry, children }) {
+    if (loading) {
+        return (
+            <div role="status" className="flex min-h-48 items-center justify-center text-sm font-medium text-slate-500">
+                <span className="mr-2 h-5 w-5 animate-spin rounded-full border-2 border-emerald-200 border-t-emerald-700" />
+                Loading shop details…
+            </div>
+        );
+    }
+    if (error) {
+        return (
+            <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center">
+                <p className="font-semibold text-rose-800">{error}</p>
+                <button type="button" onClick={onRetry} className="mt-3 rounded-lg bg-rose-700 px-4 py-2 text-sm font-bold text-white">
+                    Retry
+                </button>
+            </div>
+        );
+    }
+    if (!shop) return <EmptyState>No shop is linked to this account.</EmptyState>;
+    return children;
 }
 
 function CountCard({ label, count, icon: Icon }) {
@@ -67,17 +126,42 @@ export default function Usermanagementdetails() {
     const { id } = useParams();
     const navigate = useNavigate();
     const [details, setDetails] = useState({ id: null, user: null, loading: true, error: "" });
+    const [shopDetails, setShopDetails] = useState({ id: null, shop: null, loading: false, error: "" });
     const [retryCount, setRetryCount] = useState(0);
     const [activeTab, setActiveTab] = useState("account");
 
     useEffect(() => {
         const controller = new AbortController();
-        api.get(`/auth/users/${id}`, { signal: controller.signal })
-            .then(({ data }) => {
+        const loadDetails = async () => {
+            try {
+                const { data } = await api.get(`/auth/users/${id}`, { signal: controller.signal });
                 if (!data?.user) throw new TypeError("User details response is invalid");
                 setDetails({ id, user: data.user, loading: false, error: "" });
-            })
-            .catch((error) => {
+
+                if (data.user.gold_shop_id == null) {
+                    setShopDetails({ id: null, shop: null, loading: false, error: "" });
+                    return;
+                }
+
+                const shopId = String(data.user.gold_shop_id);
+                setShopDetails({ id: shopId, shop: null, loading: true, error: "" });
+                try {
+                    const { data: shopData } = await api.get(`/super-admin/gold-shops/${shopId}`, {
+                        signal: controller.signal,
+                    });
+                    if (!shopData?.shop) throw new TypeError("Gold shop details response is invalid");
+                    setShopDetails({ id: shopId, shop: shopData.shop, loading: false, error: "" });
+                } catch (shopError) {
+                    if (controller.signal.aborted) return;
+                    console.error("Failed to load linked gold shop details:", shopError);
+                    setShopDetails({
+                        id: shopId,
+                        shop: null,
+                        loading: false,
+                        error: shopError.response?.data?.message || "Could not load this shop's details.",
+                    });
+                }
+            } catch (error) {
                 if (controller.signal.aborted) return;
                 console.error("Failed to load user details:", error);
                 setDetails({
@@ -86,19 +170,48 @@ export default function Usermanagementdetails() {
                     loading: false,
                     error: error.response?.data?.message || "Could not load this user's details.",
                 });
-            });
+            }
+        };
+        loadDetails();
         return () => controller.abort();
     }, [id, retryCount]);
 
     const loading = details.id !== id || details.loading;
     const user = details.id === id ? details.user : null;
     const error = details.id === id ? details.error : "";
+    const linkedShopId = user?.gold_shop_id == null ? null : String(user.gold_shop_id);
+    const shop = linkedShopId && shopDetails.id === linkedShopId ? shopDetails.shop : null;
+    const shopLoading = Boolean(linkedShopId) && (
+        shopDetails.id !== linkedShopId || shopDetails.loading
+    );
+    const shopError = linkedShopId && shopDetails.id === linkedShopId ? shopDetails.error : "";
     const initials = String(user?.name || user?.username || "U")
         .trim()
         .split(/\s+/)
         .slice(0, 2)
         .map((part) => part[0]?.toUpperCase())
         .join("");
+
+    const retryShopDetails = () => setRetryCount((count) => count + 1);
+
+    const downloadShopDocument = async (document) => {
+        if (!linkedShopId) return;
+        try {
+            const { data } = await api.get(
+                `/super-admin/gold-shops/${linkedShopId}/documents/${document.id}`,
+                { responseType: "blob" }
+            );
+            const url = window.URL.createObjectURL(data);
+            const link = window.document.createElement("a");
+            link.href = url;
+            link.download = document.original_name;
+            link.click();
+            window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+        } catch (downloadError) {
+            console.error("Failed to download shop document:", downloadError);
+            toast.error(downloadError.response?.data?.message || "Could not download this document.");
+        }
+    };
 
     return (
         <main className="mx-auto w-full max-w-[1200px] space-y-5 pb-8">
@@ -159,6 +272,11 @@ export default function Usermanagementdetails() {
                             <div role="tablist" aria-label="User detail sections" className="flex gap-1.5 overflow-x-auto border-t border-slate-100 pt-2 lg:flex-col">
                                 {[
                                     { id: "account", label: "Account details", icon: UserRound },
+                                    { id: "shop-overview", label: "Shop overview", icon: Store },
+                                    { id: "subscriptions", label: "Subscriptions", icon: CreditCard },
+                                    { id: "payments", label: "Payments", icon: Wallet },
+                                    { id: "documents", label: "Documents", icon: FileText },
+                                    { id: "activity", label: "Activity history", icon: History },
                                     { id: "notifications", label: "Notification preferences", icon: ShieldCheck },
                                     { id: "counts", label: "Business counts", icon: ClipboardList },
                                 ].map(({ id: tabId, label, icon: Icon }) => (
@@ -213,6 +331,175 @@ export default function Usermanagementdetails() {
                                         <DetailCard label="Last updated" value={formatDate(user.updated_at)} />
                                     </dl>
                                 </>
+                            ) : activeTab === "shop-overview" ? (
+                                <ShopDataState
+                                    loading={shopLoading}
+                                    error={shopError}
+                                    shop={shop}
+                                    onRetry={retryShopDetails}
+                                >
+                                    {shop && (
+                                        <>
+                                            <SectionHeading icon={Store} title="Shop overview" description="Shop identity, owner, contact, and location details." />
+                                            <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                                                <DetailCard label="Shop name" value={shop.shop_name} />
+                                                <DetailCard label="Shop code" value={shop.shop_code} />
+                                                <DetailCard label="Shop UUID" value={shop.shop_uuid} />
+                                                <DetailCard label="Owner name" value={shop.owner_name} />
+                                                <DetailCard label="Mobile" value={shop.mobile} />
+                                                <DetailCard label="Shop email" value={shop.email} />
+                                                <DetailCard label="Owner account email" value={shop.owner_email} />
+                                                <DetailCard label="Owner login username" value={shop.owner_username} />
+                                                <DetailCard label="GST number" value={shop.gst_number} />
+                                                <DetailCard label="City / District / State" value={[shop.city, shop.district, shop.state].filter(Boolean).join(", ")} />
+                                                <DetailCard label="Pincode" value={shop.pincode} />
+                                                <DetailCard label="Address" value={shop.address} wide />
+                                                <DetailCard label="Approval status" value={<StatusBadge status={shop.approval_status || (shop.approved_at ? "approved" : "pending")} />} />
+                                                <DetailCard label="Operational status" value={<StatusBadge status={shop.status} />} />
+                                                <DetailCard label="Maximum branches" value={shop.max_branches} />
+                                                <DetailCard label="Maximum staff" value={shop.max_staff} />
+                                                <DetailCard label="Created by" value={shop.created_by_name} />
+                                                <DetailCard label="Updated by" value={shop.updated_by_name} />
+                                                <DetailCard label="Created at" value={formatDate(shop.created_at)} />
+                                                <DetailCard label="Updated at" value={formatDate(shop.updated_at)} />
+                                                <DetailCard label="Admin notes" value={shop.notes} wide />
+                                            </dl>
+                                        </>
+                                    )}
+                                </ShopDataState>
+                            ) : activeTab === "subscriptions" ? (
+                                <ShopDataState
+                                    loading={shopLoading}
+                                    error={shopError}
+                                    shop={shop}
+                                    onRetry={retryShopDetails}
+                                >
+                                    {shop && (
+                                        <div className="space-y-5">
+                                            <SectionHeading icon={CreditCard} title="Subscriptions" description="Current plan and previous subscription history." />
+                                            {shop.subscriptions?.length ? (
+                                                <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                                                    <table className="w-full min-w-[700px] text-left text-sm">
+                                                        <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
+                                                            <tr><th className="p-3">Plan</th><th className="p-3">Duration</th><th className="p-3">Amount</th><th className="p-3">Period</th><th className="p-3">Payment</th><th className="p-3">Status</th></tr>
+                                                        </thead>
+                                                        <tbody className="divide-y divide-slate-100">
+                                                            {shop.subscriptions.map((item) => (
+                                                                <tr key={item.id} className="hover:bg-emerald-50/40">
+                                                                    <td className="p-4 font-bold text-slate-800">{item.plan_name}</td>
+                                                                    <td className="p-4 capitalize text-slate-600">{item.duration?.replaceAll("_", " ") || "—"}</td>
+                                                                    <td className="p-4 font-semibold text-slate-800">{formatCurrency(item.amount)}</td>
+                                                                    <td className="p-4 text-slate-600">{formatDate(item.start_date)} – {formatDate(item.end_date)}</td>
+                                                                    <td className="p-4"><StatusBadge status={item.payment_status} /></td>
+                                                                    <td className="p-4"><StatusBadge status={item.subscription_status} /></td>
+                                                                </tr>
+                                                            ))}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            ) : <EmptyState>No subscription history is recorded for this shop.</EmptyState>}
+                                        </div>
+                                    )}
+                                </ShopDataState>
+                            ) : activeTab === "payments" ? (
+                                <ShopDataState
+                                    loading={shopLoading}
+                                    error={shopError}
+                                    shop={shop}
+                                    onRetry={retryShopDetails}
+                                >
+                                    {shop && (
+                                        <div className="space-y-5">
+                                            <SectionHeading icon={Wallet} title="Payments" description="Subscription payment history and verification details." />
+                                            {shop.payments?.length ? (
+                                                <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                                                    <table className="w-full min-w-[760px] text-left text-sm">
+                                                        <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
+                                                            <tr><th className="p-3">Transaction</th><th className="p-3">Amount</th><th className="p-3">Method</th><th className="p-3">Status</th><th className="p-3">Date</th><th className="p-3">Verified by</th></tr>
+                                                        </thead>
+                                                        <tbody className="divide-y divide-slate-100">
+                                                            {shop.payments.map((payment) => (
+                                                                <tr key={payment.id} className="hover:bg-emerald-50/40">
+                                                                    <td className="p-4 font-medium text-slate-700">{payment.transaction_id || payment.razorpay_order_id || "Awaiting confirmation"}</td>
+                                                                    <td className="p-4 font-bold text-slate-800">{formatCurrency(payment.amount)}</td>
+                                                                    <td className="p-4 capitalize text-slate-600">{payment.payment_method?.replaceAll("_", " ") || "—"}</td>
+                                                                    <td className="p-4"><StatusBadge status={payment.payment_status} /></td>
+                                                                    <td className="p-4 text-slate-600">{formatDate(payment.payment_date || payment.created_at)}</td>
+                                                                    <td className="p-4 text-slate-600">
+                                                                        {payment.verified_by_name || "—"}
+                                                                        {payment.verified_at && <p className="mt-1 text-xs text-slate-400">{formatDate(payment.verified_at)}</p>}
+                                                                        {payment.verification_remarks && <p className="mt-1 text-xs text-slate-500">{payment.verification_remarks}</p>}
+                                                                    </td>
+                                                                </tr>
+                                                            ))}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            ) : <EmptyState>No payments are recorded for this shop.</EmptyState>}
+                                        </div>
+                                    )}
+                                </ShopDataState>
+                            ) : activeTab === "documents" ? (
+                                <ShopDataState
+                                    loading={shopLoading}
+                                    error={shopError}
+                                    shop={shop}
+                                    onRetry={retryShopDetails}
+                                >
+                                    {shop && (
+                                        <div className="space-y-5">
+                                            <SectionHeading icon={FileText} title="Documents" description="Private files uploaded for this shop." />
+                                            {shop.documents?.length ? (
+                                                <ul className="space-y-3">
+                                                    {shop.documents.map((document) => (
+                                                        <li key={document.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+                                                            <div className="flex min-w-0 items-center gap-3">
+                                                                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700"><FileText size={19} /></span>
+                                                                <div className="min-w-0">
+                                                                    <p className="truncate text-sm font-semibold text-slate-800">{document.original_name}</p>
+                                                                    <p className="mt-1 text-xs capitalize text-slate-500">
+                                                                        {document.document_type?.replaceAll("_", " ")} · {document.mime_type || "File"} · {formatDate(document.created_at)}
+                                                                    </p>
+                                                                </div>
+                                                            </div>
+                                                            <button type="button" onClick={() => downloadShopDocument(document)} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:border-amber-300 hover:bg-amber-50">
+                                                                <Download size={14} /> Download
+                                                            </button>
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            ) : <EmptyState>No documents have been uploaded for this shop.</EmptyState>}
+                                        </div>
+                                    )}
+                                </ShopDataState>
+                            ) : activeTab === "activity" ? (
+                                <ShopDataState
+                                    loading={shopLoading}
+                                    error={shopError}
+                                    shop={shop}
+                                    onRetry={retryShopDetails}
+                                >
+                                    {shop && (
+                                        <div className="space-y-5">
+                                            <SectionHeading icon={History} title="Activity history" description="Recent changes and actions for this shop." />
+                                            {shop.activity?.length ? (
+                                                <ol className="relative space-y-3 before:absolute before:bottom-5 before:left-[19px] before:top-5 before:w-px before:bg-slate-200">
+                                                    {shop.activity.map((event) => (
+                                                        <li key={event.id} className="relative flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 pl-14">
+                                                            <span className="absolute left-2.5 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-full border-4 border-white bg-amber-100 text-amber-800"><Clock3 size={15} /></span>
+                                                            <div className="min-w-0">
+                                                                <p className="font-semibold capitalize text-slate-800">{event.action.replaceAll(".", " ")}</p>
+                                                                <p className="mt-1 text-xs text-slate-500">{event.actor_name || "System"}</p>
+                                                                {event.details && <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs text-slate-500">{typeof event.details === "string" ? event.details : JSON.stringify(event.details, null, 2)}</pre>}
+                                                            </div>
+                                                            <time className="text-xs font-medium text-slate-500">{formatDate(event.created_at)}</time>
+                                                        </li>
+                                                    ))}
+                                                </ol>
+                                            ) : <EmptyState>No activity has been recorded for this shop.</EmptyState>}
+                                        </div>
+                                    )}
+                                </ShopDataState>
                             ) : activeTab === "notifications" ? (
                                 <>
                                     <div className="flex items-start gap-3 border-b border-slate-100 pb-5">
