@@ -323,12 +323,18 @@ async function updateNotificationPreferences(userId, preferences) {
   return getOwnProfile(userId);
 }
 
-async function listUsers(dateRange = {}, ownerUserId = null) {
+async function listUsers(dateRange = {}, ownerUserId = null, excludeLoanCustomerAccounts = false) {
   const conditions = [];
   const values = [];
   if (ownerUserId) {
     conditions.push('created_by = ?');
     values.push(ownerUserId);
+  }
+  if (excludeLoanCustomerAccounts) {
+    conditions.push(`NOT EXISTS (
+      SELECT 1 FROM loan_customers loan_customer
+      WHERE loan_customer.user_id = users.id
+    )`);
   }
   addDateRangeCondition(conditions, values, 'created_at', dateRange);
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';

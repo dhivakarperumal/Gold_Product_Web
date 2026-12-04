@@ -12,8 +12,8 @@ authModule.createUser = async (input) => {
   captured = input;
   return { id: 12 };
 };
-authModule.listUsers = async (dateRange, ownerUserId) => {
-  captured = { dateRange, ownerUserId };
+authModule.listUsers = async (dateRange, ownerUserId, excludeLoanCustomerAccounts) => {
+  captured = { dateRange, ownerUserId, excludeLoanCustomerAccounts };
   return [];
 };
 authModule.updateUser = async (id, input) => {
@@ -69,8 +69,12 @@ test('new accounts record the authenticated admin as creator and updater', async
 
 test('user list, update, and delete controllers pass authenticated owner scope', async () => {
   captured = null;
-  await getUsers({ query: {}, adminUser }, createResponse(), assert.ifError);
+  await getUsers({
+    query: { excludeLoanCustomers: 'true' },
+    adminUser
+  }, createResponse(), assert.ifError);
   assert.equal(captured.ownerUserId, adminUser.user_id);
+  assert.equal(captured.excludeLoanCustomerAccounts, true);
 
   await updateManagedUser({
     params: { id: '12' },

@@ -23,6 +23,19 @@ test('regular admins only list accounts they created', async () => {
   assert.deepEqual(call.values, ['admin-uuid']);
 });
 
+test('registered-user directory can exclude accounts linked to loan customers', async () => {
+  let query;
+  pool.execute = async (statement) => {
+    query = statement;
+    return [[], []];
+  };
+
+  await listUsers({}, 'admin-uuid', true);
+
+  assert.match(query, /NOT EXISTS\s*\(\s*SELECT 1 FROM loan_customers loan_customer/i);
+  assert.match(query, /loan_customer\.user_id = users\.id/);
+});
+
 test('superadmin listing remains global', async () => {
   let query;
   pool.execute = async (statement) => {

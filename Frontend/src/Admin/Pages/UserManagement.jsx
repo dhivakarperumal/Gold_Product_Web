@@ -325,7 +325,11 @@ export default function UserManagement() {
     await Promise.all(LIST_LOADERS.map(async ([key, path, normalize, label]) => {
       try {
         const { data } = await api.get(path, {
-          params: { startDate: dateRange.startDate, endDate: dateRange.endDate }
+          params: {
+            startDate: dateRange.startDate,
+            endDate: dateRange.endDate,
+            ...(key === "users" ? { excludeLoanCustomers: true } : {})
+          }
         });
         const records = normalize(data);
         setLists((current) => ({ ...current, [key]: records }));
