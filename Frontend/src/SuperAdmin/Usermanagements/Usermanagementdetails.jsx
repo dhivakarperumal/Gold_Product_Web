@@ -10,7 +10,6 @@ import {
     FileText,
     History,
     ReceiptText,
-    ShieldCheck,
     Store,
     UserRound,
     UsersRound,
@@ -277,7 +276,6 @@ export default function Usermanagementdetails() {
                                     { id: "payments", label: "Payments", icon: Wallet },
                                     { id: "documents", label: "Documents", icon: FileText },
                                     { id: "activity", label: "Activity history", icon: History },
-                                    { id: "notifications", label: "Notification preferences", icon: ShieldCheck },
                                     { id: "counts", label: "Business counts", icon: ClipboardList },
                                 ].map(({ id: tabId, label, icon: Icon }) => (
                                     <button
@@ -500,26 +498,6 @@ export default function Usermanagementdetails() {
                                         </div>
                                     )}
                                 </ShopDataState>
-                            ) : activeTab === "notifications" ? (
-                                <>
-                                    <div className="flex items-start gap-3 border-b border-slate-100 pb-5">
-                                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
-                                            <ShieldCheck size={20} />
-                                        </span>
-                                        <div>
-                                            <h2 className="text-lg font-bold text-slate-900">Notification preferences</h2>
-                                            <p className="mt-1 text-sm text-slate-500">Saved preferences for this account.</p>
-                                        </div>
-                                    </div>
-                                    <dl className="grid gap-3 sm:grid-cols-2">
-                                        {Object.entries(user.notification_preferences || {}).map(([key, enabled]) => (
-                                            <DetailCard key={key} label={key.replaceAll("_", " ")} value={enabled ? "Enabled" : "Disabled"} />
-                                        ))}
-                                        {!Object.keys(user.notification_preferences || {}).length && (
-                                            <p className="text-sm text-slate-500">No notification preferences are available.</p>
-                                        )}
-                                    </dl>
-                                </>
                             ) : (
                                 <>
                                     <div className="flex items-start gap-3 border-b border-slate-100 pb-5">

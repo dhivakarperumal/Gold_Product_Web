@@ -19,7 +19,7 @@ const navItems = [
   { path: "/superadmin/subscription-plans", label: "Subscription Plans", icon: CreditCard, exact: true },
   { path: "/superadmin/payments", label: "Payment Management", icon: Wallet, exact: true },
   { path: "/superadmin/revenue-reports", label: "Revenue", icon: BarChart3, exact: true },
-  { path: "/superadmin/users", label: "User Management", icon: Users, exact: true },
+  { path: "/superadmin/users", label: "User Management", icon: Users },
   
   { path: "/superadmin/profile", label: "My Profile", icon: UserRound, exact: true }
 ];
