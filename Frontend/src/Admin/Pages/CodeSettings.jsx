@@ -9,7 +9,9 @@ const CODE_TYPES = [
   { key: "tackOrder", label: "Take Order" },
   { key: "billing", label: "Billing" },
   { key: "loan", label: "Loan" },
-  { key: "customer", label: "Customer" }
+  { key: "customer", label: "Customer" },
+  { key: "category", label: "Category" },
+  { key: "metal", label: "Metal" }
 ];
 
 function getSettingsPayload(settings) {

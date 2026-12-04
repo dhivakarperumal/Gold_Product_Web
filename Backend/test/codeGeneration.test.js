@@ -17,6 +17,8 @@ test('defaults all record types to shop-prefixed codes with three digit sequence
   assert.equal(formatCode('billing', settings, 1), 'SR-BILL-001');
   assert.equal(formatCode('loan', settings, 1), 'SR-LOAN-001');
   assert.equal(formatCode('customer', settings, 1), 'SR-CUST-001');
+  assert.equal(formatCode('category', settings, 1), 'SR-CAT-001');
+  assert.equal(formatCode('metal', settings, 1), 'SR-MET-001');
 });
 
 test('stores per-admin code settings and reads them back for that shop', async (context) => {

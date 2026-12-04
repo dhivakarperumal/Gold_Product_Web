@@ -48,7 +48,7 @@ const Metals = () => {
   const filteredMetals = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return metals.filter((metal) => {
-      const matchesSearch = !query || [metal.name, metal.purity, metal.description]
+      const matchesSearch = !query || [metal.metal_code, metal.name, metal.purity, metal.description]
         .some((value) => String(value || "").toLowerCase().includes(query));
       const matchesStatus = statusFilter === "All" || (metal.status || "Active") === statusFilter;
       return matchesSearch && matchesStatus;
@@ -224,12 +224,12 @@ const Metals = () => {
         <div className="flex flex-wrap items-center gap-3">
           <label className="relative min-w-[240px] flex-[1_1_320px]">
             <FiSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={17} aria-hidden="true" />
-            <span className="sr-only">Search metals by name, purity, or description</span>
+            <span className="sr-only">Search metals by code, name, purity, or description</span>
             <input
               type="search"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search metals, purity, or description..."
+              placeholder="Search metal code, name, purity, or description..."
               className="min-h-12 w-full rounded-[14px] border border-slate-200 bg-slate-50/60 py-2.5 pl-11 pr-4 text-sm font-medium text-slate-700 shadow-sm outline-none transition placeholder:font-normal placeholder:text-slate-400 hover:border-slate-300 hover:bg-white focus:border-[#008577] focus:bg-white focus:ring-4 focus:ring-emerald-700/10"
             />
           </label>
@@ -299,15 +299,16 @@ const Metals = () => {
             <table className="w-full min-w-[1000px] border-separate border-spacing-0 text-left">
               <colgroup>
                 <col className="w-[6%]" />
-                <col className="w-[22%]" />
-                <col className="w-[12%]" />
-                <col className="w-[26%]" />
-                <col className="w-[14%]" />
                 <col className="w-[20%]" />
+                <col className="w-[14%]" />
+                <col className="w-[12%]" />
+                <col className="w-[24%]" />
+                <col className="w-[12%]" />
+                <col className="w-[12%]" />
               </colgroup>
               <thead>
                 <tr className="bg-gradient-to-r from-[#064e45] via-[#087968] to-[#008577]">
-                  {["S No", "Metal", "Purity", "Description", "Status", "Actions"].map((heading) => (
+                  {["S No", "Metal", "Code", "Purity", "Description", "Status", "Actions"].map((heading) => (
                     <th key={heading} scope="col" className="whitespace-nowrap border-b border-white/15 px-5 py-4 text-[11px] font-extrabold uppercase tracking-[0.14em] text-white">{heading}</th>
                   ))}
                 </tr>
@@ -327,6 +328,7 @@ const Metals = () => {
                           <span className="truncate text-sm font-extrabold text-slate-900">{metal.name}</span>
                         </div>
                       </td>
+                      <td className="border-b border-slate-100 px-5 py-4 text-sm font-bold tabular-nums text-emerald-800">{metal.metal_code || "—"}</td>
                       <td className="border-b border-slate-100 px-5 py-4 text-sm font-semibold tabular-nums text-slate-700">{metal.purity || "—"}</td>
                       <td className="max-w-[240px] border-b border-slate-100 px-5 py-4 text-sm font-medium text-slate-500">
                         <p className="line-clamp-2 whitespace-normal">{metal.description || "—"}</p>
@@ -371,6 +373,7 @@ const Metals = () => {
                   <div className="p-4 sm:p-[18px]">
                     <div className="min-h-[83px]">
                       <h3 className="truncate text-base font-extrabold text-slate-900">{metal.name}</h3>
+                      <p className="mt-1 text-xs font-bold tabular-nums text-emerald-800">Code: {metal.metal_code || "—"}</p>
                       <p className="mt-1.5 text-xs text-slate-500">Purity: <span className="font-bold text-slate-700">{metal.purity || "Not specified"}</span></p>
                       <p className="mt-2 line-clamp-2 min-h-9 text-xs leading-5 text-slate-500">{metal.description || "No description provided."}</p>
                     </div>
@@ -419,7 +422,7 @@ const Metals = () => {
                 <section className="space-y-5" aria-label="Metal details">
                   <div>
                     <h3 className="text-sm font-extrabold text-slate-800">Basic details</h3>
-                    <p className="mt-1 text-xs text-slate-500">Set the name, purity, and a short description.</p>
+                    <p className="mt-1 text-xs text-slate-500">Set the name, purity, and a short description. A code is assigned automatically when saved.</p>
                   </div>
                   <label className="block text-xs font-bold text-slate-700">
                     Metal Name <span className="text-rose-500" aria-hidden="true">*</span>

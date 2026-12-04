@@ -1,4 +1,5 @@
 const { pool } = require('../config/db');
+const { generateEntityCode } = require('./codeGenerationModule');
 
 const CATEGORY_COLUMNS = `
   c.id, c.catId, c.name, c.description, c.subcategory, c.images, c.user_id,
@@ -246,18 +247,7 @@ async function createCategory({
     );
     if (!users.length) throw new Error('Authenticated category owner does not exist');
 
-    const [categories] = await connection.execute(
-      'SELECT catId FROM categories WHERE user_id = ? FOR UPDATE',
-      [ownerUserId]
-    );
-    const maxNumber = categories.reduce((max, category) => {
-      const match = /^CAT(\d+)$/i.exec(String(category.catId || ''));
-      return match ? Math.max(max, Number(match[1])) : max;
-    }, 0);
-    if (!Number.isSafeInteger(maxNumber + 1)) {
-      throw new Error('The category ID sequence has exceeded the supported range');
-    }
-    const catId = `CAT${String(maxNumber + 1).padStart(3, '0')}`;
+    const catId = await generateEntityCode('category', ownerUserId, connection);
 
     await connection.execute(
       `INSERT INTO categories

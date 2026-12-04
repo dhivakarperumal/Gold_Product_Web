@@ -139,7 +139,7 @@ test('category deletion is scoped to the authenticated user', async () => {
   });
 });
 
-test('category IDs increment from the owner-specific maximum under a user-row transaction lock', async () => {
+test('category codes use the shop format and increment from the owner-specific maximum', async () => {
   const originalGetConnection = pool.getConnection;
   const ownerUserId = 'admin-a-uuid';
   const newOwnerUserId = 'admin-b-uuid';
@@ -147,9 +147,10 @@ test('category IDs increment from the owner-specific maximum under a user-row tr
   const insertedValues = [];
   let nextRecordId = 42;
   const categoriesByOwner = new Map([
-    [ownerUserId, [{ catId: 'CAT004' }, { catId: 'CAT011' }, { catId: 'CAT007' }]],
+    [ownerUserId, [{ catId: 'SR-CAT-004' }, { catId: 'SR-CAT-011' }, { catId: 'SR-CAT-007' }]],
     [newOwnerUserId, []]
   ]);
+  const sequencesByOwner = new Map();
   const connection = {
     async beginTransaction() {
       executedQueries.push('BEGIN');
@@ -166,8 +167,28 @@ test('category IDs increment from the owner-specific maximum under a user-row tr
       if (query.includes('FROM users WHERE user_id = ? FOR UPDATE')) {
         return [[{ user_id: params[0] }], []];
       }
-      if (query.includes('SELECT catId FROM categories WHERE user_id = ? FOR UPDATE')) {
-        return [categoriesByOwner.get(params[0]) || [], []];
+      if (query.includes('FROM users') && query.includes('gold_shops')) {
+        return [[{ shop_name: 'Sri Gold' }], []];
+      }
+      if (query.includes('FROM admin_code_settings')) return [[], []];
+      if (query.startsWith('INSERT IGNORE INTO admin_code_sequences')) {
+        if (!sequencesByOwner.has(params[0])) sequencesByOwner.set(params[0], 0);
+        return [{ affectedRows: 1 }, []];
+      }
+      if (query.includes('SELECT next_number FROM admin_code_sequences')) {
+        return [[{ next_number: sequencesByOwner.get(params[0]) }], []];
+      }
+      if (query.startsWith('SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(`catId`')) {
+        const pattern = new RegExp(params[2]);
+        const maxNumber = (categoriesByOwner.get(params[1]) || []).reduce((max, category) => {
+          const match = pattern.exec(category.catId);
+          return match ? Math.max(max, Number(category.catId.split('-').pop())) : max;
+        }, 0);
+        return [[{ max_number: maxNumber }], []];
+      }
+      if (query.startsWith('UPDATE admin_code_sequences')) {
+        sequencesByOwner.set(params[1], params[0]);
+        return [{ affectedRows: 1 }, []];
       }
       if (query.includes('INSERT INTO categories')) {
         insertedValues.push(params);
@@ -215,16 +236,16 @@ test('category IDs increment from the owner-specific maximum under a user-row tr
       ownerUserId: newOwnerUserId
     });
 
-    assert.equal(insertedValues[0][0], 'CAT012');
+    assert.equal(insertedValues[0][0], 'SR-CAT-012');
     assert.equal(insertedValues[0][5], ownerUserId);
     assert.equal(insertedValues[0][6], ownerUserId);
     assert.equal(insertedValues[0][7], ownerUserId);
-    assert.equal(category.catId, 'CAT012');
-    assert.equal(insertedValues[1][0], 'CAT001');
+    assert.equal(category.catId, 'SR-CAT-012');
+    assert.equal(insertedValues[1][0], 'SR-CAT-001');
     assert.equal(insertedValues[1][5], newOwnerUserId);
-    assert.equal(firstCategoryForNewOwner.catId, 'CAT001');
+    assert.equal(firstCategoryForNewOwner.catId, 'SR-CAT-001');
     assert.equal(executedQueries.filter((query) => query.includes('FROM users WHERE user_id = ? FOR UPDATE')).length, 2);
-    assert.equal(executedQueries.filter((query) => query.includes('SELECT catId FROM categories WHERE user_id = ? FOR UPDATE')).length, 2);
+    assert.equal(executedQueries.filter((query) => query.includes('SELECT next_number FROM admin_code_sequences')).length, 2);
     assert.equal(executedQueries[executedQueries.length - 1], 'COMMIT');
   } finally {
     pool.getConnection = originalGetConnection;

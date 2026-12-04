@@ -5,7 +5,9 @@ const CODE_TYPES = Object.freeze({
   tackOrder: { label: 'Take Order', prefix: 'TO', table: 'tack_orders', ownerColumn: 'user_id', codeColumn: 'order_no' },
   billing: { label: 'Billing', prefix: 'BILL', table: 'billings', ownerColumn: 'user_id', codeColumn: 'invoice_no' },
   loan: { label: 'Loan', prefix: 'LOAN', table: 'loans', ownerColumn: 'created_by', codeColumn: 'loan_number' },
-  customer: { label: 'Customer', prefix: 'CUST', table: 'loan_customers', ownerColumn: 'created_by', codeColumn: 'customer_code' }
+  customer: { label: 'Customer', prefix: 'CUST', table: 'loan_customers', ownerColumn: 'created_by', codeColumn: 'customer_code' },
+  category: { label: 'Category', prefix: 'CAT', table: 'categories', ownerColumn: 'user_id', codeColumn: 'catId' },
+  metal: { label: 'Metal', prefix: 'MET', table: 'metals', ownerColumn: 'created_by', codeColumn: 'metal_code' }
 });
 
 const ALLOWED_SEPARATORS = new Set(['-', '_', '/']);
