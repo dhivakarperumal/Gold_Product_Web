@@ -12,8 +12,19 @@ const CODE_TYPES = [
   { key: "customer", label: "Customer" }
 ];
 
+function getSettingsPayload(settings) {
+  return {
+    ...settings,
+    codes: Object.fromEntries(CODE_TYPES.map(({ key }) => [
+      key,
+      { ...settings.codes[key], digits: Number(settings.codes[key].digits) }
+    ]))
+  };
+}
+
 const CodeSettings = () => {
   const [settings, setSettings] = useState(null);
+  const [savedSettings, setSavedSettings] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -21,7 +32,10 @@ const CodeSettings = () => {
     let active = true;
     api.get("/code-settings")
       .then(({ data }) => {
-        if (active) setSettings(data);
+        if (active) {
+          setSettings(data);
+          setSavedSettings(data);
+        }
       })
       .catch((error) => {
         console.error("Failed to load code settings:", error);
@@ -49,19 +63,14 @@ const CodeSettings = () => {
 
   const saveSettings = async (event) => {
     event.preventDefault();
-    if (!settings || saving) return;
+    if (!settings || saving || !hasChanges) return;
     setSaving(true);
     try {
-      const payload = {
-        ...settings,
-        codes: Object.fromEntries(CODE_TYPES.map(({ key }) => [
-          key,
-          { ...settings.codes[key], digits: Number(settings.codes[key].digits) }
-        ]))
-      };
+      const payload = getSettingsPayload(settings);
       const { data } = await api.put("/code-settings", payload);
       setSettings(data);
-      toast.success("Code settings saved.");
+      setSavedSettings(data);
+      toast.success("Code settings updated successfully.");
     } catch (error) {
       console.error("Failed to save code settings:", error);
       toast.error(error.response?.data?.message || "Could not save code settings.");
@@ -69,6 +78,10 @@ const CodeSettings = () => {
       setSaving(false);
     }
   };
+
+  const hasChanges = settings && savedSettings
+    ? JSON.stringify(getSettingsPayload(settings)) !== JSON.stringify(getSettingsPayload(savedSettings))
+    : false;
 
   return (
     <main className="mx-auto max-w-5xl space-y-6">
@@ -158,7 +171,7 @@ const CodeSettings = () => {
             </section>
 
             <div className="flex justify-end border-t border-slate-100 pt-5">
-              <button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-[#00695C] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#008577] disabled:opacity-50">
+              <button type="submit" disabled={saving || !hasChanges} className="inline-flex items-center gap-2 rounded-xl bg-[#00695C] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#008577] disabled:cursor-not-allowed disabled:opacity-50">
                 <FiSave /> {saving ? "Saving..." : "Save Code Settings"}
               </button>
             </div>

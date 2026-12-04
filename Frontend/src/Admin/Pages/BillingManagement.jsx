@@ -1455,10 +1455,9 @@ export default function BillingManagement() {
         const { data } = await api.post("/billings", billingPayload);
         toast.success(data.already_exists
           ? "This take order already has a bill and is marked Completed."
-          : tackOrderSourceId
-            ? "Bill saved. Take order marked Completed."
-            : "Bill saved.");
+          : "Bill created successfully.");
       }
+      navigate("/admin/billings", { replace: true, state: null });
       resetForm();
       setShowForm(false);
       await loadBills();
