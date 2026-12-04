@@ -889,7 +889,7 @@ const Dashboard = () => {
         </div>
 
         {/* Right: Loan Status Donut Chart (35% width, Replacing Order Status) */}
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-200/70 bg-gradient-to-br from-white via-white to-emerald-50/40 p-5 shadow-sm transition-shadow hover:shadow-md sm:p-6 lg:col-span-4">
+        <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200/70 bg-gradient-to-br from-white via-white to-emerald-50/40 p-5 shadow-sm transition-shadow hover:shadow-md sm:p-6 lg:col-span-4">
           <div className="mb-2 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-100 bg-amber-50 text-amber-700">
@@ -901,7 +901,7 @@ const Dashboard = () => {
               </div>
             </div>
           </div>
-          <div className="my-auto flex flex-col items-center justify-between gap-4 py-2 sm:flex-row lg:flex-row">
+          <div className="my-auto flex min-w-0 flex-col items-center justify-between gap-4 py-2 2xl:flex-row">
             {/* Donut with center text */}
             <div className="relative flex h-40 w-40 shrink-0 items-center justify-center">
               <Doughnut data={doughnutData} options={doughnutOptions} />
@@ -916,19 +916,19 @@ const Dashboard = () => {
             </div>
 
             {/* Legend breakdown list matching the screenshot */}
-            <div className="w-full flex-1 space-y-1.5 sm:w-auto">
+            <div className="w-full min-w-0 flex-1 space-y-1.5">
               {loanStatusLegend.map((item) => (
-                <div key={item.label} className="flex items-center justify-between rounded-lg border border-slate-100/80 bg-white/80 px-2.5 py-2 text-xs">
-                  <div className="flex items-center gap-2 text-slate-600 font-medium">
+                <div key={item.label} className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-slate-100/80 bg-white/80 px-2.5 py-2 text-xs">
+                  <div className="flex min-w-0 items-center gap-2 text-slate-600 font-medium">
                     <span
                       className="w-2.5 h-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: item.color }}
                     />
-                    <span>{item.label}</span>
+                    <span className="min-w-0 truncate">{item.label}</span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2 tabular-nums">
                     <span className="font-bold text-slate-800">{item.count}</span>
-                    <span className="text-slate-400 font-semibold w-8 text-right">{item.pct}</span>
+                    <span className="w-8 shrink-0 text-right font-semibold text-slate-400">{item.pct}</span>
                   </div>
                 </div>
               ))}
