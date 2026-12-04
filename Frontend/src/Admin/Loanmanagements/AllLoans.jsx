@@ -489,7 +489,7 @@ export default function AllLoans() {
                       <p className="truncate text-sm font-bold text-[#064A41]">{loan.loan_number}</p>
                       <p className="mt-1 text-xs text-slate-500">Outstanding: <strong className="text-slate-700">{formatCurrency(loan.outstanding_principal ?? loan.principal_amount)}</strong> · Maturity: {dateText(loan.maturity_date)}</p>
                     </div>
-                    <button type="button" onClick={() => { setRenewSelectorOpen(false); navigate(`/admin/loans/loanreniwel/${loan.id}`); }} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#064A41] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#087263]"><FiRefreshCw size={14} /> Renew</button>
+                    <button type="button" onClick={() => { setRenewSelectorOpen(false); setPaymentLoan(loan); }} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#064A41] px-3 py-2 text-xs font-bold text-white transition hover:bg-[#087263]"><FiRefreshCw size={14} /> Renew</button>
                   </div>
                 ))}
               </div>
