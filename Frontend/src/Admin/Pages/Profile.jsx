@@ -438,12 +438,12 @@ const Profile = () => {
           <button type="button" onClick={retryShopDetails} className="mt-2 text-xs font-extrabold text-emerald-800 hover:underline">Try again</button>
         </div>
       ) : (
-        <dl className="divide-y divide-slate-100 rounded-xl border border-slate-100 bg-slate-50/80 px-3.5 text-xs">
-          <div className="py-2.5"><dt className="text-slate-500">Shop name</dt><dd className="mt-1 break-words font-bold text-slate-800">{shopDetails?.shopName || "Not set"}</dd></div>
-          <div className="py-2.5"><dt className="text-slate-500">Address</dt><dd className="mt-1 whitespace-pre-line break-words font-medium text-slate-700">{shopDetails?.address || "Not set"}</dd></div>
-          <div className="flex justify-between gap-3 py-2.5"><dt className="text-slate-500">GSTIN</dt><dd className="break-all text-right font-bold text-slate-700">{shopDetails?.gstNumber || "Not set"}</dd></div>
-          <div className="flex justify-between gap-3 py-2.5"><dt className="text-slate-500">Phone</dt><dd className="break-all text-right font-bold text-slate-700">{shopDetails?.phone || "Not set"}</dd></div>
-          <div className="flex justify-between gap-3 py-2.5"><dt className="text-slate-500">Email</dt><dd className="break-all text-right font-bold text-slate-700">{shopDetails?.email || "Not set"}</dd></div>
+        <dl className="divide-y divide-slate-100 rounded-xl border border-slate-100 bg-slate-50/80 px-4 text-xs sm:px-5">
+          <div className="grid grid-cols-[minmax(6.5rem,0.7fr)_minmax(0,1.3fr)] items-start gap-x-6 py-3.5 sm:gap-x-10"><dt className="font-semibold text-slate-500">Shop name</dt><dd className="break-words font-bold text-slate-800">{shopDetails?.shopName || "Not set"}</dd></div>
+          <div className="grid grid-cols-[minmax(6.5rem,0.7fr)_minmax(0,1.3fr)] items-start gap-x-6 py-3.5 sm:gap-x-10"><dt className="font-semibold text-slate-500">Address</dt><dd className="whitespace-pre-line break-words font-medium leading-5 text-slate-700">{shopDetails?.address || "Not set"}</dd></div>
+          <div className="grid grid-cols-[minmax(6.5rem,0.7fr)_minmax(0,1.3fr)] items-start gap-x-6 py-3.5 sm:gap-x-10"><dt className="font-semibold text-slate-500">GSTIN</dt><dd className="break-all font-bold text-slate-700">{shopDetails?.gstNumber || "Not set"}</dd></div>
+          <div className="grid grid-cols-[minmax(6.5rem,0.7fr)_minmax(0,1.3fr)] items-start gap-x-6 py-3.5 sm:gap-x-10"><dt className="font-semibold text-slate-500">Phone</dt><dd className="break-all font-bold text-slate-700">{shopDetails?.phone || "Not set"}</dd></div>
+          <div className="grid grid-cols-[minmax(6.5rem,0.7fr)_minmax(0,1.3fr)] items-start gap-x-6 py-3.5 sm:gap-x-10"><dt className="font-semibold text-slate-500">Email</dt><dd className="break-all font-bold text-slate-700">{shopDetails?.email || "Not set"}</dd></div>
         </dl>
       )}
       <Link to="/admin/settings/receipt" className="mt-3 inline-flex text-xs font-extrabold text-emerald-800 hover:underline">Edit shop details</Link>
