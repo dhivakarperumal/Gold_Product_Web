@@ -103,6 +103,7 @@ async function initializeSuperAdminGoldShopModule() {
       gst_number VARCHAR(20) NULL,
       address TEXT NULL,
       city VARCHAR(100) NULL,
+      district VARCHAR(100) NULL,
       state VARCHAR(100) NULL,
       pincode VARCHAR(20) NULL,
       status ENUM('active', 'inactive', 'pending', 'suspended') NOT NULL DEFAULT 'pending',
@@ -132,6 +133,9 @@ async function initializeSuperAdminGoldShopModule() {
   const existingShopColumns = new Set(shopColumns.map((column) => column.COLUMN_NAME));
   if (!existingShopColumns.has('aadhaar_number')) {
     await pool.query('ALTER TABLE gold_shops ADD COLUMN aadhaar_number VARCHAR(12) NULL AFTER email');
+  }
+  if (!existingShopColumns.has('district')) {
+    await pool.query('ALTER TABLE gold_shops ADD COLUMN district VARCHAR(100) NULL AFTER city');
   }
   if (!existingShopColumns.has('owner_user_id')) {
     await pool.query(
@@ -696,7 +700,7 @@ async function listGoldShops({ search, status, planId, page, pageSize }) {
   const offset = (page - 1) * pageSize;
   const [shops] = await pool.execute(
     `SELECT gs.id, gs.shop_uuid, gs.shop_code, gs.shop_name, gs.owner_name, gs.mobile,
-            gs.email, gs.city, gs.state, gs.status, gs.approval_status, gs.max_branches, gs.max_staff,
+            gs.email, gs.city, gs.district, gs.state, gs.status, gs.approval_status, gs.max_branches, gs.max_staff,
             gs.approved_at, gs.created_at, sub.id AS subscription_id, sub.duration, sub.amount,
             sub.start_date, sub.end_date, sub.end_date AS subscription_expiry,
             sub.trial_days, sub.trial_start_date, sub.trial_end_date,
@@ -849,6 +853,16 @@ async function insertGoldShopDocuments(connection, shopId, documents, actorId) {
   }
 }
 
+function firstTwoLetters(value, fallback) {
+  const letters = String(value || '').match(/[A-Za-z]/g) || [];
+  const prefix = letters.join('').slice(0, 2).toUpperCase();
+  return prefix ? prefix.padEnd(2, 'X') : fallback;
+}
+
+function generateShopCode(shopName, username, shopId) {
+  return `${firstTwoLetters(shopName, 'SH')}${firstTwoLetters(username, 'OW')}${String(shopId).padStart(3, '0')}`;
+}
+
 async function createGoldShop(input, actorId, documents = [], actorUserId = actorId) {
   const connection = await pool.getConnection();
   let shopId;
@@ -878,15 +892,15 @@ async function createGoldShop(input, actorId, documents = [], actorUserId = acto
     const [shopResult] = await connection.execute(
       `INSERT INTO gold_shops
          (shop_uuid, shop_code, shop_name, owner_name, mobile, email, gst_number,
-          address, city, state, pincode, status, notes, max_branches, max_staff, created_by, updated_by,
+          address, city, district, state, pincode, status, notes, max_branches, max_staff, created_by, updated_by,
           aadhaar_number)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [shopUuid, temporaryCode, input.shop_name, input.owner_name, input.mobile, input.email,
-        input.gst_number, input.address, input.city, input.state, input.pincode, input.status,
+        input.gst_number, input.address, input.city, input.district, input.state, input.pincode, input.status,
         input.notes, input.max_branches, input.max_staff, actorUserId, actorUserId, input.aadhaar_number]
     );
     shopId = shopResult.insertId;
-    const shopCode = `GOLD-${String(shopId).padStart(4, '0')}`;
+    const shopCode = generateShopCode(input.shop_name, input.credentials?.username || input.owner_name, shopId);
     await connection.execute(
       'UPDATE gold_shops SET shop_code = ?, owner_user_id = ? WHERE id = ?',
       [shopCode, null, shopId]
@@ -999,11 +1013,11 @@ async function updateGoldShop(id, input, actorId, documents = [], actorUserId = 
     const [result] = await connection.execute(
       `UPDATE gold_shops
        SET shop_name = ?, owner_name = ?, mobile = ?, email = ?, gst_number = ?,
-           address = ?, city = ?, state = ?, pincode = ?, notes = ?,
+           address = ?, city = ?, district = ?, state = ?, pincode = ?, notes = ?,
            max_branches = ?, max_staff = ?, updated_by = ?, aadhaar_number = ?
        WHERE id = ? AND deleted_at IS NULL`,
       [input.shop_name, input.owner_name, input.mobile, input.email, input.gst_number,
-        input.address, input.city, input.state, input.pincode, input.notes,
+        input.address, input.city, input.district, input.state, input.pincode, input.notes,
         input.max_branches, input.max_staff, actorUserId, input.aadhaar_number, id]
     );
     if (!result.affectedRows) {
@@ -1386,6 +1400,7 @@ module.exports = {
   getGoldShopDocument,
   getGoldShopDetails,
   getPlanPrice,
+  generateShopCode,
   getSubscriptionPlans,
   initializeSuperAdminGoldShopModule,
   isValidDate,

@@ -60,12 +60,21 @@ function validateField(name, value, { required = false, otherValue = "" } = {}) 
     if (!trimmed) return `${name === "ownerName" ? "Name" : "Shop name"} is required.`;
     return trimmed.length <= 150 ? "" : `${name === "ownerName" ? "Name" : "Shop name"} must be 150 characters or fewer.`;
   }
+  const requiredLabels = { address: "Shop address", city: "City", state: "State", district: "District" };
+  if (name in requiredLabels && required && !trimmed) return `${requiredLabels[name]} is required.`;
+  if (name === "state" && trimmed
+    && !INDIAN_STATES_AND_UTS.some((state) => state.toLowerCase() === trimmed.toLowerCase())) {
+    return "Select a state from the suggestions.";
+  }
   if (name === "mobile") {
     if (!trimmed) return "Mobile number is required.";
     return /^[6-9]\d{9}$/.test(trimmed) ? "" : "Enter a 10-digit mobile number starting with 6, 7, 8, or 9.";
   }
-  if (name === "aadhaarNumber" && trimmed && !/^\d{12}$/.test(trimmed)) {
-    return "Aadhaar number must contain exactly 12 digits.";
+  if (name === "aadhaarNumber") {
+    if (!trimmed && required) return "Aadhaar number is required.";
+    if (trimmed && !/^\d{12}$/.test(trimmed)) {
+      return "Aadhaar number must contain exactly 12 digits.";
+    }
   }
   if (name === "gstNumber" && trimmed
     && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/i.test(trimmed)) {
@@ -129,7 +138,8 @@ function createInitialForm(shop) {
     gstNumber: shop?.gst_number || "",
     address: shop?.address || "",
     city: shop?.city || "",
-    state: shop?.state || "",
+    district: shop?.district || "",
+    state: shop?.state || "Tamil Nadu",
     pincode: shop?.pincode || "",
     maxBranches: shop?.max_branches || 1,
     maxStaff: shop?.max_staff || 1,
@@ -146,7 +156,7 @@ const labelClass = "text-xs font-semibold uppercase tracking-wide text-stone-600
 
 function Field({
   label, name, value, onChange, onBlur, error, required, type = "text", placeholder,
-  min, max, maxLength, inputMode, autoCapitalize
+  min, max, maxLength, inputMode, autoCapitalize, list
 }) {
   return (
     <label className={labelClass}>
@@ -167,6 +177,7 @@ function Field({
         maxLength={maxLength}
         inputMode={inputMode}
         autoCapitalize={autoCapitalize}
+        list={list}
       />
       <span id={`${name}-error`} aria-live="polite" className={`mt-0.5 block h-6 overflow-hidden text-[11px] leading-3 font-medium normal-case tracking-normal ${error ? "text-rose-700" : "invisible"}`}>{error || " "}</span>
     </label>
@@ -347,7 +358,8 @@ export default function AddGoldShop({
 
   const handleFieldBlur = (event) => {
     const { name, value } = event.target;
-    const required = (!isEditing && ["email", "loginUsername", "loginPassword", "confirmPassword", "startDate"].includes(name));
+    const required = ["aadhaarNumber", "address", "city", "state", "district"].includes(name)
+      || (!isEditing && ["email", "loginUsername", "loginPassword", "confirmPassword", "startDate"].includes(name));
     const error = validateField(name, value, {
       required,
       otherValue: name === "confirmPassword" ? form.loginPassword : form.confirmPassword
@@ -412,6 +424,7 @@ export default function AddGoldShop({
             const shopAddress = [street, locality].filter(Boolean).join(", ") || result.display_name || "";
             const city = address.city || address.town || address.village || address.municipality
               || address.city_district || address.county || "";
+            const district = address.state_district || address.district || address.county || address.city_district || "";
             const state = matchIndianState(address.state);
             const postalCode = String(address.postcode || "").replace(/\D/g, "");
             const pincode = /^[1-9]\d{5}$/.test(postalCode) ? postalCode : "";
@@ -420,6 +433,7 @@ export default function AddGoldShop({
               ...current,
               address: shopAddress,
               city,
+              district,
               state,
               pincode
             }));
@@ -474,8 +488,8 @@ export default function AddGoldShop({
 
   const validateTabs = (tabs) => {
     const fieldsByTab = {
-      personal: [["ownerName", true], ["mobile", true], ["email", !isEditing], ["aadhaarNumber", false]],
-      shop: [["shopName", true], ["gstNumber", false], ["pincode", false]],
+      personal: [["ownerName", true], ["mobile", true], ["email", !isEditing], ["aadhaarNumber", true]],
+      shop: [["shopName", true], ["address", true], ["city", true], ["district", true], ["state", true], ["gstNumber", false], ["pincode", false]],
       login: [
         ["loginUsername", !isEditing],
         ["loginPassword", !isEditing],
@@ -553,7 +567,8 @@ export default function AddGoldShop({
       gstNumber: form.gstNumber.trim(),
       address: form.address.trim(),
       city: form.city.trim(),
-      state: form.state.trim(),
+      district: form.district.trim(),
+      state: INDIAN_STATES_AND_UTS.find((state) => state.toLowerCase() === form.state.trim().toLowerCase()) || form.state.trim(),
       pincode: form.pincode.trim(),
       maxBranches: isEditing ? (initialShop?.max_branches || 1) : 1,
       maxStaff: isEditing ? (initialShop?.max_staff || 1) : 1,
@@ -650,7 +665,7 @@ export default function AddGoldShop({
                 <Field label="Name" name="ownerName" value={form.ownerName} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.ownerName} required maxLength={150} placeholder="Full name" />
                 <Field label="Mobile number" name="mobile" value={form.mobile} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.mobile} required type="text" inputMode="numeric" maxLength={10} placeholder="9876543210" />
                 <Field label="Email ID" name="email" value={form.email} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.email} required={!isEditing} type="email" maxLength={255} placeholder="owner@example.com" />
-                <Field label="Aadhaar number" name="aadhaarNumber" value={form.aadhaarNumber} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.aadhaarNumber} type="text" inputMode="numeric" maxLength={12} placeholder="12-digit Aadhaar number" />
+                <Field label="Aadhaar number" name="aadhaarNumber" value={form.aadhaarNumber} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.aadhaarNumber} required type="text" inputMode="numeric" maxLength={12} placeholder="12-digit Aadhaar number" />
                 <FileField label="Profile photo" name="profilePhoto" accept="image/png,image/jpeg,.png,.jpg,.jpeg" files={files.profilePhoto} onChange={(event) => handleFileChange("profilePhoto", event)} hint="JPG or PNG, up to 5 MB." registrationMode={registrationMode} className="sm:col-span-2" />
               </div>
             </section>
@@ -659,32 +674,31 @@ export default function AddGoldShop({
               <div className={sectionClass}>
                 <div className="mb-4 flex items-center justify-between gap-4">
                   <div>
-                    {!registrationMode && <><h3 className="font-bold text-stone-800">Shop Details</h3><p className="mt-1 text-xs text-stone-500">The shop code is generated automatically when saved.</p></>}
+                    {!registrationMode && <><h3 className="font-bold text-stone-800">Shop Details</h3><p className="mt-1 text-xs text-stone-500">Code uses the first two letters of the shop and username (for example, SRDH001).</p></>}
                   </div>
-                  <span className={`rounded-full px-3 py-1 text-xs font-bold tracking-wide ${registrationMode ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>GOLD-XXXX</span>
+                  <span className={`rounded-full px-3 py-1 text-xs font-bold tracking-wide ${registrationMode ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>AUTO-ID</span>
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <Field label="Shop name" name="shopName" value={form.shopName} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.shopName} required maxLength={150} placeholder="e.g. Sri Golds" />
                   <Field label="GST number" name="gstNumber" value={form.gstNumber} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.gstNumber} maxLength={15} autoCapitalize="characters" placeholder="15-character GSTIN" />
                   <div className="grid gap-2 sm:col-span-2 lg:grid-cols-3">
-                    <Field label="City" name="city" value={form.city} onChange={handleChange} placeholder="City" />
-                    <label className={labelClass}>
-                      State
-                      <CustomSelect className={inputClass} name="state" value={form.state} onChange={handleChange}>
-                        <option value="">Select state</option>
-                        {INDIAN_STATES_AND_UTS.map((state) => <option key={state} value={state}>{state}</option>)}
-                      </CustomSelect>
-                    </label>
+                    <Field label="City" name="city" value={form.city} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.city} required maxLength={100} placeholder="City" />
+                    <Field label="District" name="district" value={form.district} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.district} required maxLength={100} placeholder="District" />
+                    <Field label="State" name="state" value={form.state} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.state} required list="indian-state-options" placeholder="Type to search states" />
+                    <datalist id="indian-state-options">
+                      {INDIAN_STATES_AND_UTS.map((state) => <option key={state} value={state} />)}
+                    </datalist>
                     <Field label="Pincode" name="pincode" value={form.pincode} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.pincode} inputMode="numeric" maxLength={6} placeholder="6-digit pincode" />
                   </div>
                   <label className={`${labelClass} sm:col-span-2`}>
                     <span className="flex flex-wrap items-center justify-between gap-2">
-                      <span>Shop address</span>
+                      <span>Shop address<span className="ml-1 text-rose-600">*</span></span>
                       <button type="button" onClick={fetchCurrentLocation} disabled={fetchingLocation} className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold normal-case tracking-normal transition disabled:cursor-wait disabled:opacity-60 ${registrationMode ? "border-emerald-300 text-emerald-900 hover:bg-emerald-50" : "border-amber-300 text-amber-900 hover:bg-amber-50"}`}>
                         <MapPin size={13} />{fetchingLocation ? "Fetching location…" : "Fetch current location"}
                       </button>
                     </span>
-                    <textarea className={`${inputClass} min-h-24 resize-y`} name="address" value={form.address} onChange={handleChange} rows={3} placeholder="Street address" />
+                    <textarea aria-invalid={Boolean(fieldErrors.address)} aria-describedby={fieldErrors.address ? "address-error" : undefined} required maxLength={5000} className={`${inputClass} min-h-24 resize-y ${fieldErrors.address ? "border-rose-500 focus:border-rose-500 focus:ring-rose-100" : ""}`} name="address" value={form.address} onChange={handleChange} onBlur={handleFieldBlur} rows={3} placeholder="Street address" />
+                    <span id="address-error" aria-live="polite" className={`mt-0.5 block h-6 overflow-hidden text-[11px] leading-3 font-medium normal-case tracking-normal ${fieldErrors.address ? "text-rose-700" : "invisible"}`}>{fieldErrors.address || " "}</span>
                     {currentLocation && <span className="mt-1 block text-[11px] font-normal normal-case tracking-normal text-stone-500">{currentLocation} <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="font-semibold underline">© OpenStreetMap contributors</a></span>}
                   </label>
                   {!registrationMode && (

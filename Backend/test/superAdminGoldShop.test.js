@@ -9,6 +9,7 @@ const {
   confirmGoldShopPayment,
   createGoldShop,
   expireSubscriptions,
+  generateShopCode,
   getPlanPrice,
   isValidDate,
   approveGoldShop,
@@ -171,13 +172,24 @@ test('uses the database plan price for the selected duration', () => {
   assert.throws(() => getPlanPrice({ plan_name: 'Basic', monthly_price: 0 }, 'monthly'), /not configured/);
 });
 
+test('generates shop codes from shop and username initials plus the shop ID', () => {
+  assert.equal(generateShopCode('SRI', 'Dhiva', 1), 'SRDH001');
+});
+
 test('validates required shop identity and normalizes contact details', () => {
+  const validLocation = {
+    address: '12 Main Street',
+    city: 'Chennai',
+    district: 'Chennai',
+    state: 'Tamil Nadu'
+  };
   const result = validateShop({
     shopName: '  Gold House ',
     ownerName: '  A Owner ',
     mobile: '(98765) 43210',
     email: ' OWNER@EXAMPLE.COM ',
     aadhaarNumber: '123456789012',
+    ...validLocation,
     gstNumber: '33abcde1234f1z5',
     pincode: '600001',
     maxBranches: '2',
@@ -190,6 +202,7 @@ test('validates required shop identity and normalizes contact details', () => {
   assert.equal(result.shop.mobile, '9876543210');
   assert.equal(result.shop.email, 'owner@example.com');
   assert.equal(result.shop.aadhaar_number, '123456789012');
+  assert.equal(result.shop.district, 'Chennai');
   assert.equal(result.shop.gst_number, '33ABCDE1234F1Z5');
   assert.equal(result.shop.pincode, '600001');
   assert.equal(validateShop({
@@ -197,6 +210,7 @@ test('validates required shop identity and normalizes contact details', () => {
     ownerName: 'A Owner',
     mobile: '9876543210',
     aadhaarNumber: ' 123456789012 ',
+    ...validLocation,
     maxBranches: 1,
     maxStaff: 1
   }).shop.aadhaar_number, '123456789012');
@@ -205,13 +219,31 @@ test('validates required shop identity and normalizes contact details', () => {
     ownerName: 'A Owner',
     mobile: '9876543210',
     aadhaarNumber: '12345678901',
+    ...validLocation,
     maxBranches: 1,
     maxStaff: 1
   }).error, 'Aadhaar number must contain exactly 12 digits');
   assert.equal(validateShop({
     shopName: 'Gold House',
     ownerName: 'A Owner',
+    mobile: '9876543210',
+    maxBranches: 1,
+    maxStaff: 1
+  }).error, 'Aadhaar number is required');
+  assert.equal(validateShop({
+    shopName: 'Gold House',
+    ownerName: 'A Owner',
+    mobile: '9876543210',
+    aadhaarNumber: '123456789012',
+    maxBranches: 1,
+    maxStaff: 1
+  }).error, 'Shop address, city, district, and state are required');
+  assert.equal(validateShop({
+    shopName: 'Gold House',
+    ownerName: 'A Owner',
     mobile: '12345',
+    aadhaarNumber: '123456789012',
+    ...validLocation,
     maxBranches: 1,
     maxStaff: 1
   }).error, 'Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9');
@@ -219,6 +251,8 @@ test('validates required shop identity and normalizes contact details', () => {
     shopName: 'Gold House',
     ownerName: 'A Owner',
     mobile: '5123456789',
+    aadhaarNumber: '123456789012',
+    ...validLocation,
     maxBranches: 1,
     maxStaff: 1
   }).error, 'Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9');
@@ -227,6 +261,8 @@ test('validates required shop identity and normalizes contact details', () => {
     ownerName: 'A Owner',
     mobile: '9876543210',
     email: 'invalid-email',
+    aadhaarNumber: '123456789012',
+    ...validLocation,
     maxBranches: 1,
     maxStaff: 1
   }).error, 'Enter a valid email address');
@@ -235,6 +271,8 @@ test('validates required shop identity and normalizes contact details', () => {
     ownerName: 'A Owner',
     mobile: '9876543210',
     gstNumber: 'INVALIDGSTNUMBER',
+    aadhaarNumber: '123456789012',
+    ...validLocation,
     maxBranches: 1,
     maxStaff: 1
   }).error, 'Enter a valid 15-character GSTIN');
@@ -243,6 +281,8 @@ test('validates required shop identity and normalizes contact details', () => {
     ownerName: 'A Owner',
     mobile: '9876543210',
     pincode: '01234A',
+    aadhaarNumber: '123456789012',
+    ...validLocation,
     maxBranches: 1,
     maxStaff: 1
   }).error, 'Pincode must be a valid 6-digit Indian postal code');
@@ -252,6 +292,8 @@ test('validates required shop identity and normalizes contact details', () => {
     shopName: 'Gold House',
     ownerName: 'A Owner',
     mobile: '9876543210',
+    aadhaarNumber: '123456789012',
+    ...validLocation,
     maxBranches: 1,
     maxStaff: 1,
     status: 'suspended'
@@ -289,6 +331,11 @@ test('public shop registration creates a pending application without an admin ac
           ownerName: 'A Owner',
           mobile: '9876543210',
           email: 'owner@example.com',
+          aadhaarNumber: '123456789012',
+          address: '12 Main Street',
+          city: 'Chennai',
+          district: 'Chennai',
+          state: 'Tamil Nadu',
           maxBranches: 99,
           maxStaff: 99,
           notes: 'should not be stored',
@@ -532,8 +579,8 @@ test('creates the shop admin user only after approval and preserves the submitte
       if (sql.includes('SELECT user_id FROM users WHERE email = ?')) return [[], []];
       if (sql.includes('SELECT gold_shop_id FROM gold_shop_pending_credentials')) return [[], []];
       if (sql.includes('INSERT INTO gold_shops')) {
-        state.shop.created_by = values[15];
-        state.shop.updated_by = values[16];
+        state.shop.created_by = values[16];
+        state.shop.updated_by = values[17];
         return [{ insertId: state.shop.id }, []];
       }
       if (sql.includes('UPDATE gold_shops SET shop_code')) return [{ affectedRows: 1 }, []];
@@ -594,6 +641,11 @@ test('creates the shop admin user only after approval and preserves the submitte
       owner_name: state.shop.owner_name,
       mobile: state.shop.mobile,
       email: state.shop.email,
+      aadhaar_number: '123456789012',
+      address: '12 Main Street',
+      city: 'Chennai',
+      district: 'Chennai',
+      state: 'Tamil Nadu',
       max_branches: 1,
       max_staff: 1,
       credentials: { username: 'shop.owner', password: 'secure-password' },

@@ -227,7 +227,7 @@ export default function GoldShopDetails() {
                   <h1 className="mt-2 break-words text-2xl font-extrabold tracking-tight sm:text-3xl">{shop.shop_name}</h1>
                   <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-white/70">
                     <span className="inline-flex items-center gap-1.5"><Store size={14} className="text-amber-300" />{shop.owner_name || "Owner not provided"}</span>
-                    {(shop.city || shop.state) && <span className="inline-flex items-center gap-1.5"><MapPin size={14} className="text-amber-300" />{[shop.city, shop.state].filter(Boolean).join(", ")}</span>}
+                    {(shop.city || shop.district || shop.state) && <span className="inline-flex items-center gap-1.5"><MapPin size={14} className="text-amber-300" />{[shop.city, shop.district, shop.state].filter(Boolean).join(", ")}</span>}
                   </div>
                 </div>
               </div>
@@ -288,7 +288,7 @@ export default function GoldShopDetails() {
                     <InfoCard label="Email" value={shop.email} />
                     <InfoCard label="Owner login username" value={shop.owner_username} />
                     <InfoCard label="GST number" value={shop.gst_number} />
-                    <InfoCard label="City / State" value={[shop.city, shop.state].filter(Boolean).join(", ")} />
+                    <InfoCard label="City / District / State" value={[shop.city, shop.district, shop.state].filter(Boolean).join(", ")} />
                     <InfoCard label="Pincode" value={shop.pincode} />
                     <InfoCard label="Address" value={shop.address} wide />
                     <InfoCard label="Maximum branches" value={shop.max_branches} />

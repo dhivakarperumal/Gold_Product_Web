@@ -172,7 +172,7 @@ const shopInformationFields = (shop) => [
   ["Email", shop.email],
   ["GST number", shop.gst_number],
   ["Address", shop.address],
-  ["City / State", [shop.city, shop.state].filter(Boolean).join(", ")],
+  ["City / District / State", [shop.city, shop.district, shop.state].filter(Boolean).join(", ")],
   ["Pincode", shop.pincode],
   ["Maximum branches", shop.max_branches],
   ["Maximum staff", shop.max_staff],

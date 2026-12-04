@@ -1,6 +1,6 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useMemo, useState } from "react";
-import { BadgeCheck, Building2, CircleDollarSign, Layers3, LoaderCircle, Settings2, ShieldCheck, Sparkles, X } from "lucide-react";
+import { CircleDollarSign, Layers3, LoaderCircle, ShieldCheck, Sparkles, X } from "lucide-react";
 
 const FEATURE_OPTIONS = [
   ["goldInventory", "Gold Inventory"],
@@ -18,6 +18,7 @@ const FEATURE_OPTIONS = [
 ];
 
 const EMPTY_FEATURES = Object.fromEntries(FEATURE_OPTIONS.map(([key]) => [key, false]));
+const DEFAULT_FEATURES = Object.fromEntries(FEATURE_OPTIONS.map(([key]) => [key, true]));
 
 const EMPTY = {
   planName: "",
@@ -38,7 +39,7 @@ const EMPTY = {
   status: "active",
   isFeatured: false,
   displayOrder: 0,
-  features: EMPTY_FEATURES
+  features: DEFAULT_FEATURES
 };
 
 const inputClass = "mt-1.5 min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-sm font-medium text-slate-800 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-[#008577] focus:bg-white focus:ring-4 focus:ring-emerald-100/70";
@@ -182,7 +183,7 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                 </div>
                 <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   <label className={labelClass}>Plan Name <span className="text-rose-600">*</span><input required maxLength={80} name="planName" value={form.planName} onChange={handleChange} placeholder="Enterprise" className={inputClass} /></label>
-                  <label className={labelClass}>Plan Code <span className="text-slate-400">(auto if blank)</span><input maxLength={50} name="planCode" value={form.planCode} onChange={handleChange} placeholder="ENTERPRISE-01" className={inputClass} /></label>
+                  <label className={labelClass}>Plan Code <span className="text-slate-400">(auto if blank)</span><input disabled maxLength={50} name="planCode" value={form.planCode} placeholder="Generated automatically" className={`${inputClass} cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500`} /></label>
                   <div className={labelClass}>
                     Plan Status
                     <CustomSelect aria-label="Plan status" name="status" value={form.status} onChange={handleChange} className={inputClass}>
@@ -209,47 +210,6 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                   {numberField("Yearly Price (₹)", "yearlyPrice", form.yearlyPrice, handleChange, 0, "0", true)}
                   {numberField("Setup Fee (₹)", "setupFee", form.setupFee, handleChange)}
                   {numberField("Free Trial Days", "freeTrialDays", form.freeTrialDays, handleChange)}
-                </div>
-              </section>
-
-              <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-800"><Building2 size={18} /></span>
-                  <div>
-                    <h3 className="text-sm font-extrabold text-slate-900">Plan limits</h3>
-                    <p className="mt-0.5 text-[10px] text-slate-500">Leave a limit blank to allow unlimited usage.</p>
-                  </div>
-                </div>
-                <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
-                  {numberField("Max Branches", "maxBranches", form.maxBranches, handleChange, 0, "Unlimited")}
-                  {numberField("Max Staff", "maxStaff", form.maxStaff, handleChange, 0, "Unlimited")}
-                  {numberField("Max Users", "maxUsers", form.maxUsers, handleChange, 0, "Unlimited")}
-                  {numberField("Max Products", "maxProducts", form.maxProducts, handleChange, 0, "Unlimited")}
-                  {numberField("Monthly Invoices", "maxMonthlyInvoices", form.maxMonthlyInvoices, handleChange, 0, "Unlimited")}
-                  {numberField("Grace Period (days)", "gracePeriodDays", form.gracePeriodDays, handleChange)}
-                </div>
-              </section>
-
-              <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-50 text-violet-800"><Settings2 size={18} /></span>
-                  <div>
-                    <h3 className="text-sm font-extrabold text-slate-900">Plan settings</h3>
-                    <p className="mt-0.5 text-[10px] text-slate-500">Control how the plan is highlighted and ordered.</p>
-                  </div>
-                </div>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  {numberField("Display Order", "displayOrder", form.displayOrder, handleChange)}
-                  <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-amber-100 bg-gradient-to-r from-amber-50/80 to-white px-3 py-2.5">
-                    <span className="flex items-center gap-2">
-                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-100 text-amber-800"><BadgeCheck size={16} /></span>
-                      <span>
-                        <span className="block text-[11px] font-bold text-slate-700">Featured plan</span>
-                        <span className="mt-0.5 block text-[9px] text-slate-500">Highlight this plan</span>
-                      </span>
-                    </span>
-                    <input type="checkbox" name="isFeatured" checked={form.isFeatured} onChange={handleChange} className="h-4 w-4 shrink-0 accent-amber-600" />
-                  </label>
                 </div>
               </section>
             </div>

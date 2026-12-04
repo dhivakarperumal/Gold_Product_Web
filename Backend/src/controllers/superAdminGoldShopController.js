@@ -149,6 +149,7 @@ function validateShop(body, { creating = false } = {}) {
   const gstNumber = normalizeOptionalString(body.gstNumber)?.toUpperCase() || null;
   const address = normalizeOptionalString(body.address);
   const city = normalizeOptionalString(body.city);
+  const district = normalizeOptionalString(body.district);
   const state = normalizeOptionalString(body.state);
   const pincode = normalizeOptionalString(body.pincode);
   const notes = normalizeOptionalString(body.notes);
@@ -163,17 +164,21 @@ function validateShop(body, { creating = false } = {}) {
     return { error: 'Shop name, owner name, or mobile number exceeds the allowed length' };
   }
   if ((address && address.length > 5000) || (city && city.length > 100)
-    || (state && state.length > 100) || (pincode && pincode.length > 20)
+    || (district && district.length > 100) || (state && state.length > 100) || (pincode && pincode.length > 20)
     || (notes && notes.length > 10000)) {
     return { error: 'Shop address, location, pincode, or notes exceeds the allowed length' };
   }
   if (!PHONE_PATTERN.test(mobile)) {
     return { error: 'Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9' };
   }
-  if (email && (email.length > 255 || !EMAIL_PATTERN.test(email))) return { error: 'Enter a valid email address' };
-  if (aadhaarNumber && !/^\d{12}$/.test(aadhaarNumber)) {
+  if (!aadhaarNumber) return { error: 'Aadhaar number is required' };
+  if (!/^\d{12}$/.test(aadhaarNumber)) {
     return { error: 'Aadhaar number must contain exactly 12 digits' };
   }
+  if (!address || !city || !district || !state) {
+    return { error: 'Shop address, city, district, and state are required' };
+  }
+  if (email && (email.length > 255 || !EMAIL_PATTERN.test(email))) return { error: 'Enter a valid email address' };
   if (gstNumber && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstNumber)) {
     return { error: 'Enter a valid 15-character GSTIN' };
   }
@@ -197,6 +202,7 @@ function validateShop(body, { creating = false } = {}) {
       gst_number: gstNumber,
       address,
       city,
+      district,
       state,
       pincode,
       notes,
