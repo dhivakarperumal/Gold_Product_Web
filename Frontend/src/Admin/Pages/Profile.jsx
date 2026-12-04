@@ -13,6 +13,7 @@ const EMPTY_PROFILE = {
   user_id: "",
   username: "",
   name: "",
+  gold_shop_name: "",
   email: "",
   phone: "",
   address: "",
@@ -439,7 +440,7 @@ const Profile = () => {
         </div>
       ) : (
         <dl className="divide-y divide-slate-100 rounded-xl border border-slate-100 bg-slate-50/80 px-4 text-xs sm:px-5">
-          <div className="grid grid-cols-[minmax(6.5rem,0.7fr)_minmax(0,1.3fr)] items-start gap-x-6 py-3.5 sm:gap-x-10"><dt className="font-semibold text-slate-500">Shop name</dt><dd className="break-words font-bold text-slate-800">{shopDetails?.shopName || "Not set"}</dd></div>
+          <div className="grid grid-cols-[minmax(6.5rem,0.7fr)_minmax(0,1.3fr)] items-start gap-x-6 py-3.5 sm:gap-x-10"><dt className="font-semibold text-slate-500">Shop name</dt><dd className="break-words font-bold text-slate-800">{profile.gold_shop_name || "No linked shop"}</dd></div>
           <div className="grid grid-cols-[minmax(6.5rem,0.7fr)_minmax(0,1.3fr)] items-start gap-x-6 py-3.5 sm:gap-x-10">
             <dt className="font-semibold text-slate-500">Receipt logo</dt>
             <dd>{shopDetails?.logoUrl ? <img src={shopDetails.logoUrl} alt={`${shopDetails.shopName || "Shop"} receipt logo`} className="h-16 max-w-36 rounded-lg border border-slate-200 bg-white p-2 object-contain" /> : <span className="font-medium text-slate-700">Not set</span>}</dd>

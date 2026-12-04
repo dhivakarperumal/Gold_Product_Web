@@ -106,10 +106,14 @@ async function getUserByUserId(userId) {
 
 async function getOwnProfile(userId) {
   const [users] = await pool.execute(
-    `SELECT id, user_id, username, name, email, phone, address, profile_image, notification_preferences,
-            role, CASE WHEN status = 'active' THEN 'Active' ELSE 'Inactive' END AS status,
-            created_at, updated_at
-     FROM users WHERE user_id = ?`,
+    `SELECT users.id, users.user_id, users.username, users.name, users.email, users.phone,
+            users.address, users.profile_image, users.notification_preferences,
+            users.role, CASE WHEN users.status = 'active' THEN 'Active' ELSE 'Inactive' END AS status,
+            users.created_at, users.updated_at, gold_shop.shop_name AS gold_shop_name
+     FROM users
+     LEFT JOIN gold_shops gold_shop
+       ON gold_shop.id = users.gold_shop_id AND gold_shop.deleted_at IS NULL
+     WHERE users.user_id = ?`,
     [userId]
   );
   const user = users[0];
