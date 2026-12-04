@@ -674,7 +674,31 @@ const TackOrders = () => {
 
       toast.success(editingOrderId
         ? `Take order ${data.order_no} updated.`
-        : `Take order ${data.order_no} created successfully.`);
+        : `Take order ${data.order_no} added. Status: ${data.order_status || "Order Placed"}.`);
+      if (editingOrderId) {
+        navigate("/admin/tackAllOrders");
+        return;
+      }
+      setCart([]);
+      setCustomer({
+        name: "",
+        phone: "",
+        email: "",
+        city: "",
+        district: "",
+        state: "",
+        pincode: "",
+        address: ""
+      });
+      setAdvanceAmount("");
+      setDiscountValue("0");
+      setGstIncluded(false);
+      setGstRate("0");
+      setNetWeightEdits({});
+      setCategoryFilter("ALL");
+      setMetalFilter("ALL");
+      setTackOrdersSearch("");
+      setOrderStep("products");
       navigate("/admin/tackAllOrders");
     } catch (submitError) {
       console.error("Failed to create tack order:", submitError);
