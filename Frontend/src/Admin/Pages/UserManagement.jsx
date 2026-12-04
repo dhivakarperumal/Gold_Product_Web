@@ -333,7 +333,9 @@ export default function UserManagement() {
           params: {
             startDate: dateRange.startDate,
             endDate: dateRange.endDate,
-            ...(key === "users" ? { excludeLoanCustomers: true } : {})
+            ...(key === "users"
+              ? { excludeLoanCustomers: true, includeCurrentAdmin: true }
+              : {})
           }
         });
         const records = normalize(data);

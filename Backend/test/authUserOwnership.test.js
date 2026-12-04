@@ -36,6 +36,20 @@ test('registered-user directory can exclude accounts linked to loan customers', 
   assert.match(query, /loan_customer\.user_id = users\.id/);
 });
 
+test('registered-user directory can include the authenticated admin account', async () => {
+  let call;
+  pool.execute = async (query, values) => {
+    call = { query, values };
+    return [[], []];
+  };
+
+  await listUsers({}, 'admin-uuid', true, true);
+
+  assert.match(call.query, /WHERE \(created_by = \? OR user_id = \?\)/);
+  assert.match(call.query, /NOT EXISTS\s*\(\s*SELECT 1 FROM loan_customers loan_customer/i);
+  assert.deepEqual(call.values, ['admin-uuid', 'admin-uuid']);
+});
+
 test('superadmin listing remains global', async () => {
   let query;
   pool.execute = async (statement) => {

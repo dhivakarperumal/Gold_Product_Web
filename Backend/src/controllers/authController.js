@@ -229,8 +229,14 @@ async function getUsers(req, res, next) {
   if (dateRange.error) return res.status(400).json({ message: dateRange.error });
   const ownerUserId = req.adminUser.role === 'superadmin' ? null : req.adminUser.user_id;
   const excludeLoanCustomerAccounts = req.query.excludeLoanCustomers === 'true';
+  const includeOwnerAccount = req.query.includeCurrentAdmin === 'true';
   try {
-    return res.json(await listUsers(dateRange, ownerUserId, excludeLoanCustomerAccounts));
+    return res.json(await listUsers(
+      dateRange,
+      ownerUserId,
+      excludeLoanCustomerAccounts,
+      includeOwnerAccount
+    ));
   } catch (error) {
     return next(error);
   }

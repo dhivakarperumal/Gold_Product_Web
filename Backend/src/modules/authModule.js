@@ -323,12 +323,20 @@ async function updateNotificationPreferences(userId, preferences) {
   return getOwnProfile(userId);
 }
 
-async function listUsers(dateRange = {}, ownerUserId = null, excludeLoanCustomerAccounts = false) {
+async function listUsers(
+  dateRange = {},
+  ownerUserId = null,
+  excludeLoanCustomerAccounts = false,
+  includeOwnerAccount = false
+) {
   const conditions = [];
   const values = [];
   if (ownerUserId) {
-    conditions.push('created_by = ?');
+    conditions.push(includeOwnerAccount
+      ? '(created_by = ? OR user_id = ?)'
+      : 'created_by = ?');
     values.push(ownerUserId);
+    if (includeOwnerAccount) values.push(ownerUserId);
   }
   if (excludeLoanCustomerAccounts) {
     conditions.push(`NOT EXISTS (
