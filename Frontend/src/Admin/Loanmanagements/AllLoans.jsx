@@ -429,8 +429,8 @@ export default function AllLoans() {
         </nav>
       )}
       {releaseSelectorOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/65 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) setReleaseSelectorOpen(false); }}>
-        <section role="dialog" aria-modal="true" aria-labelledby="release-customer-title" className="w-full max-w-xl overflow-hidden rounded-2xl border border-white/60 bg-white shadow-2xl">
-          <div className="flex items-center justify-between gap-4 bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-4 text-white">
+        <section role="dialog" aria-modal="true" aria-labelledby="release-customer-title" className="w-full max-w-xl rounded-2xl border border-white/60 bg-white shadow-2xl">
+          <div className="flex items-center justify-between gap-4 rounded-t-2xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-4 text-white">
             <div>
               <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-emerald-100">All Loans</p>
               <h2 id="release-customer-title" className="mt-1 text-lg font-extrabold">Select a loan for gold release</h2>
@@ -462,8 +462,8 @@ export default function AllLoans() {
         </section>
       </div>}
       {renewSelectorOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/65 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) setRenewSelectorOpen(false); }}>
-        <section role="dialog" aria-modal="true" aria-labelledby="renew-customer-title" className="w-full max-w-xl overflow-hidden rounded-2xl border border-white/60 bg-white shadow-2xl">
-          <div className="flex items-center justify-between gap-4 bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-4 text-white">
+        <section role="dialog" aria-modal="true" aria-labelledby="renew-customer-title" className="w-full max-w-xl rounded-2xl border border-white/60 bg-white shadow-2xl">
+          <div className="flex items-center justify-between gap-4 rounded-t-2xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-4 text-white">
             <div>
               <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-emerald-100">All Loans</p>
               <h2 id="renew-customer-title" className="mt-1 text-lg font-extrabold">Select a customer to renew</h2>
