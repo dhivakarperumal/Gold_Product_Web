@@ -83,6 +83,13 @@ test('matches 24K, 22K, and 18K purity labels to their configured rates', () => 
   assert.equal(rateForProduct(rates, '18K', 'Gold').rate_per_gram, 7500);
 });
 
+test('matches a configured karat label to products using its numeric fineness', () => {
+  const rates = [
+    { metal_type: 'Gold', purity: '22K', rate_per_gram: 6500 }
+  ];
+  assert.equal(rateForProduct(rates, '916', 'Gold').rate_per_gram, 6500);
+});
+
 test('matches product rates despite surrounding spaces and normalized purity labels', () => {
   const rates = [
     { metal_type: ' Gold ', purity: '916', rate_per_gram: 9160 },

@@ -16,6 +16,51 @@ const RATE_SPECS = [
   { key: 'diamond_ij_si', metal_type: 'Diamond', purity: 'I-J / SI', rate_unit: 'carat' }
 ];
 
+function getRateSpecKey({ metal_type, purity }) {
+  return `${String(metal_type).toLowerCase()}::${String(purity).toLowerCase()}`;
+}
+
+function parsePurityOptions(row) {
+  const options = typeof row.purity_options === 'string'
+    ? JSON.parse(row.purity_options)
+    : row.purity_options;
+  if (Array.isArray(options)) return options;
+  return row.purity ? [{ purity: row.purity }] : [];
+}
+
+async function getConfiguredRateSpecs(userId) {
+  if (!userId) throw new Error('A user_id is required to load configured metal purities');
+  const [metals] = await pool.execute(
+    `SELECT name, purity, purity_options
+     FROM metals
+     WHERE created_by = ? AND status = 'Active'
+     ORDER BY created_at, id`,
+    [userId]
+  );
+  const specs = [];
+  const seen = new Set();
+  for (const metal of metals) {
+    for (const option of parsePurityOptions(metal)) {
+      const purity = String(option?.purity || '').trim();
+      const metalType = String(metal.name || '').trim();
+      if (!metalType || !purity) continue;
+      const spec = {
+        key: getRateSpecKey({ metal_type: metalType, purity }),
+        metal_type: metalType,
+        purity,
+        rate_unit: metalType.toLowerCase() === 'diamond' ? 'carat' : 'gram'
+      };
+      if (spec.metal_type.length > 100 || spec.purity.length > 100) {
+        throw new Error(`Configured rate label is too long for ${metalType}`);
+      }
+      if (seen.has(spec.key)) continue;
+      seen.add(spec.key);
+      specs.push(spec);
+    }
+  }
+  return specs;
+}
+
 async function migrateGoldRateAuditColumn(table, column, constraintName, { nullable = false } = {}) {
   const [columnRows] = await pool.execute(
     `SELECT DATA_TYPE, COLUMN_TYPE, CHARACTER_SET_NAME, COLLATION_NAME, IS_NULLABLE
@@ -111,8 +156,8 @@ async function initializeGoldRateModule() {
       user_id VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
       batch_id CHAR(36) NOT NULL,
       rate_date DATE NOT NULL,
-      metal_type ENUM('Gold', 'Silver', 'Platinum', 'Diamond') NOT NULL,
-      purity VARCHAR(20) NOT NULL,
+      metal_type VARCHAR(100) NOT NULL,
+      purity VARCHAR(100) NOT NULL,
       rate_per_gram DECIMAL(14,2) NOT NULL,
       rate_unit ENUM('gram', 'carat') NOT NULL DEFAULT 'gram',
       making_charge_type ENUM('Percentage', 'Fixed Amount') NOT NULL DEFAULT 'Percentage',
@@ -150,9 +195,12 @@ async function initializeGoldRateModule() {
     await pool.query('ALTER TABLE gold_rates ADD COLUMN updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP');
   }
   const metalTypeColumn = rateColumns.find((column) => column.Field === 'metal_type');
-  if (!String(metalTypeColumn?.Type || '').includes("'Platinum'")
-    || !String(metalTypeColumn?.Type || '').includes("'Diamond'")) {
-    await pool.query("ALTER TABLE gold_rates MODIFY metal_type ENUM('Gold', 'Silver', 'Platinum', 'Diamond') NOT NULL");
+  if (String(metalTypeColumn?.Type || '').toLowerCase() !== 'varchar(100)') {
+    await pool.query('ALTER TABLE gold_rates MODIFY metal_type VARCHAR(100) NOT NULL');
+  }
+  const purityColumn = rateColumns.find((column) => column.Field === 'purity');
+  if (String(purityColumn?.Type || '').toLowerCase() !== 'varchar(100)') {
+    await pool.query('ALTER TABLE gold_rates MODIFY purity VARCHAR(100) NOT NULL');
   }
   if (!rateColumns.some((column) => column.Field === 'version')) {
     await pool.query('ALTER TABLE gold_rates ADD COLUMN version INT UNSIGNED NOT NULL DEFAULT 1 AFTER updated_by');
@@ -165,8 +213,8 @@ async function initializeGoldRateModule() {
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       batch_id CHAR(36) NOT NULL,
       rate_id BIGINT UNSIGNED NULL,
-      metal_type VARCHAR(20) NOT NULL,
-      purity VARCHAR(20) NOT NULL,
+      metal_type VARCHAR(100) NOT NULL,
+      purity VARCHAR(100) NOT NULL,
       rate_unit ENUM('gram', 'carat') NOT NULL DEFAULT 'gram',
       previous_rate DECIMAL(14,2) NULL,
       new_rate DECIMAL(14,2) NULL,
@@ -179,6 +227,14 @@ async function initializeGoldRateModule() {
     )
   `);
   const [historyColumns] = await pool.query('SHOW COLUMNS FROM gold_rate_history');
+  const historyMetalTypeColumn = historyColumns.find((column) => column.Field === 'metal_type');
+  if (String(historyMetalTypeColumn?.Type || '').toLowerCase() !== 'varchar(100)') {
+    await pool.query('ALTER TABLE gold_rate_history MODIFY metal_type VARCHAR(100) NOT NULL');
+  }
+  const historyPurityColumn = historyColumns.find((column) => column.Field === 'purity');
+  if (String(historyPurityColumn?.Type || '').toLowerCase() !== 'varchar(100)') {
+    await pool.query('ALTER TABLE gold_rate_history MODIFY purity VARCHAR(100) NOT NULL');
+  }
   if (!historyColumns.some((column) => column.Field === 'rate_unit')) {
     await pool.query("ALTER TABLE gold_rate_history ADD COLUMN rate_unit ENUM('gram', 'carat') NOT NULL DEFAULT 'gram' AFTER purity");
   }
@@ -321,7 +377,7 @@ async function createRateBatch(batch, actorUserId) {
   const batchId = crypto.randomUUID();
   try {
     await connection.beginTransaction();
-    for (const spec of RATE_SPECS) {
+    for (const spec of batch.rateSpecs || RATE_SPECS) {
       const ratePerGram = batch.rates[spec.key];
       const [result] = await connection.execute(
         `INSERT INTO gold_rates
@@ -416,9 +472,30 @@ async function updateRateBatch(id, batch, actorUserId, expectedVersion) {
        WHERE batch_id = ? AND user_id = ?`,
       [batch.rate_date, batch.making_charge_type, batch.making_charge_value, batch.wastage_percentage, batch.effective_from, actorUserId, existing.batch_id, actorUserId]
     );
-    const existingRates = new Map(lockedRows.map((row) => [`${row.metal_type}:${row.purity}`, row]));
-    for (const spec of RATE_SPECS) {
-      const row = existingRates.get(`${spec.metal_type}:${spec.purity}`);
+    const existingRates = new Map(lockedRows.map((row) => [getRateSpecKey(row), row]));
+    const desiredKeys = new Set((batch.rateSpecs || RATE_SPECS).map(getRateSpecKey));
+    for (const row of existingRates.values()) {
+      if (desiredKeys.has(getRateSpecKey(row))) continue;
+      await recordHistory(connection, {
+        batchId: existing.batch_id,
+        rateId: row.id,
+        metalType: row.metal_type,
+        purity: row.purity,
+        rateUnit: row.rate_unit || 'gram',
+        previousRate: row.rate_per_gram,
+        newRate: null,
+        action: 'Removed',
+        reason: batch.reason,
+        actorUserId
+      });
+      await connection.execute('UPDATE gold_rate_history SET rate_id = NULL WHERE rate_id = ?', [row.id]);
+      await connection.execute(
+        'DELETE FROM gold_rates WHERE id = ? AND user_id = ? AND status = \'Draft\'',
+        [row.id, actorUserId]
+      );
+    }
+    for (const spec of batch.rateSpecs || RATE_SPECS) {
+      const row = existingRates.get(getRateSpecKey(spec));
       const newRate = batch.rates[spec.key];
       if (!row) {
         const [result] = await connection.execute(
@@ -493,8 +570,8 @@ async function activateRateBatch(id, reason, actorUserId, numericUserId) {
       await connection.rollback();
       return { error: 'NOT_FOUND' };
     }
-    if (batch.status !== 'Draft' || batch.rates.length !== RATE_SPECS.length
-      || draftRows.length !== RATE_SPECS.length || draftRows.some((row) => row.status !== 'Draft')) {
+    if (batch.status !== 'Draft' || batch.rates.length === 0
+      || draftRows.length !== batch.rates.length || draftRows.some((row) => row.status !== 'Draft')) {
       await connection.rollback();
       return { error: 'NOT_DRAFT' };
     }
@@ -623,6 +700,7 @@ module.exports = {
   activateRateBatch,
   createRateBatch,
   deleteRateBatch,
+  getConfiguredRateSpecs,
   getCurrentGoldRates,
   getRateBatchById,
   findGoldRateForPurity,
