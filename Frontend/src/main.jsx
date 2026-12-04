@@ -10,6 +10,12 @@ import { GoldRatesProvider } from "./PrivateRouter/GoldRatesContext.jsx";
 import { Toaster } from "react-hot-toast";
 import Loader from "./Components/CommenComponents/Loader.jsx";
 
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/service-worker.js").catch((error) => {
+    console.error("Service worker registration failed:", error);
+  });
+}
+
 const Login = React.lazy(() => import("./Components/Auth/Login.jsx"));
 const Register = React.lazy(() => import("./Components/Auth/Register.jsx"));
 

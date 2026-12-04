@@ -1,4 +1,5 @@
 require('dotenv').config();
+const http = require('node:http');
 const express = require('express');
 const cors = require('cors');
 const path = require('node:path');
@@ -37,6 +38,7 @@ const { postRazorpayWebhook } = require('./src/controllers/shopSubscriptionContr
 const app = express();
 const PORT = Number(process.env.PORT || 5000);
 const uploadsDirectory = path.join(__dirname, 'uploads');
+const server = http.createServer(app);
 
 app.use(cors());
 app.post('/api/webhooks/razorpay', express.raw({ type: 'application/json', limit: '2mb' }), postRazorpayWebhook);
@@ -112,7 +114,7 @@ async function startServer() {
   await initializeSubscriptionPlanModule();
   await initializeRevenueReportModule();
   await initializePaymentManagementModule();
-  const server = app.listen(PORT, () => {
+  server.listen(PORT, () => {
     console.log(`Backend server is running on port ${PORT}`);
   });
 

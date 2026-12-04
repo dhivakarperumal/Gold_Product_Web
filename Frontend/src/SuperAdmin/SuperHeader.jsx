@@ -110,6 +110,20 @@ const SuperHeader = ({ onMenuClick }) => {
   const [showSearch, setShowSearch] = useState(false);
   const [notifications, setNotifications] = useState({ today: [], earlier: [] });
   const [unreadCount, setUnreadCount] = useState(0);
+  const [platformAlerts, setPlatformAlerts] = useState([]);
+  const [desktopNotificationPermission, setDesktopNotificationPermission] = useState(() => (
+    !window.isSecureContext
+      ? "insecure"
+      : "Notification" in window ? window.Notification.permission : "unsupported"
+  ));
+  const [showDesktopNotificationPrompt, setShowDesktopNotificationPrompt] = useState(() => (
+    window.isSecureContext
+    && "Notification" in window
+    && window.Notification.permission === "default"
+  ));
+  const [desktopNotificationError, setDesktopNotificationError] = useState("");
+  const seenPlatformEvents = useRef(new Set());
+  const hasLoadedPlatformEvents = useRef(false);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -169,6 +183,29 @@ const SuperHeader = ({ onMenuClick }) => {
     }
   };
 
+  const requestBrowserNotificationPermission = async () => {
+    setDesktopNotificationError("");
+    if (!window.isSecureContext) {
+      setDesktopNotificationPermission("insecure");
+      return;
+    }
+    if (!("Notification" in window)) {
+      setDesktopNotificationPermission("unsupported");
+      return;
+    }
+    if (window.Notification.permission === "default") {
+      try {
+        const permission = await window.Notification.requestPermission();
+        setDesktopNotificationPermission(permission);
+      } catch (error) {
+        console.error("Failed to request browser notification permission:", error);
+        setDesktopNotificationError("The browser could not show its permission prompt. Check the browser's site notification settings.");
+      }
+    } else {
+      setDesktopNotificationPermission(window.Notification.permission);
+    }
+  };
+
   const fetchNotifications = useCallback(async () => {
     try {
       if (isSuperAdmin) {
@@ -182,23 +219,78 @@ const SuperHeader = ({ onMenuClick }) => {
           ...analytics.recentShops.map((shop) => ({
             id: `shop-${shop.id}`,
             type: "shop",
+            title: "Gold shop created",
             path: `/superadmin/goldshop/${shop.id}`,
             loan_number: shop.shop_name,
             jewellery_type: shop.owner_name || shop.email || "New shop registration",
             loan_status: shop.approval_status || "pending",
+            message: `${shop.shop_name || "A gold shop"} · ${shop.owner_name || shop.email || "New registration"}`,
             date: shop.created_at,
           })),
-          ...analytics.recentPayments.map((payment) => ({
-            id: `payment-${payment.id}`,
-            type: "payment",
-            path: "/superadmin/payments",
-            loan_number: payment.paymentId,
-            jewellery_type: `${payment.shop_name} · ${payment.plan_name}`,
-            loan_status: payment.payment_status,
-            principal_amount: payment.amount,
-            date: payment.payment_date,
-          }))
+          ...analytics.recentPayments.map((payment) => {
+            const paymentStatus = String(payment.payment_status || "pending").toLowerCase();
+            const paymentTitle = paymentStatus === "paid"
+              ? "Subscription payment received"
+              : `Subscription payment ${paymentStatus}`;
+            return {
+              id: `payment-${payment.id}-${paymentStatus}`,
+              type: "payment",
+              title: paymentTitle,
+              path: "/superadmin/payments",
+              loan_number: payment.paymentId,
+              jewellery_type: `${payment.shop_name} · ${payment.plan_name}`,
+              loan_status: paymentStatus,
+              principal_amount: payment.amount,
+              message: `${payment.shop_name || "Gold shop"} · ${payment.plan_name || "Subscription"} · ${payment.paymentId} · ${paymentStatus} · ${formatCurrency(payment.amount || 0)}`,
+              date: payment.payment_date,
+            };
+          })
         ].sort((first, second) => new Date(second.date).getTime() - new Date(first.date).getTime());
+
+        const eventIds = events.map((event) => event.id);
+        if (hasLoadedPlatformEvents.current) {
+          const newEvents = events.filter((event) => !seenPlatformEvents.current.has(event.id));
+          if (newEvents.length) {
+            setPlatformAlerts((current) => [...newEvents, ...current].slice(0, 4));
+            newEvents.forEach((event) => {
+              if ((document.visibilityState === "hidden" || !document.hasFocus())
+                && "Notification" in window
+                && window.Notification.permission === "granted") {
+                const options = {
+                  body: event.message,
+                  tag: event.id,
+                  data: { path: event.path },
+                };
+                const showDesktopNotification = async () => {
+                  if ("serviceWorker" in navigator) {
+                    try {
+                      const registration = await navigator.serviceWorker.ready;
+                      await registration.showNotification(event.title, options);
+                      return;
+                    } catch (error) {
+                      console.error("Failed to show service-worker platform notification:", error);
+                    }
+                  }
+
+                  try {
+                    const browserNotification = new window.Notification(event.title, options);
+                    browserNotification.onclick = () => {
+                      window.focus();
+                      navigate(event.path);
+                      browserNotification.close();
+                    };
+                  } catch (error) {
+                    console.error("Failed to show platform notification:", error);
+                  }
+                };
+                void showDesktopNotification();
+              }
+            });
+          }
+        } else {
+          hasLoadedPlatformEvents.current = true;
+        }
+        eventIds.forEach((id) => seenPlatformEvents.current.add(id));
 
         const now = new Date();
         const isToday = (value) => {
@@ -252,7 +344,7 @@ const SuperHeader = ({ onMenuClick }) => {
     } catch (error) {
       console.error("Failed to fetch notifications:", error);
     }
-  }, [isSuperAdmin]);
+  }, [isSuperAdmin, navigate]);
 
   // Pre-fetch products & loans for search on mount
   useEffect(() => {
@@ -400,6 +492,14 @@ const SuperHeader = ({ onMenuClick }) => {
     };
   }, [fetchNotifications]);
 
+  useEffect(() => {
+    if (!platformAlerts.length) return undefined;
+    const timers = platformAlerts.map((alert) => window.setTimeout(() => {
+      setPlatformAlerts((current) => current.filter((item) => item.id !== alert.id));
+    }, 7000));
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [platformAlerts]);
+
   // ✅ Safe values
   const userName = profileName || "Admin";
 
@@ -411,6 +511,7 @@ const SuperHeader = ({ onMenuClick }) => {
       : "Administrator";
 
   return (
+    <>
     <header className="sticky top-0 z-30 
       bg-white
       border-b border-slate-200/60
@@ -537,7 +638,7 @@ const SuperHeader = ({ onMenuClick }) => {
             </button>
 
             {showLowStock && (
-              <div className="absolute right-0 mt-4 w-80 bg-white border border-slate-100 rounded-2xl shadow-2xl z-50 overflow-hidden">
+              <div className="fixed bottom-4 right-4 w-[calc(100vw-2rem)] max-w-80 bg-white border border-slate-100 rounded-2xl shadow-2xl z-[70] overflow-hidden">
 
                   {/* Header */}
                   <div className="px-5 py-4 border-b border-slate-50 flex items-center justify-between bg-amber-50">
@@ -611,7 +712,10 @@ const SuperHeader = ({ onMenuClick }) => {
           {/* NOTIFICATION */}
           <div className="relative" ref={notifRef}>
             <button
-              onClick={() => setShowNotifications(p => !p)}
+              onClick={() => {
+                void requestBrowserNotificationPermission();
+                setShowNotifications((previous) => !previous);
+              }}
               className={`relative p-2.5 rounded-xl transition-all active:scale-95
               ${showNotifications
                 ? 'bg-gradient-to-br from-[#004D40] to-[#008577] text-white shadow-lg shadow-emerald-900/20'
@@ -639,6 +743,21 @@ const SuperHeader = ({ onMenuClick }) => {
                       {(notifications.today?.length || 0) + (notifications.earlier?.length || 0)} {isSuperAdmin ? "Items" : "Active"}
                     </span>
                   </div>
+
+                  {desktopNotificationPermission !== "granted" && (
+                    <div className="border-b border-slate-100 bg-emerald-50/60 px-5 py-3">
+                      {desktopNotificationPermission === "default"
+                        ? <button type="button" onClick={() => void requestBrowserNotificationPermission()} className="text-xs font-bold text-[#00695C] hover:underline">Enable desktop alerts</button>
+                        : <p className="text-xs leading-5 text-slate-600">
+                          {desktopNotificationPermission === "denied"
+                            ? "Notifications are blocked for this site. Allow them in your browser's site settings, then reload."
+                            : desktopNotificationPermission === "insecure"
+                              ? "Browser alerts require HTTPS (or localhost). Open this site using a secure address."
+                              : "This browser does not support desktop notifications."}
+                        </p>}
+                      {desktopNotificationError && <p role="alert" className="mt-1 text-xs text-rose-700">{desktopNotificationError}</p>}
+                    </div>
+                  )}
 
                   <div className="max-h-[450px] overflow-y-auto custom-scrollbar">
                     {notifications.today?.length > 0 || notifications.earlier?.length > 0 ? (
@@ -841,7 +960,88 @@ const SuperHeader = ({ onMenuClick }) => {
           </div>
         </div>
       </div>
+      {isSuperAdmin && platformAlerts.length > 0 && (
+        <div className="fixed bottom-5 right-5 z-[100] flex w-[min(24rem,calc(100vw-2.5rem))] flex-col gap-3">
+          {platformAlerts.map((alert) => (
+            <div
+              key={alert.id}
+              role="status"
+              aria-live="polite"
+              className="flex items-start gap-3 rounded-2xl border border-emerald-100 bg-white p-4 shadow-[0_16px_50px_rgba(15,23,42,0.2)]"
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#008577]">
+                {alert.type === "shop"
+                  ? <Store className="h-5 w-5" />
+                  : <CreditCard className="h-5 w-5" />}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  navigate(alert.path);
+                  setPlatformAlerts((current) => current.filter((item) => item.id !== alert.id));
+                }}
+                className="min-w-0 flex-1 text-left"
+              >
+                <p className="text-sm font-extrabold text-slate-900">{alert.title}</p>
+                <p className="mt-1 truncate text-xs font-medium text-slate-600">{alert.message}</p>
+                <p className="mt-2 text-[10px] font-black uppercase tracking-wider text-[#008577]">Open activity</p>
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() => setPlatformAlerts((current) => current.filter((item) => item.id !== alert.id))}
+                className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {showDesktopNotificationPrompt && isSuperAdmin && (
+        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/50 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="superadmin-desktop-notification-title"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-[#008577]">
+              <Bell className="h-6 w-6" />
+            </div>
+            <h2 id="superadmin-desktop-notification-title" className="text-lg font-black text-slate-800">
+              Enable superadmin desktop alerts?
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              Get notified when an admin creates a new loan, even while you are working in another app.
+            </p>
+            {desktopNotificationError && (
+              <p role="alert" className="mt-3 text-sm text-rose-700">{desktopNotificationError}</p>
+            )}
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowDesktopNotificationPrompt(false)}
+                className="rounded-xl px-4 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Not now
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void requestBrowserNotificationPermission();
+                  setShowDesktopNotificationPrompt(false);
+                }}
+                className="rounded-xl bg-[#008577] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#00695C]"
+              >
+                Enable notifications
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </header>
+    </>
   );
 };
 

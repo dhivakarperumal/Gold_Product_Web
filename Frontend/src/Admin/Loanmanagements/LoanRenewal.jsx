@@ -34,6 +34,17 @@ function minimumPaymentDate(loan) {
   return [loanDate, periodStartDate].filter(Boolean).sort().pop() || "";
 }
 
+function paymentPreviewMatchesDate(preview, paymentDate) {
+  return String(preview?.renewal_date || "").slice(0, 10) === paymentDate;
+}
+
+function isValidPaymentAmount(amount, preview) {
+  if (!Number.isFinite(amount) || amount <= 0) return false;
+  const amountCents = Math.round(amount * 100);
+  return amountCents >= Math.round(Number(preview.minimum_payment) * 100)
+    && amountCents <= Math.round(Number(preview.total_due) * 100);
+}
+
 function Info({ label, value }) {
   return (
     <div className="min-w-0 rounded-xl border border-slate-100 bg-slate-50/80 p-3">
@@ -95,15 +106,12 @@ export function LoanPaymentModal({ loan: loanRow, onClose, onLoanUpdated }) {
   const canPay = Boolean(
     loan
     && preview
-    && preview.renewal_date === paymentDate
+    && paymentPreviewMatchesDate(preview, paymentDate)
     && !previewLoading
     && !previewError
     && loan.loan_status === "Active"
     && preview.current_principal > 0
-    && Number.isFinite(amount)
-    && amount > 0
-    && amount + 0.001 >= preview.minimum_payment
-    && amount <= preview.total_due + 0.001
+    && isValidPaymentAmount(amount, preview)
   );
 
   const submitPayment = async (event) => {
@@ -201,7 +209,7 @@ export function LoanPaymentModal({ loan: loanRow, onClose, onLoanUpdated }) {
                     <p className="mt-1 text-xs text-slate-500">Enter the amount received and payment details.</p>
                   </div>
                   <label className="block text-sm font-bold text-slate-700">Payment date
-                    <input type="date" lang="en-GB" value={paymentDate} min={minimumPaymentDate(loan)} onChange={(event) => { setPreviewLoading(true); setPreviewError(""); setPaymentDate(event.target.value); }} disabled={saving} required className="mt-1.5 min-h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-sm outline-none transition focus:border-[#008577] focus:ring-4 focus:ring-emerald-700/10" />
+                    <input type="date" lang="en-GB" value={paymentDate} min={minimumPaymentDate(loan)} onChange={(event) => { const nextPaymentDate = event.target.value; setPreviewLoading(nextPaymentDate !== paymentDate); setPreviewError(""); setPaymentDate(nextPaymentDate); }} disabled={saving} required className="mt-1.5 min-h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-sm outline-none transition focus:border-[#008577] focus:ring-4 focus:ring-emerald-700/10" />
                     <span className="mt-1 block text-[11px] font-medium text-slate-500">DD-MM-YYYY: {dateText(paymentDate)}</span>
                   </label>
                   <label className="block text-sm font-bold text-slate-700">
@@ -228,6 +236,13 @@ export function LoanPaymentModal({ loan: loanRow, onClose, onLoanUpdated }) {
                     <p className="flex justify-between gap-2 border-t border-emerald-200 pt-2 font-extrabold text-[#064A41]"><span>Principal after payment</span><strong>{money(preview.current_principal - principalReduction)}</strong></p>
                   </div>}
                   {previewError && <p role="alert" className="text-xs font-semibold text-rose-700">{previewError}</p>}
+                  {!canPay && !previewError && !previewLoading && loan.loan_status === "Active" && (
+                    <p className="text-center text-xs font-medium text-slate-500">
+                      {paymentPreviewMatchesDate(preview, paymentDate)
+                        ? "Enter an amount between the minimum payment and total due."
+                        : "Waiting for the payment-date preview to update."}
+                    </p>
+                  )}
                   <button type="submit" disabled={!canPay || saving} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-4 py-3 text-sm font-extrabold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50">
                     {saving ? "Saving payment..." : <><FiRefreshCw /> Record Payment &amp; Renew</>}
                   </button>
@@ -393,15 +408,12 @@ export default function LoanRenewal() {
   const canRenew = Boolean(
     loan
     && preview
-    && preview.renewal_date === paymentDate
+    && paymentPreviewMatchesDate(preview, paymentDate)
     && !previewLoading
     && !previewError
     && preview.current_principal > 0
     && loan.loan_status === "Active"
-    && Number.isFinite(amount)
-    && amount > 0
-    && amount + 0.001 >= preview.minimum_payment
-    && amount <= preview.total_due + 0.001
+    && isValidPaymentAmount(amount, preview)
   );
 
   const handleRenewal = async (event) => {

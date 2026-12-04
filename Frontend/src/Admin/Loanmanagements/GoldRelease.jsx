@@ -79,7 +79,7 @@ function printReleaseForm(loan, recipient) {
   printWindow.document.close();
 }
 
-function GoldReleaseModal({ loan: loanRow, completionPage, onClose, onReleased }) {
+export function GoldReleaseModal({ loan: loanRow, completionPage, onClose, onReleased }) {
   const [details, setDetails] = useState(null);
   const [recipient, setRecipient] = useState(loanRow.customer_name || "");
   const [notes, setNotes] = useState("");
