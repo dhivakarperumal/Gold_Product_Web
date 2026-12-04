@@ -17,7 +17,16 @@ const navItems = [
   { path: "/superadmin/goldshop", label: "Gold Shop Management", icon: Package },
   
   { path: "/superadmin/subscription-plans", label: "Subscription Plans", icon: CreditCard, exact: true },
-  { path: "/superadmin/payments", label: "Payment Management", icon: Wallet, exact: true },
+  
+   {
+    label: "Payment Management",
+    icon: ClipboardList,
+    children: [
+     { path: "/superadmin/payments", label: "All Payments", icon: Wallet, exact: true },
+     { path: "/superadmin/trailpayments", label: "Trail Payments", icon: Wallet, exact: true },
+     { path: "/superadmin/expiredpayments", label: "Expired Payments", icon: Wallet, exact: true },
+    ],
+  },
   { path: "/superadmin/revenue-reports", label: "Revenue", icon: BarChart3, exact: true },
   { path: "/superadmin/users", label: "User Management", icon: Users },
   
