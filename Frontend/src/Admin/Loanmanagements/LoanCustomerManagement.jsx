@@ -813,10 +813,10 @@ export default function LoanCustomerManagement() {
       </section>
 
       {isFormOpen && createPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950/55 p-3 sm:p-5" role="presentation" onMouseDown={(event) => {
+        <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-hidden bg-slate-950/55 p-3 sm:p-5" role="presentation" onMouseDown={(event) => {
           if (event.target === event.currentTarget) closeForm();
         }}>
-          <section className="my-auto max-h-[95vh] w-full max-w-5xl overflow-y-auto overscroll-contain rounded-2xl bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="customer-form-title">
+          <section className="my-auto max-h-[calc(100vh-24px)] w-full max-w-5xl overflow-y-auto overscroll-contain rounded-2xl bg-white shadow-2xl sm:max-h-[calc(100vh-40px)]" role="dialog" aria-modal="true" aria-labelledby="customer-form-title">
             <header className="sticky top-0 z-10 flex items-center justify-between border-b border-white/15 bg-gradient-to-r from-[#064A41] via-[#056458] to-[#087568] px-4 py-4 text-white sm:px-6">
               <div>
                 <h2 id="customer-form-title" className="text-lg font-extrabold text-white">{editingCustomer ? "Edit Customer" : "Add New Customer"}</h2>
