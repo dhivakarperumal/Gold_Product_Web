@@ -977,7 +977,10 @@ async function insertSubscription(connection, shopId, input, actorId, applyPlanT
   const trialDays = applyPlanTrial ? Number(plan.free_trial_days || 0) : 0;
   const trialEndDate = trialDays ? calculateTrialEndDate(input.start_date, trialDays) : null;
   const paidStartDate = calculatePaidStartDate(input.start_date, trialDays);
-  const endDate = calculateEndDate(paidStartDate, input.duration);
+  const endDate = input.end_date || calculateEndDate(paidStartDate, input.duration);
+  if (!dateParts(endDate) || endDate <= paidStartDate) {
+    throw new GoldShopError(400, 'Subscription end date must be after its paid start date');
+  }
   const [subscriptionResult] = await connection.execute(
     `INSERT INTO subscriptions
        (gold_shop_id, plan_id, duration, amount, start_date, end_date,

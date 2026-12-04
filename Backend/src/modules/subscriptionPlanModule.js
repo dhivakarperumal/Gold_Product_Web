@@ -51,6 +51,8 @@ async function initializeSubscriptionPlanModule() {
   await ensurePlanColumn('plan_code', "plan_code VARCHAR(50) NULL");
   await ensurePlanColumn('description', "description TEXT NULL");
   await ensurePlanColumn('half_yearly_price', "half_yearly_price DECIMAL(10,2) NULL");
+  await ensurePlanColumn('duration_days', "duration_days INT UNSIGNED NULL");
+  await ensurePlanColumn('days_price', "days_price DECIMAL(10,2) NULL");
   await ensurePlanColumn('setup_fee', "setup_fee DECIMAL(10,2) NOT NULL DEFAULT 0");
   await ensurePlanColumn('free_trial_days', "free_trial_days INT UNSIGNED NOT NULL DEFAULT 0");
   await ensurePlanColumn('max_users', "max_users INT UNSIGNED NULL");
@@ -67,9 +69,9 @@ async function initializeSubscriptionPlanModule() {
   );
   if (halfYearlyColumns.length) {
     const durationType = String(halfYearlyColumns[0].Type || '');
-    if (!durationType.includes('half_yearly')) {
+    if (!durationType.includes('half_yearly') || !durationType.includes('days')) {
       await pool.query(
-        "ALTER TABLE subscriptions MODIFY COLUMN duration ENUM('monthly','quarterly','half_yearly','yearly') NOT NULL"
+        "ALTER TABLE subscriptions MODIFY COLUMN duration ENUM('monthly','quarterly','half_yearly','yearly','days') NOT NULL"
       );
     }
   }
@@ -160,6 +162,21 @@ function normalizePlan(input) {
     prices[snake] = value;
   }
 
+  const rawDurationDays = input.durationDays ?? input.duration_days;
+  const rawDaysPrice = input.daysPrice ?? input.days_price;
+  const durationDays = rawDurationDays == null || rawDurationDays === '' ? null : Number(rawDurationDays);
+  const daysPrice = rawDaysPrice == null || rawDaysPrice === '' ? null : Number(rawDaysPrice);
+  if ((durationDays === null) !== (daysPrice === null)) {
+    throw new SubscriptionPlanError(400, 'Custom duration in days and its price must both be provided');
+  }
+  if (durationDays !== null
+    && (!Number.isSafeInteger(durationDays) || durationDays < 1 || durationDays > 1000000)) {
+    throw new SubscriptionPlanError(400, 'Custom duration days must be a whole number between 1 and 1000000');
+  }
+  if (daysPrice !== null && (!Number.isFinite(daysPrice) || daysPrice <= 0 || daysPrice > 99999999.99)) {
+    throw new SubscriptionPlanError(400, 'Custom duration price must be a valid positive amount');
+  }
+
   const integerFields = {
     freeTrialDays: 'free_trial_days', maxBranches: 'max_branches', maxStaff: 'max_staff',
     maxUsers: 'max_users', maxProducts: 'max_products', maxMonthlyInvoices: 'max_monthly_invoices',
@@ -187,6 +204,8 @@ function normalizePlan(input) {
     plan_code: planCode || null,
     description,
     ...prices,
+    duration_days: durationDays,
+    days_price: daysPrice,
     ...limits,
     free_trial_days: limits.free_trial_days ?? 0,
     grace_period_days: limits.grace_period_days ?? 0,
@@ -222,6 +241,8 @@ function formatPlan(row) {
     quarterly_price: Number(row.quarterly_price || 0),
     half_yearly_price: Number(row.half_yearly_price || 0),
     yearly_price: Number(row.yearly_price || 0),
+    duration_days: row.duration_days == null ? null : Number(row.duration_days),
+    days_price: row.days_price == null ? null : Number(row.days_price),
     setup_fee: Number(row.setup_fee || 0),
     is_featured: Boolean(row.is_featured),
     features: parseJson(row.features)

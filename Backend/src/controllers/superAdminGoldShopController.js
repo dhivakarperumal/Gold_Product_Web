@@ -115,12 +115,21 @@ function validateSubscription(body) {
   const planId = Number(body.planId);
   const duration = String(body.duration || '').trim().toLowerCase();
   const startDate = String(body.startDate || '').trim();
+  const endDate = String(body.endDate || '').trim();
   if (!positiveId(planId)) return { error: 'Select a valid subscription plan' };
   if (!DURATIONS.has(duration)) return { error: 'Subscription duration must be monthly, quarterly, half-yearly, or yearly' };
   if (!DATE_PATTERN.test(startDate) || !isValidDate(startDate)) {
     return { error: 'Enter a valid subscription start date' };
   }
-  return { subscription: { plan_id: planId, duration, start_date: startDate } };
+  if (endDate && (!DATE_PATTERN.test(endDate) || !isValidDate(endDate))) {
+    return { error: 'Enter a valid subscription end date' };
+  }
+  if (endDate && endDate <= startDate) {
+    return { error: 'Subscription end date must be after its start date' };
+  }
+  const subscription = { plan_id: planId, duration, start_date: startDate };
+  if (endDate) subscription.end_date = endDate;
+  return { subscription };
 }
 
 function validatePaymentConfirmation(body) {

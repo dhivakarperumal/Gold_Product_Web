@@ -384,6 +384,79 @@ test('creation never accepts client-supplied price or paid status', () => {
   });
 });
 
+test('accepts a manually selected subscription end date only after the start date', () => {
+  const result = validateSubscription({
+    planId: 1,
+    duration: 'monthly',
+    startDate: '2024-01-31',
+    endDate: '2024-03-15'
+  });
+
+  assert.deepEqual(result.subscription, {
+    plan_id: 1,
+    duration: 'monthly',
+    start_date: '2024-01-31',
+    end_date: '2024-03-15'
+  });
+  assert.equal(validateSubscription({
+    planId: 1,
+    duration: 'monthly',
+    startDate: '2024-01-31',
+    endDate: '2024-02-30'
+  }).error, 'Enter a valid subscription end date');
+  assert.equal(validateSubscription({
+    planId: 1,
+    duration: 'monthly',
+    startDate: '2024-01-31',
+    endDate: '2024-01-31'
+  }).error, 'Subscription end date must be after its start date');
+});
+
+test('stores the manually selected end date for a shop subscription', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const originalExecute = pool.execute;
+  let subscriptionInsertValues;
+  pool.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    execute: async (sql, values = []) => {
+      if (sql.includes('SELECT id FROM gold_shops')) return [[{ id: 7 }], []];
+      if (sql.includes('FROM subscription_plans WHERE id')) {
+        return [[{
+          id: 1,
+          plan_name: 'Standard',
+          monthly_price: 100,
+          quarterly_price: 250,
+          half_yearly_price: 450,
+          yearly_price: 800,
+          free_trial_days: 0
+        }], []];
+      }
+      if (sql.includes('INSERT INTO subscriptions')) {
+        subscriptionInsertValues = values;
+        return [{ insertId: 20 }, []];
+      }
+      return [{ affectedRows: 1, insertId: 21 }, []];
+    }
+  });
+  pool.execute = async () => [[], []];
+  context.after(() => {
+    pool.getConnection = originalGetConnection;
+    pool.execute = originalExecute;
+  });
+
+  await goldShopModule.addSubscription(7, {
+    plan_id: 1,
+    duration: 'monthly',
+    start_date: '2024-01-31',
+    end_date: '2024-03-15'
+  }, 4);
+
+  assert.equal(subscriptionInsertValues[5], '2024-03-15');
+});
+
 test('allows an optional transaction reference and requires a supported method for manual payment confirmation', () => {
   assert.deepEqual(validatePaymentConfirmation({
     transactionId: '  UPI-REF-2048  ',

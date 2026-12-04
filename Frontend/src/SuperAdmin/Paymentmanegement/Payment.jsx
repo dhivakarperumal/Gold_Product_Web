@@ -149,7 +149,14 @@ function PaymentDetailField({ label, value, mono = false, accent = false, classN
   );
 }
 
-export default function PaymentManagement() {
+export default function PaymentManagement({ shopType = "all" }) {
+  const shopTypeLabel = {
+    all: "All Shops",
+    trial: "Trial Shops",
+    expired: "Expired Shops",
+    "today-expired": "Today Expired Shops"
+  }[shopType];
+
   // Data states
   const [overview, setOverview] = useState({
     totalPayments: 0,
@@ -216,14 +223,14 @@ export default function PaymentManagement() {
   const loadOverview = useCallback(async () => {
     setLoadingOverview(true);
     try {
-      const res = await api.get("/super-admin/payments/overview");
+      const res = await api.get("/super-admin/payments/overview", { params: { shopType } });
       setOverview(res.data.data || {});
     } catch (err) {
       console.error("Failed to load payment overview:", err);
     } finally {
       setLoadingOverview(false);
     }
-  }, []);
+  }, [shopType]);
 
   // Fetch Plans for Filter Dropdown
   const loadPlans = useCallback(async () => {
@@ -247,6 +254,7 @@ export default function PaymentManagement() {
         planId: planFilter !== "all" ? planFilter : undefined,
         paymentMethod: methodFilter !== "all" ? methodFilter : undefined,
         paymentDate: dateFilter || undefined,
+        shopType,
         sortBy,
         sortOrder
       };
@@ -259,7 +267,7 @@ export default function PaymentManagement() {
     } finally {
       setLoadingList(false);
     }
-  }, [page, search, statusFilter, planFilter, methodFilter, dateFilter, sortBy, sortOrder]);
+  }, [page, search, statusFilter, planFilter, methodFilter, dateFilter, shopType, sortBy, sortOrder]);
 
   useEffect(() => {
     loadOverview();
@@ -458,7 +466,7 @@ export default function PaymentManagement() {
                 Payment Management
               </h1>
               <p className="mt-1 max-w-2xl text-xs font-medium leading-5 text-emerald-50/80 sm:text-sm">
-                Review, approve, reject, and manage Gold Shop subscription payments and refunds
+                Review, approve, reject, and manage subscription payments for {shopTypeLabel.toLowerCase()}
               </p>
             </div>
           </div>

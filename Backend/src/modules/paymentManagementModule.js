@@ -62,10 +62,52 @@ async function logActivity(connection, shopId, actorId, action, details) {
   );
 }
 
+function getShopTypeCondition(shopType) {
+  if (shopType === 'trial') {
+    return `EXISTS (
+      SELECT 1 FROM subscriptions latest
+      WHERE latest.gold_shop_id = gs.id
+        AND latest.id = (
+          SELECT MAX(latest_id.id) FROM subscriptions latest_id
+          WHERE latest_id.gold_shop_id = gs.id
+        )
+        AND latest.subscription_status = 'active'
+        AND latest.trial_days > 0
+        AND latest.payment_status IN ('pending', 'unpaid')
+        AND latest.trial_start_date <= CURRENT_DATE()
+        AND latest.trial_end_date >= CURRENT_DATE()
+    )`;
+  }
+  if (shopType === 'today-expired') {
+    return `EXISTS (
+      SELECT 1 FROM subscriptions latest
+      WHERE latest.gold_shop_id = gs.id
+        AND latest.id = (
+          SELECT MAX(latest_id.id) FROM subscriptions latest_id
+          WHERE latest_id.gold_shop_id = gs.id
+        )
+        AND latest.end_date = CURRENT_DATE()
+    )`;
+  }
+  if (shopType === 'expired') {
+    return `EXISTS (
+      SELECT 1 FROM subscriptions latest
+      WHERE latest.gold_shop_id = gs.id
+        AND latest.id = (
+          SELECT MAX(latest_id.id) FROM subscriptions latest_id
+          WHERE latest_id.gold_shop_id = gs.id
+        )
+        AND (latest.subscription_status = 'expired' OR latest.end_date <= CURRENT_DATE())
+    )`;
+  }
+  return '';
+}
+
 /**
  * 1. Payment Overview Cards
  */
-async function getPaymentOverview() {
+async function getPaymentOverview(shopType = 'all') {
+  const shopTypeCondition = getShopTypeCondition(shopType);
   const [rows] = await pool.execute(`
     SELECT
       COUNT(p.id) AS total_payments,
@@ -80,6 +122,7 @@ async function getPaymentOverview() {
       COALESCE(SUM(CASE WHEN p.payment_status = 'cancelled' THEN p.amount ELSE 0 END), 0) AS cancelled_payments_amount
     FROM payments p
     JOIN gold_shops gs ON gs.id = p.gold_shop_id AND gs.deleted_at IS NULL
+    ${shopTypeCondition ? `WHERE ${shopTypeCondition}` : ''}
   `);
 
   const r = rows[0] || {};
@@ -107,6 +150,7 @@ async function listPayments(params = {}) {
     planId,
     paymentMethod,
     paymentDate,
+    shopType = 'all',
     startDate,
     endDate,
     page = 1,
@@ -145,6 +189,9 @@ async function listPayments(params = {}) {
     whereClauses.push('s.plan_id = ?');
     queryParams.push(Number(planId));
   }
+
+  const shopTypeCondition = getShopTypeCondition(shopType);
+  if (shopTypeCondition) whereClauses.push(shopTypeCondition);
 
   // Filter by Payment Method
   if (paymentMethod && paymentMethod !== 'all') {

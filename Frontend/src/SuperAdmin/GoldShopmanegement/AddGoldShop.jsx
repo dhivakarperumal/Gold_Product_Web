@@ -1,6 +1,6 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, CreditCard, Eye, EyeOff, FileText, LoaderCircle, MapPin, Store, UploadCloud, UserRound, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, CreditCard, Eye, EyeOff, FileText, LoaderCircle, MapPin, Store, UploadCloud, UserRound, X } from "lucide-react";
 import { toast } from "react-hot-toast";
 import api from "../../api";
 import { formatCurrency } from "../../utils/currency";
@@ -40,6 +40,13 @@ function formatDate(value) {
 function formatStoredDate(value) {
   const date = value instanceof Date ? value.toISOString().slice(0, 10) : String(value || "").slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(date) ? formatDate(date) : "—";
+}
+
+function isValidIsoDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 function mobileLoginPassword(value) {
@@ -90,10 +97,16 @@ function validateField(name, value, { required = false, otherValue = "" } = {}) 
     }
   }
   if (name === "startDate" && required) {
-    const [year, month, day] = trimmed.split("-").map(Number);
-    const date = new Date(Date.UTC(year, month - 1, day));
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed) || date.toISOString().slice(0, 10) !== trimmed) {
+    if (!isValidIsoDate(trimmed)) {
       return "Enter a valid subscription start date.";
+    }
+  }
+  if (name === "endDate" && required) {
+    if (!isValidIsoDate(trimmed)) {
+      return "Enter a valid subscription end date.";
+    }
+    if (otherValue && trimmed <= otherValue) {
+      return "End date must be after the paid subscription start date.";
     }
   }
   if (name === "loginUsername" && required) {
@@ -113,12 +126,24 @@ function validateField(name, value, { required = false, otherValue = "" } = {}) 
   return "";
 }
 
-function estimatedEndDate(startDate, duration) {
+function addDays(dateValue, days) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue) || !Number.isSafeInteger(days) || days < 0) return "";
+  const [year, month, day] = dateValue.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== dateValue) return "";
+  date.setUTCDate(date.getUTCDate() + days);
+  if (!Number.isFinite(date.getTime()) || date.getUTCFullYear() > 9999) return "";
+  return date.toISOString().slice(0, 10);
+}
+
+function estimatedEndDate(startDate, duration, trialDays = 0) {
   const months = { monthly: 1, quarterly: 3, half_yearly: 6, yearly: 12 }[duration];
   if (!months || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return "";
-  const [year, month, day] = startDate.split("-").map(Number);
+  const subscriptionStartDate = addDays(startDate, trialDays);
+  if (!subscriptionStartDate) return "";
+  const [year, month, day] = subscriptionStartDate.split("-").map(Number);
   const start = new Date(Date.UTC(year, month - 1, day));
-  if (start.toISOString().slice(0, 10) !== startDate) return "";
+  if (start.toISOString().slice(0, 10) !== subscriptionStartDate) return "";
   const end = new Date(Date.UTC(year, month - 1 + months, 1));
   const lastDay = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate();
   end.setUTCDate(Math.min(day, lastDay));
@@ -147,7 +172,8 @@ function createInitialForm(shop) {
     status: shop?.status || "pending",
     planId: "",
     duration: "monthly",
-    startDate: today()
+    startDate: today(),
+    endDate: ""
   };
 }
 
@@ -316,7 +342,11 @@ export default function AddGoldShop({
     [selectedPlanId, plans]
   );
   const price = selectedPlan ? Number(selectedPlan[`${form.duration}_price`]) : 0;
-  const endDate = estimatedEndDate(form.startDate, form.duration);
+  const trialDays = Number(selectedPlan?.free_trial_days || 0);
+  const paidStartDate = addDays(form.startDate, trialDays);
+  const suggestedEndDate = estimatedEndDate(form.startDate, form.duration, trialDays);
+  const endDate = form.endDate || suggestedEndDate;
+  const minimumEndDate = addDays(paidStartDate, 1);
 
   const handleChange = (event) => {
     const { name } = event.target;
@@ -333,6 +363,9 @@ export default function AddGoldShop({
           loginUsername: shouldUpdateUsername ? usernameFromOwnerName(value) : current.loginUsername
         };
       }
+      if (["startDate", "duration", "planId"].includes(name)) {
+        return { ...current, [name]: value, endDate: "" };
+      }
       if (name !== "mobile") return { ...current, [name]: value };
 
       const currentMobilePassword = mobileLoginPassword(current.mobile);
@@ -348,9 +381,12 @@ export default function AddGoldShop({
       };
     });
     setFieldErrors((current) => {
-      if (!current[name]) return current;
+      const fieldsToClear = ["startDate", "duration", "planId"].includes(name)
+        ? [name, "endDate"]
+        : [name];
+      if (!fieldsToClear.some((field) => current[field])) return current;
       const next = { ...current };
-      delete next[name];
+      fieldsToClear.forEach((field) => delete next[field]);
       return next;
     });
     setFormError("");
@@ -359,10 +395,14 @@ export default function AddGoldShop({
   const handleFieldBlur = (event) => {
     const { name, value } = event.target;
     const required = ["aadhaarNumber", "address", "city", "state", "district"].includes(name)
-      || (!isEditing && ["email", "loginUsername", "loginPassword", "confirmPassword", "startDate"].includes(name));
+      || (!isEditing && ["email", "loginUsername", "loginPassword", "confirmPassword", "startDate", "endDate"].includes(name));
     const error = validateField(name, value, {
       required,
-      otherValue: name === "confirmPassword" ? form.loginPassword : form.confirmPassword
+      otherValue: name === "confirmPassword"
+        ? form.loginPassword
+        : name === "endDate"
+          ? paidStartDate
+          : form.confirmPassword
     });
     setFieldErrors((current) => ({ ...current, [name]: error }));
   };
@@ -513,10 +553,15 @@ export default function AddGoldShop({
       if (tab === "subscription" && !isEditing) {
         const planError = !selectedPlanId ? "Select a subscription plan." : "";
         const dateError = validateField("startDate", form.startDate, { required: true });
-        if (planError || dateError) {
+        const endDateError = validateField("endDate", endDate, {
+          required: true,
+          otherValue: paidStartDate
+        });
+        if (planError || dateError || endDateError) {
           if (!firstInvalidTab) firstInvalidTab = tab;
           errors.planId = planError;
           errors.startDate = dateError;
+          errors.endDate = endDateError;
         }
       }
     }
@@ -524,8 +569,8 @@ export default function AddGoldShop({
     setFieldErrors(errors);
     if (firstInvalidTab) {
       setActiveTab(firstInvalidTab);
-      setFormError(errors.planId || errors.startDate
-        ? "Select a subscription plan and a valid start date before continuing."
+      setFormError(errors.planId || errors.startDate || errors.endDate
+        ? "Select a subscription plan and valid subscription dates before continuing."
         : "Please correct the highlighted fields before continuing.");
       return false;
     }
@@ -579,7 +624,8 @@ export default function AddGoldShop({
       shop.subscription = {
         planId: Number(selectedPlanId),
         duration: form.duration,
-        startDate: form.startDate
+        startDate: form.startDate,
+        endDate
       };
     }
     onSubmit(shop);
@@ -762,10 +808,14 @@ export default function AddGoldShop({
                         </CustomSelect>
                       </label>
                       <div className={`rounded-xl p-3 ${registrationMode ? "bg-emerald-50" : "bg-amber-50"}`}><p className={labelClass}>Subscription price</p><p className={`mt-1 text-xl font-bold ${registrationMode ? "text-emerald-900" : "text-amber-900"}`}>{Number.isFinite(price) ? formatCurrency(price) : "Not configured"}</p></div>
-                      <div className="rounded-xl border border-stone-200 bg-stone-50 p-3"><p className={labelClass}>Estimated end date</p><p className="mt-1 text-sm font-semibold text-stone-800">{endDate ? formatDate(endDate) : "Select a valid start date"}</p></div>
+                      <label className={labelClass}>
+                        End date<span className="ml-1 text-rose-600">*</span>
+                        <input className={`${inputClass} cursor-pointer ${fieldErrors.endDate ? "border-rose-500" : ""}`} type="date" name="endDate" value={endDate} min={minimumEndDate || undefined} onChange={handleChange} onBlur={handleFieldBlur} aria-invalid={Boolean(fieldErrors.endDate)} />
+                        <span className={`mt-0.5 block h-6 overflow-hidden text-[11px] leading-3 font-medium normal-case tracking-normal ${fieldErrors.endDate ? "text-rose-700" : "text-stone-400"}`}>{fieldErrors.endDate || (suggestedEndDate ? `Suggested: ${formatDate(suggestedEndDate)}` : "Choose an end date after the subscription start.")}</span>
+                      </label>
                       <label className={labelClass}>
                         Start date<span className="ml-1 text-rose-600">*</span>
-                        <span className="relative block"><CalendarDays className="absolute right-3 top-4 h-4 w-4 text-stone-400" /><input className={`${inputClass} ${fieldErrors.startDate ? "border-rose-500" : ""}`} type="date" name="startDate" value={form.startDate} onChange={handleChange} onBlur={handleFieldBlur} aria-invalid={Boolean(fieldErrors.startDate)} /></span>
+                        <input className={`${inputClass} cursor-pointer ${fieldErrors.startDate ? "border-rose-500" : ""}`} type="date" name="startDate" value={form.startDate} onChange={handleChange} onBlur={handleFieldBlur} aria-invalid={Boolean(fieldErrors.startDate)} />
                         <span className={`mt-0.5 block h-6 overflow-hidden text-[11px] leading-3 font-medium normal-case tracking-normal ${fieldErrors.startDate ? "text-rose-700" : "invisible"}`}>{fieldErrors.startDate || " "}</span>
                       </label>
                       <div className={`rounded-xl border p-3 ${registrationMode ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}><p className={labelClass}>Approval status</p><p className={`mt-1 text-sm font-semibold ${registrationMode ? "text-emerald-800" : "text-amber-800"}`}>{isEditing ? (shopDetails?.approval_status || "Pending") : "Pending"}</p></div>

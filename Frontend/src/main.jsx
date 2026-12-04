@@ -30,6 +30,9 @@ const GoldShopDetails = React.lazy(() => import("./SuperAdmin/GoldShopmanegement
 const AllSubscriptionPlan = React.lazy(() => import("./SuperAdmin/SubscriptionPlans/AllSubscriptionPlan.jsx"));
 const RevenueReports = React.lazy(() => import("./SuperAdmin/SuperReport/RevenueReports.jsx"));
 const PaymentManagement = React.lazy(() => import("./SuperAdmin/Paymentmanegement/Payment.jsx"));
+const TrailPayment = React.lazy(() => import("./SuperAdmin/Paymentmanegement/TrailPayment.jsx"));
+const Expriedpayment = React.lazy(() => import("./SuperAdmin/Paymentmanegement/Expriedpayment.jsx"));
+const TodayExperied = React.lazy(() => import("./SuperAdmin/Paymentmanegement/TodayExperied.jsx"));
 const SuperAdminUsers = React.lazy(() => import("./SuperAdmin/Usermanagements/UsersManagements.jsx"));
 const Usermanagementdetails = React.lazy(() => import("./SuperAdmin/Usermanagements/Usermanagementdetails.jsx"));
 const Users = React.lazy(() => import("./Admin/Pages/Users.jsx"));
@@ -102,7 +105,10 @@ const router = createHashRouter([
       { path: "goldshop", element: <AllGoldsShop /> },
       { path: "goldshop/:id", element: <GoldShopDetails /> },
       { path: "subscription-plans", element: <AllSubscriptionPlan /> },
-      { path: "payments", element: <PaymentManagement /> },
+      { path: "payments", element: <PaymentManagement key="all-shops" shopType="all" /> },
+      { path: "payments/trial-shops", element: <TrailPayment /> },
+      { path: "payments/expired-shops", element: <Expriedpayment /> },
+      { path: "payments/today-expired", element: <TodayExperied /> },
       { path: "revenue-reports", element: <RevenueReports /> },
     ],
   },
