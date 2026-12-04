@@ -47,7 +47,9 @@ const getPurityOptions = (metal) => {
 };
 
 const getPuritySummary = (metal) => getPurityOptions(metal)
-  .map(({ purity }) => purity)
+  .map(({ purity, price }) => purity && price !== ""
+    ? `${purity} · ${price}/g`
+    : purity)
   .filter(Boolean)
   .join(", ");
 
@@ -330,16 +332,15 @@ const Metals = () => {
             <table className="w-full min-w-[1000px] border-separate border-spacing-0 text-left">
               <colgroup>
                 <col className="w-[6%]" />
-                <col className="w-[20%]" />
-                <col className="w-[14%]" />
-                <col className="w-[12%]" />
                 <col className="w-[24%]" />
-                <col className="w-[12%]" />
-                <col className="w-[12%]" />
+                <col className="w-[16%]" />
+                <col className="w-[24%]" />
+                <col className="w-[14%]" />
+                <col className="w-[16%]" />
               </colgroup>
               <thead>
                 <tr className="bg-gradient-to-r from-[#064e45] via-[#087968] to-[#008577]">
-                  {["S No", "Metal", "Code", "Purity", "Description", "Status", "Actions"].map((heading) => (
+                  {["S No", "Metal", "Code", "Purity", "Status", "Actions"].map((heading) => (
                     <th key={heading} scope="col" className="whitespace-nowrap border-b border-white/15 px-5 py-4 text-[11px] font-extrabold uppercase tracking-[0.14em] text-white">{heading}</th>
                   ))}
                 </tr>
@@ -361,9 +362,6 @@ const Metals = () => {
                       </td>
                       <td className="border-b border-slate-100 px-5 py-4 text-sm font-bold tabular-nums text-emerald-800">{metal.metal_code || "—"}</td>
                       <td className="border-b border-slate-100 px-5 py-4 text-sm font-semibold tabular-nums text-slate-700">{getPuritySummary(metal) || "—"}</td>
-                      <td className="max-w-[240px] border-b border-slate-100 px-5 py-4 text-sm font-medium text-slate-500">
-                        <p className="line-clamp-2 whitespace-normal">{metal.description || "—"}</p>
-                      </td>
                       <td className="border-b border-slate-100 px-5 py-4">
                         <span className={`inline-flex rounded-full border px-3 py-1 text-[11px] font-bold ${status === "Active" ? "border-emerald-100 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-slate-100 text-slate-600"}`}>
                           {status}
