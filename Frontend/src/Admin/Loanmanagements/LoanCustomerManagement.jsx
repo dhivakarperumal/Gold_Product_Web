@@ -1,5 +1,6 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   FiCamera,
@@ -239,10 +240,14 @@ export default function LoanCustomerManagement() {
 
   useEffect(() => {
     if (!isFormOpen) return undefined;
+    const scrollContainer = document.getElementById("admin-page-scroll");
     const previousOverflow = document.body.style.overflow;
+    const previousContainerOverflow = scrollContainer?.style.overflow;
     document.body.style.overflow = "hidden";
+    if (scrollContainer) scrollContainer.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = previousOverflow;
+      if (scrollContainer) scrollContainer.style.overflow = previousContainerOverflow;
     };
   }, [isFormOpen]);
 
@@ -807,7 +812,7 @@ export default function LoanCustomerManagement() {
         </div>
       </section>
 
-      {isFormOpen && (
+      {isFormOpen && createPortal(
         <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950/55 p-3 sm:p-5" role="presentation" onMouseDown={(event) => {
           if (event.target === event.currentTarget) closeForm();
         }}>
@@ -1030,7 +1035,8 @@ export default function LoanCustomerManagement() {
               </footer>
             </form>
           </section>
-        </div>
+        </div>,
+        document.body
       )}
     </main>
   );
