@@ -239,7 +239,7 @@ export default function AllLoans() {
             <h1 className="mt-3 text-2xl font-black tracking-tight sm:text-3xl">All Loans</h1>
             <p className="mt-2 text-sm text-emerald-50/90 sm:text-base">Track customer loans, outstanding balances, repayment status, and maturity.</p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
             <button type="button" onClick={() => { setSelectedReleaseCustomerId(""); setReleaseSelectorOpen(true); }} disabled={loading} className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl border border-white/40 bg-white/10 px-4 py-3 text-sm font-extrabold text-white transition hover:bg-white/20 focus:outline-none focus:ring-4 focus:ring-white/30 disabled:cursor-not-allowed disabled:opacity-50">
               <FiCheckCircle size={17} /> Gold Release
             </button>
