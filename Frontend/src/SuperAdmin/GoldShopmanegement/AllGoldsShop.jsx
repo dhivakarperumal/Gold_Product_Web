@@ -21,7 +21,7 @@ import {
   X
 } from "lucide-react";
 import { toast } from "react-hot-toast";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import api from "../../api";
 import AddGoldShop from "./AddGoldShop";
 import { formatCurrency } from "../../utils/currency";
@@ -296,6 +296,7 @@ function ShopDetails({ shop, loading, onConfirmPayment }) {
 
 export default function AllGoldsShop() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [shops, setShops] = useState([]);
   const [plans, setPlans] = useState([]);
   const [summary, setSummary] = useState({});
@@ -307,7 +308,7 @@ export default function AllGoldsShop() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [modal, setModal] = useState(null);
+  const [modal, setModal] = useState(() => location.state?.openAddShop ? "create" : null);
   const [selectedShop, setSelectedShop] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -323,6 +324,11 @@ export default function AllGoldsShop() {
   const [paymentSubmitting, setPaymentSubmitting] = useState(false);
   const [paymentForm, setPaymentForm] = useState({ transactionId: "", paymentMethod: "", verificationRemarks: "" });
   const [subscriptionForm, setSubscriptionForm] = useState(() => ({ planId: "", duration: "monthly", startDate: today() }));
+
+  useEffect(() => {
+    if (!location.state?.openAddShop) return;
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.pathname, location.state, navigate]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);

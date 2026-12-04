@@ -9,7 +9,6 @@ import {
     FiEye,
     FiGrid,
     FiList,
-    FiLock,
     FiMail,
     FiPhone,
     FiPlus,
@@ -186,7 +185,6 @@ const Usersmanagements = () => {
     const [dateRange, setDateRange] = useState({ preset: "all", startDate: "", endDate: "" });
     const [currentPage, setCurrentPage] = useState(1);
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const [isEditing, setIsEditing] = useState(false);
     const [editUserId, setEditUserId] = useState(null);
     const [submitLoading, setSubmitLoading] = useState(false);
     const [statusUpdatingUserId, setStatusUpdatingUserId] = useState(null);
@@ -195,8 +193,6 @@ const Usersmanagements = () => {
         name: "",
         email: "",
         phone: "",
-        role: "user",
-        password: "",
     });
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -297,13 +293,6 @@ const Usersmanagements = () => {
         navigate(`/superadmin/users/${user.id}`);
     };
 
-    const openAddModal = () => {
-        setFormData({ username: "", name: "", email: "", phone: "", role: "user", password: "" });
-        setIsEditing(false);
-        setEditUserId(null);
-        setIsModalOpen(true);
-    };
-
     const openEditModal = (user) => {
         if (refreshing) return;
         setFormData({
@@ -311,19 +300,16 @@ const Usersmanagements = () => {
             name: user.name || "",
             email: user.email || "",
             phone: user.phone || "",
-            role: user.role || "user",
-            password: "",
         });
         setEditUserId(user.id);
-        setIsEditing(true);
         setIsModalOpen(true);
     };
 
     const handleSaveUser = async (event) => {
         event.preventDefault();
         if (refreshing) return;
-        if (!formData.username.trim() || !formData.email.trim() || (!isEditing && !formData.password)) {
-            toast.error("Please complete the required customer fields.");
+        if (!formData.username.trim() || !formData.email.trim()) {
+            toast.error("Username and email are required.");
             return;
         }
 
@@ -335,21 +321,15 @@ const Usersmanagements = () => {
                 name: formData.name.trim() || formData.username.trim(),
                 email: formData.email.trim(),
                 phone: formData.phone.trim(),
-                role: formData.role.toLowerCase(),
+                role: "admin",
             };
-            if (isEditing) {
-                delete payload.password;
-                await api.put(`/auth/users/${editUserId}`, payload);
-                toast.success("Customer updated successfully.");
-            } else {
-                await api.post("/auth/users", payload);
-                toast.success("Customer added successfully.");
-            }
+            await api.put(`/auth/users/${editUserId}`, payload);
+            toast.success("Shop admin updated successfully.");
             setIsModalOpen(false);
             await fetchUsers();
         } catch (error) {
             console.error("Failed to save customer:", error);
-            toast.error(error.response?.data?.message || "Could not save this customer.");
+            toast.error(error.response?.data?.message || "Could not update this shop admin.");
         } finally {
             setSubmitLoading(false);
         }
@@ -491,10 +471,10 @@ const Usersmanagements = () => {
                             </div>
                             <button
                                 type="button"
-                                onClick={openAddModal}
+                                onClick={() => navigate("/superadmin/goldshop", { state: { openAddShop: true } })}
                                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00695C] to-[#008577] px-4 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:shadow-lg"
                             >
-                                <FiPlus /> Add User
+                                <FiPlus /> Add Shop
                             </button>
                         </div>
                     </div>
@@ -621,7 +601,7 @@ const Usersmanagements = () => {
                         onSubmit={handleSaveUser}
                         role="dialog"
                         aria-modal="true"
-                        aria-labelledby="customer-modal-title"
+                        aria-labelledby="shop-admin-modal-title"
                         className="w-full max-w-2xl rounded-3xl border border-white/70 bg-white shadow-2xl shadow-slate-950/30"
                     >
                         <div className="flex items-center justify-between gap-4 rounded-t-3xl bg-gradient-to-r from-[#063E38] via-[#00695C] to-[#008577] px-5 py-5 text-white sm:px-7">
@@ -630,9 +610,9 @@ const Usersmanagements = () => {
                                     <FiUserPlus size={22} />
                                 </span>
                                 <div className="min-w-0">
-                                    <p className="text-[9px] font-extrabold uppercase tracking-[0.2em] text-emerald-100/80">Customer account</p>
-                                    <h2 id="customer-modal-title" className="mt-1 truncate text-lg font-extrabold sm:text-xl">{isEditing ? "Edit Customer" : "Add Customer"}</h2>
-                                    <p className="mt-1 text-xs text-emerald-50/80">{isEditing ? "Update profile and account access." : "Set up a customer profile and account access."}</p>
+                                    <p className="text-[9px] font-extrabold uppercase tracking-[0.2em] text-emerald-100/80">Shop admin account</p>
+                                    <h2 id="shop-admin-modal-title" className="mt-1 truncate text-lg font-extrabold sm:text-xl">Edit Shop Admin</h2>
+                                    <p className="mt-1 text-xs text-emerald-50/80">Update the shop admin profile and contact details.</p>
                                 </div>
                             </div>
                             <button type="button" onClick={() => setIsModalOpen(false)} aria-label="Close dialog" className="shrink-0 rounded-xl p-2.5 text-white/80 transition hover:bg-white/10 hover:text-white"><FiX size={19} /></button>
@@ -642,7 +622,7 @@ const Usersmanagements = () => {
                                 <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-100 text-[10px] font-black text-amber-800">01</span>
                                 <div>
                                     <h3 className="text-xs font-extrabold text-slate-800">Profile information</h3>
-                                    <p className="mt-0.5 text-[10px] text-slate-500">Enter the customer&apos;s basic details.</p>
+                                    <p className="mt-0.5 text-[10px] text-slate-500">Update the shop admin&apos;s profile information.</p>
                                 </div>
                             </div>
                             {[
@@ -669,41 +649,12 @@ const Usersmanagements = () => {
                                     </span>
                                 </label>
                             ))}
-                            <div className="min-w-0">
-                                <span className="text-xs font-semibold text-slate-600">Role</span>
-                                <CustomSelect name="role" aria-label="Role" value={formData.role} onChange={(event) => setFormData((current) => ({ ...current, role: event.target.value }))} className="mt-1.5 min-h-11 w-full rounded-xl border-slate-200 bg-slate-50/70 py-3 text-sm font-medium text-slate-800 shadow-none hover:border-slate-300 focus:border-[#008577]">
-                                    <option value="user">Customer</option>
-                                    <option value="manager">Manager</option>
-                                    <option value="dealer">Dealer</option>
-                                    <option value="admin">Admin</option>
-                                </CustomSelect>
-                            </div>
-                            {!isEditing && (
-                                <label className="block min-w-0 text-xs font-semibold text-slate-600">
-                                    <span className="flex items-center justify-between gap-2">
-                                        Password
-                                        <span className="text-[9px] font-bold uppercase tracking-wider text-amber-700">Required</span>
-                                    </span>
-                                    <span className="relative mt-1.5 block">
-                                        <FiLock aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
-                                        <input
-                                            name="password"
-                                            type="password"
-                                            required
-                                            value={formData.password}
-                                            onChange={(event) => setFormData((current) => ({ ...current, password: event.target.value }))}
-                                            className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-3 pl-10 pr-3 text-sm font-medium text-slate-800 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-[#008577] focus:bg-white focus:ring-4 focus:ring-emerald-100/70"
-                                        />
-                                    </span>
-                                    <span className="mt-1.5 block text-[10px] font-normal text-slate-400">Use a secure password for this account.</span>
-                                </label>
-                            )}
                         </div>
                         <div className="flex justify-end gap-2 rounded-b-3xl border-t border-slate-100 bg-slate-50/80 px-5 py-4 sm:px-7">
                             <button type="button" onClick={() => setIsModalOpen(false)} className="rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-xs font-bold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50">Cancel</button>
                             <button type="submit" disabled={submitLoading} className="inline-flex min-w-36 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00695C] to-[#008577] px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60">
                                 {submitLoading && <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />}
-                                {isEditing ? "Save Changes" : "Add Customer"}
+                                Save Changes
                             </button>
                         </div>
                     </form>
