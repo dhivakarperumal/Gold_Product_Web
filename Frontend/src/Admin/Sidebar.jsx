@@ -29,13 +29,15 @@ import {
   CheckCircle2,
   MessageCircle,
   ClipboardList,
-  Printer
+  Printer,
+  UsersRound
 } from "lucide-react";
 
 /* ================= NAV ITEMS ================= */
 const navItems = [
   { path: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { path: "/admin/settings/daily-gold-rate", label: "Daily Gold Rate", icon: Coins },
+  { path: "/admin/users/management", label: "User Management", icon: UsersRound },
   { path: "/admin/customer-view-products", label: "Customer View Product", icon: Eye },
 
  

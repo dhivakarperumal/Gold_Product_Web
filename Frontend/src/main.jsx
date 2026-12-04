@@ -33,6 +33,8 @@ const PaymentManagement = React.lazy(() => import("./SuperAdmin/Paymentmanegemen
 const SuperAdminUsers = React.lazy(() => import("./SuperAdmin/Usermanagements/UsersManagements.jsx"));
 const Usermanagementdetails = React.lazy(() => import("./SuperAdmin/Usermanagements/Usermanagementdetails.jsx"));
 const Users = React.lazy(() => import("./Admin/Pages/Users.jsx"));
+const UserManagement = React.lazy(() => import("./Admin/Pages/UserManagement.jsx"));
+const UserManagementDetails = React.lazy(() => import("./Admin/Pages/UserManagementDetails.jsx"));
 const Category = React.lazy(() => import("./Admin/Categery/Category.jsx"));
 const Metals = React.lazy(() => import("./Admin/Metal Type/Metals.jsx"));
 const AddProducts = React.lazy(() => import("./Admin/Products/AddProducts.jsx"));
@@ -120,6 +122,8 @@ const router = createHashRouter([
     children: [
       { index: true, element: <Dashboard /> },
       { path: "users/all", element: <Users /> },
+      { path: "users/management", element: <UserManagement /> },
+      { path: "users/management/details", element: <UserManagementDetails /> },
       { path: "billings", element: <BillingManagement /> },
       { path: "loans/customermanagement", element: <LoanCustomerManagement /> },
       { path: "loans/customers/:id", element: <LoanCustomerDetails /> },

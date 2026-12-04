@@ -726,9 +726,9 @@ async function completeSubscriptionOrder(orderId, payment, ownerUserId = null) {
       [order.owner_user_id, order.gold_shop_id]
     );
     await connection.execute(
-      `UPDATE users SET status = 'active', updated_at = CURRENT_TIMESTAMP
+      `UPDATE users SET status = 'active', updated_by = ?, updated_at = CURRENT_TIMESTAMP
        WHERE user_id = ? AND status = 'inactive'`,
-      [order.owner_user_id]
+      [order.owner_user_id, order.owner_user_id]
     );
     await connection.execute(
       `INSERT INTO gold_shop_activity_logs (gold_shop_id, actor_id, action, details)

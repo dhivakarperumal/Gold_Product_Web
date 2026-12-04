@@ -697,7 +697,9 @@ async function createLoanCustomer(customer, username, password = customer.mobile
         phone: customer.mobile,
         password,
         status: 'Active',
-        role: 'user'
+        role: 'user',
+        createdBy: createdByUserId,
+        updatedBy: createdByUserId
       });
     const customerCode = await generateEntityCode('customer', createdByUserId, connection);
     const fields = ['user_id', 'created_by', 'updated_by', ...Object.keys(customer)];

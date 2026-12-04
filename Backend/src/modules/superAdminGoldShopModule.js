@@ -1094,14 +1094,14 @@ async function updateGoldShopStatus(id, status, actorId, actorUserId = actorId) 
         [actorId, subscription.id]
       );
       await connection.execute(
-        "UPDATE users SET status = 'active', updated_at = CURRENT_TIMESTAMP WHERE user_id = ?",
-        [shop.owner_user_id]
+        "UPDATE users SET status = 'active', updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?",
+        [actorUserId, shop.owner_user_id]
       );
     }
     if (shop.owner_user_id && ['inactive', 'suspended'].includes(status)) {
       await connection.execute(
-        "UPDATE users SET status = 'inactive', updated_at = CURRENT_TIMESTAMP WHERE user_id = ?",
-        [shop.owner_user_id]
+        "UPDATE users SET status = 'inactive', updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?",
+        [actorUserId, shop.owner_user_id]
       );
     }
     await logActivity(connection, id, actorId, 'shop.status_changed', { status });
@@ -1156,9 +1156,12 @@ async function approveGoldShop(id, actorId, actorUserId = actorId) {
         const ownerUserUuid = crypto.randomUUID();
         await connection.execute(
           `INSERT INTO users
-           (user_id, username, name, email, phone, gold_shop_id, password_hash, role, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'admin', 'active')`,
-          [ownerUserUuid, pending.username, shop.owner_name, normalizedEmail, shop.mobile, id, pending.password_hash]
+           (user_id, username, name, email, phone, gold_shop_id, password_hash, role, status, created_by, updated_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'admin', 'active', ?, ?)`,
+          [
+            ownerUserUuid, pending.username, shop.owner_name, normalizedEmail, shop.mobile,
+            id, pending.password_hash, actorUserId, actorUserId
+          ]
         );
         ownerUserId = ownerUserUuid;
         credentials = { identifier: normalizedEmail };
@@ -1175,9 +1178,12 @@ async function approveGoldShop(id, actorId, actorUserId = actorId) {
         const ownerUserUuid = crypto.randomUUID();
         await connection.execute(
           `INSERT INTO users
-           (user_id, username, name, email, phone, gold_shop_id, password_hash, role, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'admin', 'active')`,
-          [ownerUserUuid, shop.owner_name, shop.owner_name, normalizedEmail, shop.mobile, id, passwordHash]
+           (user_id, username, name, email, phone, gold_shop_id, password_hash, role, status, created_by, updated_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'admin', 'active', ?, ?)`,
+          [
+            ownerUserUuid, shop.owner_name, shop.owner_name, normalizedEmail, shop.mobile,
+            id, passwordHash, actorUserId, actorUserId
+          ]
         );
         ownerUserId = ownerUserUuid;
         credentials = { identifier: normalizedEmail, temporaryPassword };
@@ -1191,8 +1197,8 @@ async function approveGoldShop(id, actorId, actorUserId = actorId) {
         throw new GoldShopError(409, 'The linked shop admin account no longer exists');
       }
       await connection.execute(
-        "UPDATE users SET role='admin', status='active', gold_shop_id=?, updated_at=CURRENT_TIMESTAMP WHERE user_id=?",
-        [id, ownerUserId]
+        "UPDATE users SET role='admin', status='active', gold_shop_id=?, updated_by=?, updated_at=CURRENT_TIMESTAMP WHERE user_id=?",
+        [id, actorUserId, ownerUserId]
       );
     }
     await connection.execute('DELETE FROM gold_shop_pending_credentials WHERE gold_shop_id = ?', [id]);

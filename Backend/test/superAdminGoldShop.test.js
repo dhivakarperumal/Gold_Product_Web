@@ -713,7 +713,8 @@ test('approves an existing shop account by user_id and links its gold_shop_id', 
       }
       if (sql.includes("SET role='admin', status='active', gold_shop_id=?")) {
         state.linkedShopId = values[0];
-        assert.equal(values[1], ownerUserId);
+        assert.equal(values[1], 'admin-user-uuid');
+        assert.equal(values[2], ownerUserId);
         return [{ affectedRows: 1 }, []];
       }
       if (sql.includes("SET approval_status='approved'")) {
