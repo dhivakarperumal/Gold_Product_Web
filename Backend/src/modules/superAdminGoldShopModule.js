@@ -18,7 +18,8 @@ const PRICE_COLUMNS = {
   monthly: 'monthly_price',
   quarterly: 'quarterly_price',
   half_yearly: 'half_yearly_price',
-  yearly: 'yearly_price'
+  yearly: 'yearly_price',
+  days: 'days_price'
 };
 let expiryCheckPromise = null;
 let subscriptionExpiryTimer = null;
@@ -42,14 +43,23 @@ class GoldShopError extends Error {
   }
 }
 
-function calculateEndDate(startDate, duration) {
-  const months = DURATION_MONTHS[duration];
-  if (!months) throw new GoldShopError(400, 'Subscription duration is invalid');
-
+function calculateEndDate(startDate, duration, durationDays = null) {
   const parts = dateParts(startDate);
   if (!parts) throw new GoldShopError(400, 'Subscription start date is invalid');
   const [year, month, day] = parts;
   const start = new Date(Date.UTC(year, month - 1, day));
+  if (duration === 'days') {
+    if (!Number.isSafeInteger(Number(durationDays)) || Number(durationDays) < 1) {
+      throw new GoldShopError(400, 'Subscription duration in days is invalid');
+    }
+    start.setUTCDate(start.getUTCDate() + Number(durationDays));
+    if (!Number.isFinite(start.getTime()) || start.getUTCFullYear() > 9999) {
+      throw new GoldShopError(409, 'The subscription period is too long');
+    }
+    return start.toISOString().slice(0, 10);
+  }
+  const months = DURATION_MONTHS[duration];
+  if (!months) throw new GoldShopError(400, 'Subscription duration is invalid');
   const targetMonth = start.getUTCMonth() + months;
   const target = new Date(Date.UTC(start.getUTCFullYear(), targetMonth, 1));
   const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
@@ -60,6 +70,10 @@ function calculateEndDate(startDate, duration) {
 function getPlanPrice(plan, duration) {
   const column = PRICE_COLUMNS[duration];
   if (!column) throw new GoldShopError(400, 'Subscription duration is invalid');
+  if (duration === 'days'
+    && (!Number.isSafeInteger(Number(plan.duration_days)) || Number(plan.duration_days) < 1)) {
+    throw new GoldShopError(409, `The ${plan.plan_name} day duration is not configured`);
+  }
   const amount = Number(plan[column]);
   if (!Number.isFinite(amount) || amount <= 0) {
     throw new GoldShopError(409, `The ${plan.plan_name} ${duration} price is not configured`);
@@ -321,7 +335,8 @@ async function initializeSuperAdminGoldShopModule() {
       id INT UNSIGNED NOT NULL AUTO_INCREMENT,
       gold_shop_id INT UNSIGNED NOT NULL,
       plan_id INT UNSIGNED NOT NULL,
-      duration ENUM('monthly', 'quarterly', 'half_yearly', 'yearly') NOT NULL,
+      duration ENUM('monthly', 'quarterly', 'half_yearly', 'yearly', 'days') NOT NULL,
+      duration_days INT UNSIGNED NULL,
       amount DECIMAL(10, 2) NOT NULL,
       start_date DATE NOT NULL,
       end_date DATE NOT NULL,
@@ -347,13 +362,14 @@ async function initializeSuperAdminGoldShopModule() {
   const [subscriptionColumns] = await pool.execute(
     `SELECT COLUMN_NAME FROM information_schema.COLUMNS
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'subscriptions'
-       AND COLUMN_NAME IN ('trial_days', 'trial_start_date', 'trial_end_date')`
+       AND COLUMN_NAME IN ('trial_days', 'trial_start_date', 'trial_end_date', 'duration_days')`
   );
   const existingSubscriptionColumns = new Set(subscriptionColumns.map((column) => column.COLUMN_NAME));
   for (const [column, definition] of [
     ['trial_days', 'INT UNSIGNED NOT NULL DEFAULT 0'],
     ['trial_start_date', 'DATE NULL'],
-    ['trial_end_date', 'DATE NULL']
+    ['trial_end_date', 'DATE NULL'],
+    ['duration_days', 'INT UNSIGNED NULL']
   ]) {
     if (!existingSubscriptionColumns.has(column)) {
       await pool.query(`ALTER TABLE subscriptions ADD COLUMN ${column} ${definition}`);
@@ -439,7 +455,8 @@ async function initializeSuperAdminGoldShopModule() {
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
       gold_shop_id INT UNSIGNED NOT NULL,
       plan_id INT UNSIGNED NOT NULL,
-      duration ENUM('monthly', 'quarterly', 'half_yearly', 'yearly') NOT NULL,
+      duration ENUM('monthly', 'quarterly', 'half_yearly', 'yearly', 'days') NOT NULL,
+      duration_days INT UNSIGNED NULL,
       amount DECIMAL(10, 2) NOT NULL,
       razorpay_order_id VARCHAR(64) NOT NULL,
       razorpay_payment_id VARCHAR(64) NULL,
@@ -456,6 +473,22 @@ async function initializeSuperAdminGoldShopModule() {
       CONSTRAINT fk_gold_shop_subscription_orders_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
     ) ENGINE=InnoDB
   `);
+  const [orderDurationColumns] = await pool.execute(
+    "SHOW COLUMNS FROM gold_shop_subscription_orders LIKE 'duration'"
+  );
+  if (orderDurationColumns.length && !String(orderDurationColumns[0].Type || '').includes('days')) {
+    await pool.query(
+      "ALTER TABLE gold_shop_subscription_orders MODIFY COLUMN duration ENUM('monthly','quarterly','half_yearly','yearly','days') NOT NULL"
+    );
+  }
+  const [orderColumns] = await pool.execute(
+    `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'gold_shop_subscription_orders'
+       AND COLUMN_NAME = 'duration_days'`
+  );
+  if (!orderColumns.length) {
+    await pool.query('ALTER TABLE gold_shop_subscription_orders ADD COLUMN duration_days INT UNSIGNED NULL');
+  }
   await pool.query(`
     CREATE TABLE IF NOT EXISTS razorpay_subscription_plans (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -701,7 +734,7 @@ async function listGoldShops({ search, status, planId, page, pageSize }) {
   const [shops] = await pool.execute(
     `SELECT gs.id, gs.shop_uuid, gs.shop_code, gs.shop_name, gs.owner_name, gs.mobile,
             gs.email, gs.city, gs.district, gs.state, gs.status, gs.approval_status, gs.max_branches, gs.max_staff,
-            gs.approved_at, gs.created_at, sub.id AS subscription_id, sub.duration, sub.amount,
+            gs.approved_at, gs.created_at, sub.id AS subscription_id, sub.duration, sub.duration_days, sub.amount,
             sub.start_date, sub.end_date, sub.end_date AS subscription_expiry,
             sub.trial_days, sub.trial_start_date, sub.trial_end_date,
             DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS database_date,
@@ -762,7 +795,7 @@ async function listGoldShops({ search, status, planId, page, pageSize }) {
 async function getSubscriptionPlans() {
   const [plans] = await pool.execute(
     `SELECT id, plan_name, monthly_price, quarterly_price, half_yearly_price, yearly_price,
-            free_trial_days,
+            duration_days, days_price, free_trial_days,
             max_branches, max_staff, features, status
      FROM subscription_plans WHERE status = 'active' ORDER BY id`
   );
@@ -772,6 +805,8 @@ async function getSubscriptionPlans() {
     quarterly_price: Number(plan.quarterly_price),
     half_yearly_price: Number(plan.half_yearly_price || plan.quarterly_price),
     yearly_price: Number(plan.yearly_price),
+    duration_days: plan.duration_days == null ? null : Number(plan.duration_days),
+    days_price: plan.days_price == null ? null : Number(plan.days_price),
     features: typeof plan.features === 'string' ? JSON.parse(plan.features) : (plan.features || [])
   }));
 }
@@ -782,7 +817,7 @@ async function getGoldShopDetails(id) {
     `SELECT gs.*, owner.user_id AS owner_user_uuid,
             owner.username AS owner_username, owner.email AS owner_email,
             creator.username AS created_by_name, updater.username AS updated_by_name,
-            sub.id AS current_subscription_id, sub.plan_id, sp.plan_name, sub.duration,
+            sub.id AS current_subscription_id, sub.plan_id, sp.plan_name, sub.duration, sub.duration_days,
             sub.amount AS subscription_amount, sub.start_date, sub.end_date,
             sub.trial_days, sub.trial_start_date, sub.trial_end_date,
             DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS database_date,
@@ -798,7 +833,7 @@ async function getGoldShopDetails(id) {
   );
   if (!shops[0]) return null;
   const [subscriptions] = await pool.execute(
-    `SELECT sub.id, sub.plan_id, sp.plan_name, sub.duration, sub.amount,
+    `SELECT sub.id, sub.plan_id, sp.plan_name, sub.duration, sub.duration_days, sub.amount,
             sub.start_date, sub.end_date, sub.payment_status, sub.subscription_status,
             sub.created_at, creator.username AS created_by_name
      FROM subscriptions sub
@@ -967,27 +1002,28 @@ function calculatePaidStartDate(startDate, trialDays) {
 async function insertSubscription(connection, shopId, input, actorId, applyPlanTrial = false) {
   const [plans] = await connection.execute(
     `SELECT id, plan_name, monthly_price, quarterly_price, half_yearly_price, yearly_price,
-            free_trial_days
+            duration_days, days_price, free_trial_days
      FROM subscription_plans WHERE id = ? AND status = 'active' FOR UPDATE`,
     [input.plan_id]
   );
   const plan = plans[0];
   if (!plan) throw new GoldShopError(400, 'Select an active subscription plan');
   const amount = getPlanPrice(plan, input.duration);
+  const durationDays = input.duration === 'days' ? Number(plan.duration_days) : null;
   const trialDays = applyPlanTrial ? Number(plan.free_trial_days || 0) : 0;
   const trialEndDate = trialDays ? calculateTrialEndDate(input.start_date, trialDays) : null;
   const paidStartDate = calculatePaidStartDate(input.start_date, trialDays);
-  const endDate = input.end_date || calculateEndDate(paidStartDate, input.duration);
+  const endDate = input.end_date || calculateEndDate(paidStartDate, input.duration, durationDays);
   if (!dateParts(endDate) || endDate <= paidStartDate) {
     throw new GoldShopError(400, 'Subscription end date must be after its paid start date');
   }
   const [subscriptionResult] = await connection.execute(
     `INSERT INTO subscriptions
-       (gold_shop_id, plan_id, duration, amount, start_date, end_date,
+       (gold_shop_id, plan_id, duration, duration_days, amount, start_date, end_date,
         trial_days, trial_start_date, trial_end_date,
         payment_status, subscription_status, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
-    [shopId, plan.id, input.duration, amount, paidStartDate, endDate,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+    [shopId, plan.id, input.duration, durationDays, amount, paidStartDate, endDate,
       trialDays, trialDays ? input.start_date : null, trialEndDate,
       trialDays ? 'active' : 'pending', actorId, actorId]
   );
@@ -1000,6 +1036,7 @@ async function insertSubscription(connection, shopId, input, actorId, applyPlanT
   await logActivity(connection, shopId, actorId, 'subscription.created', {
     plan_id: plan.id,
     duration: input.duration,
+    duration_days: durationDays,
     amount,
     start_date: paidStartDate,
     end_date: endDate,

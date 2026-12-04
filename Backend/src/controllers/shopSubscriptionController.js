@@ -15,7 +15,8 @@ const {
 } = require('../services/razorpayClient');
 const crypto = require('node:crypto');
 
-const DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly']);
+const ORDER_DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly', 'days']);
+const RECURRING_DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly']);
 
 function handleSubscriptionError(error, res, next) {
   if (error instanceof ShopSubscriptionError
@@ -49,7 +50,7 @@ async function postOrder(req, res, next) {
   if (!Number.isSafeInteger(planId) || planId < 1) {
     return res.status(400).json({ message: 'Select a valid subscription plan.' });
   }
-  if (!DURATIONS.has(duration)) {
+  if (!ORDER_DURATIONS.has(duration)) {
     return res.status(400).json({ message: 'Select a valid subscription duration.' });
   }
   try {
@@ -68,7 +69,7 @@ async function postRecurring(req, res, next) {
   if (!Number.isSafeInteger(planId) || planId < 1) {
     return res.status(400).json({ message: 'Select a valid subscription plan.' });
   }
-  if (!DURATIONS.has(duration)) {
+  if (!RECURRING_DURATIONS.has(duration)) {
     return res.status(400).json({ message: 'Select a valid subscription duration.' });
   }
   try {

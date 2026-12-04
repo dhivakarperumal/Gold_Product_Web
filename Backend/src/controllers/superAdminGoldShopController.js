@@ -25,7 +25,7 @@ const {
 } = require('../middleware/goldShopDocumentUpload');
 
 const SHOP_STATUSES = new Set(['active', 'inactive', 'pending', 'suspended']);
-const DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly']);
+const DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly', 'days']);
 const PAYMENT_METHODS = new Map([
   ['upi', 'UPI'],
   ['cash', 'Cash']
@@ -117,7 +117,7 @@ function validateSubscription(body) {
   const startDate = String(body.startDate || '').trim();
   const endDate = String(body.endDate || '').trim();
   if (!positiveId(planId)) return { error: 'Select a valid subscription plan' };
-  if (!DURATIONS.has(duration)) return { error: 'Subscription duration must be monthly, quarterly, half-yearly, or yearly' };
+  if (!DURATIONS.has(duration)) return { error: 'Select a valid subscription duration' };
   if (!DATE_PATTERN.test(startDate) || !isValidDate(startDate)) {
     return { error: 'Enter a valid subscription start date' };
   }
@@ -188,6 +188,7 @@ function validateShop(body, { creating = false } = {}) {
   if (gstNumber && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstNumber)) {
     return { error: 'Enter a valid 15-character GSTIN' };
   }
+  if (creating && !pincode) return { error: 'Pincode is required' };
   if (pincode && !/^[1-9]\d{5}$/.test(pincode)) {
     return { error: 'Pincode must be a valid 6-digit Indian postal code' };
   }
@@ -269,7 +270,9 @@ async function getRegistrationPlans(req, res, next) {
         monthly_price: plan.monthly_price,
         quarterly_price: plan.quarterly_price,
         half_yearly_price: plan.half_yearly_price,
-        yearly_price: plan.yearly_price
+        yearly_price: plan.yearly_price,
+        duration_days: plan.duration_days,
+        days_price: plan.days_price
       }))
     });
   } catch (error) {

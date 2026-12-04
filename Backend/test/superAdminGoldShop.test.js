@@ -46,6 +46,7 @@ test('calculates subscription expiry with month-end clamping', () => {
   assert.equal(calculateEndDate('2024-01-31', 'monthly'), '2024-02-29');
   assert.equal(calculateEndDate('2023-11-30', 'quarterly'), '2024-02-29');
   assert.equal(calculateEndDate('2024-02-29', 'yearly'), '2025-02-28');
+  assert.equal(calculateEndDate('2024-02-29', 'days', 15), '2024-03-15');
 });
 
 test('rejects invalid subscription dates without throwing', () => {
@@ -169,6 +170,12 @@ test('uses the database plan price for the selected duration', () => {
     yearly_price: '8400.00',
     amount: 1
   }, 'quarterly'), 2100);
+  assert.equal(getPlanPrice({
+    plan_name: 'Day Plan',
+    duration_days: 15,
+    days_price: '75.00'
+  }, 'days'), 75);
+  assert.throws(() => getPlanPrice({ plan_name: 'Day Plan', days_price: 75 }, 'days'), /duration is not configured/);
   assert.throws(() => getPlanPrice({ plan_name: 'Basic', monthly_price: 0 }, 'monthly'), /not configured/);
 });
 
@@ -205,6 +212,15 @@ test('validates required shop identity and normalizes contact details', () => {
   assert.equal(result.shop.district, 'Chennai');
   assert.equal(result.shop.gst_number, '33ABCDE1234F1Z5');
   assert.equal(result.shop.pincode, '600001');
+  assert.equal(validateShop({
+    shopName: 'Gold House',
+    ownerName: 'A Owner',
+    mobile: '9876543210',
+    aadhaarNumber: '123456789012',
+    ...validLocation,
+    maxBranches: 1,
+    maxStaff: 1
+  }, { creating: true }).error, 'Pincode is required');
   assert.equal(validateShop({
     shopName: 'Gold House',
     ownerName: 'A Owner',
@@ -294,6 +310,7 @@ test('validates required shop identity and normalizes contact details', () => {
     mobile: '9876543210',
     aadhaarNumber: '123456789012',
     ...validLocation,
+    pincode: '600001',
     maxBranches: 1,
     maxStaff: 1,
     status: 'suspended'
@@ -336,6 +353,7 @@ test('public shop registration creates a pending application without an admin ac
           city: 'Chennai',
           district: 'Chennai',
           state: 'Tamil Nadu',
+          pincode: '600001',
           maxBranches: 99,
           maxStaff: 99,
           notes: 'should not be stored',
@@ -391,7 +409,6 @@ test('accepts a manually selected subscription end date only after the start dat
     startDate: '2024-01-31',
     endDate: '2024-03-15'
   });
-
   assert.deepEqual(result.subscription, {
     plan_id: 1,
     duration: 'monthly',
@@ -410,6 +427,18 @@ test('accepts a manually selected subscription end date only after the start dat
     startDate: '2024-01-31',
     endDate: '2024-01-31'
   }).error, 'Subscription end date must be after its start date');
+});
+
+test('accepts days as a subscription duration', () => {
+  assert.deepEqual(validateSubscription({
+    planId: 1,
+    duration: 'days',
+    startDate: '2024-01-31'
+  }).subscription, {
+    plan_id: 1,
+    duration: 'days',
+    start_date: '2024-01-31'
+  });
 });
 
 test('stores the manually selected end date for a shop subscription', async (context) => {
@@ -454,7 +483,53 @@ test('stores the manually selected end date for a shop subscription', async (con
     end_date: '2024-03-15'
   }, 4);
 
-  assert.equal(subscriptionInsertValues[5], '2024-03-15');
+  assert.equal(subscriptionInsertValues[6], '2024-03-15');
+});
+
+test('stores the configured day count, price, and expiry for a day-term subscription', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const originalExecute = pool.execute;
+  let subscriptionInsertValues;
+  pool.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    execute: async (sql, values = []) => {
+      if (sql.includes('SELECT id FROM gold_shops')) return [[{ id: 7 }], []];
+      if (sql.includes('FROM subscription_plans WHERE id')) {
+        return [[{
+          id: 1,
+          plan_name: 'Day Plan',
+          duration_days: 15,
+          days_price: 75,
+          free_trial_days: 0
+        }], []];
+      }
+      if (sql.includes('INSERT INTO subscriptions')) {
+        subscriptionInsertValues = values;
+        return [{ insertId: 20 }, []];
+      }
+      return [{ affectedRows: 1, insertId: 21 }, []];
+    }
+  });
+  pool.execute = async () => [[], []];
+  context.after(() => {
+    pool.getConnection = originalGetConnection;
+    pool.execute = originalExecute;
+  });
+
+  await goldShopModule.addSubscription(7, {
+    plan_id: 1,
+    duration: 'days',
+    start_date: '2024-01-31'
+  }, 4);
+
+  assert.equal(subscriptionInsertValues[2], 'days');
+  assert.equal(subscriptionInsertValues[3], 15);
+  assert.equal(subscriptionInsertValues[4], 75);
+  assert.equal(subscriptionInsertValues[5], '2024-01-31');
+  assert.equal(subscriptionInsertValues[6], '2024-02-15');
 });
 
 test('allows an optional transaction reference and requires a supported method for manual payment confirmation', () => {

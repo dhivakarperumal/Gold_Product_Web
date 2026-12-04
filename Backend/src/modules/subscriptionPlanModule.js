@@ -341,13 +341,13 @@ async function createSubscriptionPlan(input, actorId) {
     const [result] = await connection.execute(
       `INSERT INTO subscription_plans
        (plan_uuid, plan_name, plan_code, description, monthly_price, quarterly_price,
-        half_yearly_price, yearly_price, setup_fee, free_trial_days, max_branches,
+        half_yearly_price, yearly_price, duration_days, days_price, setup_fee, free_trial_days, max_branches,
         max_staff, max_users, max_products, max_monthly_invoices, features,
         grace_period_days, is_featured, display_order, status, created_by, updated_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [crypto.randomUUID(), plan.plan_name, plan.plan_code, plan.description,
         plan.monthly_price, plan.quarterly_price, plan.half_yearly_price, plan.yearly_price,
-        plan.setup_fee, plan.free_trial_days, plan.max_branches, plan.max_staff, plan.max_users,
+        plan.duration_days, plan.days_price, plan.setup_fee, plan.free_trial_days, plan.max_branches, plan.max_staff, plan.max_users,
         plan.max_products, plan.max_monthly_invoices, JSON.stringify(plan.features),
         plan.grace_period_days, plan.is_featured, plan.display_order, plan.status, actorId, actorId]
     );
@@ -377,12 +377,13 @@ async function updateSubscriptionPlan(id, input, actorId) {
     if (duplicate.length) throw new SubscriptionPlanError(409, 'Plan name or plan code already exists');
     await connection.execute(
       `UPDATE subscription_plans SET plan_name=?, plan_code=?, description=?,
-       monthly_price=?, quarterly_price=?, half_yearly_price=?, yearly_price=?,
+       monthly_price=?, quarterly_price=?, half_yearly_price=?, yearly_price=?, duration_days=?, days_price=?,
        setup_fee=?, free_trial_days=?, max_branches=?, max_staff=?, max_users=?,
        max_products=?, max_monthly_invoices=?, features=?, grace_period_days=?,
        is_featured=?, display_order=?, status=?, updated_by=? WHERE id=?`,
       [plan.plan_name, plan.plan_code, plan.description, plan.monthly_price,
-        plan.quarterly_price, plan.half_yearly_price, plan.yearly_price, plan.setup_fee,
+        plan.quarterly_price, plan.half_yearly_price, plan.yearly_price, plan.duration_days,
+        plan.days_price, plan.setup_fee,
         plan.free_trial_days, plan.max_branches, plan.max_staff, plan.max_users,
         plan.max_products, plan.max_monthly_invoices, JSON.stringify(plan.features),
         plan.grace_period_days, plan.is_featured, plan.display_order, plan.status, actorId, id]
@@ -426,13 +427,13 @@ async function duplicateSubscriptionPlan(id, actorId) {
     const [result] = await connection.execute(
       `INSERT INTO subscription_plans
        (plan_uuid, plan_name, plan_code, description, monthly_price, quarterly_price,
-        half_yearly_price, yearly_price, setup_fee, free_trial_days, max_branches,
+        half_yearly_price, yearly_price, duration_days, days_price, setup_fee, free_trial_days, max_branches,
         max_staff, max_users, max_products, max_monthly_invoices, features,
         grace_period_days, is_featured, display_order, status, created_by, updated_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'inactive', ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'inactive', ?, ?)`,
       [crypto.randomUUID(), duplicateName, duplicateCode, source.description,
         source.monthly_price, source.quarterly_price, source.half_yearly_price, source.yearly_price,
-        source.setup_fee, source.free_trial_days, source.max_branches, source.max_staff,
+        source.duration_days, source.days_price, source.setup_fee, source.free_trial_days, source.max_branches, source.max_staff,
         source.max_users, source.max_products, source.max_monthly_invoices,
         JSON.stringify(source.features), source.grace_period_days, source.is_featured,
         source.display_order + 1, actorId, actorId]

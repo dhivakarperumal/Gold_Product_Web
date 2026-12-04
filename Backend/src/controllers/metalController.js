@@ -14,14 +14,28 @@ const VALID_STATUSES = new Set(['Active', 'Inactive']);
 
 function normalizeMetal(body) {
   const name = String(body.name || '').trim();
-  const purity = String(body.purity || '').trim();
+  const rawPurityOptions = Array.isArray(body.purityOptions)
+    ? body.purityOptions
+    : (body.purity ? [{ purity: body.purity, price: '' }] : []);
+  const purityOptions = [];
   const description = String(body.description || '').trim();
   const image = body.image == null || body.image === '' ? null : String(body.image);
   const status = body.status == null || body.status === '' ? 'Active' : String(body.status).trim();
 
   if (!name) return { error: 'Metal name is required' };
-  if (name.length > 100 || purity.length > 50) {
-    return { error: 'Metal name or purity is too long' };
+  if (name.length > 100 || rawPurityOptions.length > 50) {
+    return { error: 'Metal name is too long or there are too many purity options' };
+  }
+  for (const option of rawPurityOptions) {
+    const purity = String(option?.purity || '').trim();
+    const rawPrice = option?.price == null ? '' : String(option.price).trim();
+    if (!purity && !rawPrice) continue;
+    if (!purity) return { error: 'Enter a purity for each price' };
+    if (purity.length > 50) return { error: 'Purity must be 50 characters or fewer' };
+    if (rawPrice && (!Number.isFinite(Number(rawPrice)) || Number(rawPrice) < 0)) {
+      return { error: 'Purity price must be a non-negative number' };
+    }
+    purityOptions.push({ purity, price: rawPrice ? Number(rawPrice) : null });
   }
   if (image && !(
     /^\/uploads\/metals\/[0-9a-f-]{36}\.(?:png|jpg)$/i.test(image)
@@ -32,7 +46,16 @@ function normalizeMetal(body) {
   if (!VALID_STATUSES.has(status)) {
     return { error: 'Status must be Active or Inactive' };
   }
-  return { metal: { name, purity, description, image, status } };
+  return {
+    metal: {
+      name,
+      purity: purityOptions[0]?.purity || '',
+      purityOptions,
+      description,
+      image,
+      status
+    }
+  };
 }
 
 async function getMetals(req, res, next) {

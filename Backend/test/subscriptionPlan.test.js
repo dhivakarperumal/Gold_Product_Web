@@ -29,6 +29,44 @@ test('normalizes plan values and preserves independent prices', () => {
   assert.equal(plan.features.salesBilling, true);
 });
 
+test('normalizes an optional custom day term and requires its duration and price together', () => {
+  const plan = normalizePlan({
+    planName: 'Day Plan',
+    monthlyPrice: 100,
+    quarterlyPrice: 300,
+    halfYearlyPrice: 600,
+    yearlyPrice: 1200,
+    durationDays: 15,
+    daysPrice: 75
+  });
+  assert.equal(plan.duration_days, 15);
+  assert.equal(plan.days_price, 75);
+
+  assert.throws(
+    () => normalizePlan({
+      planName: 'Incomplete Day Plan',
+      monthlyPrice: 100,
+      quarterlyPrice: 300,
+      halfYearlyPrice: 600,
+      yearlyPrice: 1200,
+      durationDays: 15
+    }),
+    /must both be provided/
+  );
+  assert.throws(
+    () => normalizePlan({
+      planName: 'Invalid Day Plan',
+      monthlyPrice: 100,
+      quarterlyPrice: 300,
+      halfYearlyPrice: 600,
+      yearlyPrice: 1200,
+      durationDays: 0,
+      daysPrice: 75
+    }),
+    /whole number between/
+  );
+});
+
 test('rejects negative prices', () => {
   assert.throws(
     () => normalizePlan({

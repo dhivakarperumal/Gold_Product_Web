@@ -42,7 +42,7 @@ function addCalendarDay(dateValue) {
   return date.toISOString().slice(0, 10);
 }
 
-function calculatePaidSubscriptionPeriod(today, activeTrialEndDate, duration) {
+function calculatePaidSubscriptionPeriod(today, activeTrialEndDate, duration, durationDays = null) {
   const trialEndDate = activeTrialEndDate && activeTrialEndDate >= today
     ? activeTrialEndDate
     : null;
@@ -52,7 +52,7 @@ function calculatePaidSubscriptionPeriod(today, activeTrialEndDate, duration) {
   const startDate = trialEndDate ? addCalendarDay(trialEndDate) : today;
   return {
     startDate,
-    endDate: calculateEndDate(startDate, duration),
+    endDate: calculateEndDate(startDate, duration, durationDays),
     trialDays,
     trialStartDate: trialEndDate ? today : null,
     trialEndDate
@@ -230,7 +230,7 @@ async function getAccountPlanForOwner(userId) {
 async function listAvailableSubscriptionPlans() {
   const [plans] = await pool.execute(
     `SELECT id, plan_name, monthly_price, quarterly_price, half_yearly_price,
-            yearly_price, free_trial_days
+            yearly_price, duration_days, days_price, free_trial_days
      FROM subscription_plans WHERE status = 'active' ORDER BY display_order, plan_name`
   );
   return plans.map((plan) => ({
@@ -239,6 +239,8 @@ async function listAvailableSubscriptionPlans() {
     quarterly_price: Number(plan.quarterly_price),
     half_yearly_price: Number(plan.half_yearly_price || plan.quarterly_price),
     yearly_price: Number(plan.yearly_price),
+    duration_days: plan.duration_days == null ? null : Number(plan.duration_days),
+    days_price: plan.days_price == null ? null : Number(plan.days_price),
     free_trial_days: Number(plan.free_trial_days || 0)
   }));
 }
@@ -263,7 +265,7 @@ async function createSubscriptionOrder(user, planId, duration) {
     const shop = await getShopForOwner(connection, user);
     const [plans] = await connection.execute(
       `SELECT id, plan_name, monthly_price, quarterly_price, half_yearly_price,
-              yearly_price
+              yearly_price, duration_days, days_price
        FROM subscription_plans WHERE id = ? AND status = 'active' FOR UPDATE`,
       [planId]
     );
@@ -271,6 +273,7 @@ async function createSubscriptionOrder(user, planId, duration) {
     if (!plan) throw new ShopSubscriptionError(400, 'Select an active subscription plan.');
 
     const amount = getPlanPrice(plan, duration);
+    const durationDays = duration === 'days' ? Number(plan.duration_days) : null;
     const paise = amountInPaise(amount);
     const { keyId } = razorpayCredentials();
     const order = await createRazorpayOrder({
@@ -286,9 +289,9 @@ async function createSubscriptionOrder(user, planId, duration) {
 
     await connection.execute(
       `INSERT INTO gold_shop_subscription_orders
-         (gold_shop_id, plan_id, duration, amount, razorpay_order_id, created_by)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [shop.id, plan.id, duration, amount, order.id, user.id]
+         (gold_shop_id, plan_id, duration, duration_days, amount, razorpay_order_id, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [shop.id, plan.id, duration, durationDays, amount, order.id, user.id]
     );
     await connection.execute(
       `INSERT INTO gold_shop_activity_logs (gold_shop_id, actor_id, action, details)
@@ -694,15 +697,17 @@ async function completeSubscriptionOrder(orderId, payment, ownerUserId = null) {
     const period = calculatePaidSubscriptionPeriod(
       dateRows[0]?.today,
       activeTrials[0]?.trial_end_date,
-      order.duration
+      order.duration,
+      order.duration_days == null ? null : Number(order.duration_days)
     );
     const [subscriptionResult] = await connection.execute(
       `INSERT INTO subscriptions
-         (gold_shop_id, plan_id, duration, amount, start_date, end_date,
+         (gold_shop_id, plan_id, duration, duration_days, amount, start_date, end_date,
           trial_days, trial_start_date, trial_end_date, payment_status,
           subscription_status, created_by, updated_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid', 'active', ?, ?)`,
-      [order.gold_shop_id, order.plan_id, order.duration, order.amount,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid', 'active', ?, ?)`,
+      [order.gold_shop_id, order.plan_id, order.duration,
+        order.duration_days == null ? null : Number(order.duration_days), order.amount,
         period.startDate, period.endDate, period.trialDays,
         period.trialStartDate, period.trialEndDate, order.created_by, order.created_by]
     );

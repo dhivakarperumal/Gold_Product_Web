@@ -1,7 +1,7 @@
 const { pool } = require('../config/db');
 const { generateEntityCode } = require('./codeGenerationModule');
 
-const METAL_COLUMNS = 'm.id, m.metal_code, m.name, m.purity, m.description, m.image, m.status, m.created_at, m.updated_at';
+const METAL_COLUMNS = 'm.id, m.metal_code, m.name, m.purity, m.purity_options, m.description, m.image, m.status, m.created_at, m.updated_at';
 const METAL_AUDIT_COLUMNS = `
   m.created_by, creator.username AS created_by_name,
   m.updated_by, updater.username AS updated_by_name
@@ -31,6 +31,9 @@ async function initializeMetalModule() {
     await pool.query('ALTER TABLE metals ADD COLUMN image LONGTEXT NULL AFTER description');
   }
   const [columns] = await pool.query('SHOW COLUMNS FROM metals');
+  if (!columns.some((column) => column.Field === 'purity_options')) {
+    await pool.query('ALTER TABLE metals ADD COLUMN purity_options LONGTEXT NULL AFTER purity');
+  }
   if (!columns.some((column) => column.Field === 'created_by')) {
     await pool.query(
       'ALTER TABLE metals ADD COLUMN created_by VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL AFTER status'
@@ -136,23 +139,43 @@ async function getMetalById(id, { createdBy } = {}) {
   return metals[0] || null;
 }
 
-async function createMetal({ name, purity, description, image, status, createdBy, updatedBy }) {
+async function createMetal({ name, purity, purityOptions = [], description, image, status, createdBy, updatedBy }) {
   const metalCode = await generateEntityCode('metal', createdBy);
   const [result] = await pool.execute(
     `INSERT INTO metals
-      (metal_code, name, purity, description, image, status, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [metalCode, name, purity || null, description || null, image || null, status, createdBy, updatedBy]
+      (metal_code, name, purity, purity_options, description, image, status, created_by, updated_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      metalCode,
+      name,
+      purity || null,
+      JSON.stringify(purityOptions),
+      description || null,
+      image || null,
+      status,
+      createdBy,
+      updatedBy
+    ]
   );
   return getMetalById(result.insertId, { createdBy });
 }
 
-async function updateMetal(id, { name, purity, description, image, status, updatedBy, ownerUserId }) {
+async function updateMetal(id, { name, purity, purityOptions = [], description, image, status, updatedBy, ownerUserId }) {
   await pool.execute(
     `UPDATE metals
-     SET name = ?, purity = ?, description = ?, image = ?, status = ?, updated_by = ?
+     SET name = ?, purity = ?, purity_options = ?, description = ?, image = ?, status = ?, updated_by = ?
      WHERE id = ? AND created_by = ?`,
-    [name, purity || null, description || null, image || null, status, updatedBy, id, ownerUserId]
+    [
+      name,
+      purity || null,
+      JSON.stringify(purityOptions),
+      description || null,
+      image || null,
+      status,
+      updatedBy,
+      id,
+      ownerUserId
+    ]
   );
   return getMetalById(id, { createdBy: ownerUserId });
 }

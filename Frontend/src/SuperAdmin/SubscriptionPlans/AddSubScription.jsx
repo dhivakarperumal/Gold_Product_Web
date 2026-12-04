@@ -28,6 +28,8 @@ const EMPTY = {
   quarterlyPrice: "",
   halfYearlyPrice: "",
   yearlyPrice: "",
+  durationDays: "",
+  daysPrice: "",
   setupFee: "",
   freeTrialDays: 0,
   maxBranches: "",
@@ -63,6 +65,8 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
       quarterlyPrice: initialPlan.quarterly_price ?? "",
       halfYearlyPrice: initialPlan.half_yearly_price ?? "",
       yearlyPrice: initialPlan.yearly_price ?? "",
+      durationDays: initialPlan.duration_days ?? "",
+      daysPrice: initialPlan.days_price ?? "",
       setupFee: initialPlan.setup_fee ?? 0,
       freeTrialDays: initialPlan.free_trial_days ?? 0,
       maxBranches: initialPlan.max_branches ?? "",
@@ -119,6 +123,8 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
     quarterlyPrice: Number(form.quarterlyPrice || 0),
     halfYearlyPrice: Number(form.halfYearlyPrice || 0),
     yearlyPrice: Number(form.yearlyPrice || 0),
+    durationDays: form.durationDays === "" ? null : Number(form.durationDays),
+    daysPrice: form.daysPrice === "" ? null : Number(form.daysPrice),
     setupFee: Number(form.setupFee || 0),
     freeTrialDays: Number(form.freeTrialDays || 0),
     maxBranches: form.maxBranches === "" ? null : Number(form.maxBranches),
@@ -200,7 +206,7 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-800"><CircleDollarSign size={18} /></span>
                   <div>
                     <h3 className="text-sm font-extrabold text-slate-900">Plan pricing</h3>
-                    <p className="mt-0.5 text-[10px] text-slate-500">Enter a monthly price to calculate the other periods, or set each price manually.</p>
+                    <p className="mt-0.5 text-[10px] text-slate-500">Enter a monthly price to calculate the other periods, or set each price manually. A custom day term is optional.</p>
                   </div>
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
@@ -208,6 +214,8 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                   {numberField("Quarterly Price (₹)", "quarterlyPrice", form.quarterlyPrice, handleChange, 0, "0", true)}
                   {numberField("Half-Yearly Price (₹)", "halfYearlyPrice", form.halfYearlyPrice, handleChange, 0, "0", true)}
                   {numberField("Yearly Price (₹)", "yearlyPrice", form.yearlyPrice, handleChange, 0, "0", true)}
+                  {numberField("Custom Term (Days)", "durationDays", form.durationDays, handleChange, 1, "e.g. 30", Boolean(form.daysPrice))}
+                  {numberField("Custom Term Price (₹)", "daysPrice", form.daysPrice, handleChange, 0.01, "0.01", Boolean(form.durationDays))}
                   {numberField("Setup Fee (₹)", "setupFee", form.setupFee, handleChange)}
                   {numberField("Free Trial Days", "freeTrialDays", form.freeTrialDays, handleChange)}
                 </div>

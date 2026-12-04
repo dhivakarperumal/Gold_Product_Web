@@ -353,10 +353,14 @@ export default function PaymentManagement({ shopType = "all" }) {
 
   const openRenewModal = (payment) => {
     const matchingPlan = plans.find((plan) => plan.plan_name === payment.planName);
+    const duration = payment.subscriptionDuration === "days"
+      && !(Number(matchingPlan?.duration_days) > 0 && Number(matchingPlan?.days_price) > 0)
+      ? "monthly"
+      : payment.subscriptionDuration || "monthly";
     setRenewTarget(payment);
     setRenewForm({
       planId: String(matchingPlan?.id || plans[0]?.id || ""),
-      duration: payment.subscriptionDuration || "monthly",
+      duration,
       startDate: new Date().toISOString().slice(0, 10)
     });
   };
@@ -1122,7 +1126,14 @@ export default function PaymentManagement({ shopType = "all" }) {
                 <CustomSelect
                   required
                   value={renewForm.planId}
-                  onChange={(e) => setRenewForm((current) => ({ ...current, planId: e.target.value }))}
+                  onChange={(e) => setRenewForm((current) => {
+                    const plan = plans.find((item) => String(item.id) === e.target.value);
+                    const duration = current.duration === "days"
+                      && !(Number(plan?.duration_days) > 0 && Number(plan?.days_price) > 0)
+                      ? "monthly"
+                      : current.duration;
+                    return { ...current, planId: e.target.value, duration };
+                  })}
                   className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800"
                 >
                   {plans.map((plan) => (
@@ -1143,6 +1154,12 @@ export default function PaymentManagement({ shopType = "all" }) {
                   <option value="quarterly">Quarterly</option>
                   <option value="half_yearly">Half-yearly</option>
                   <option value="yearly">Yearly</option>
+                  {(() => {
+                    const plan = plans.find((item) => String(item.id) === String(renewForm.planId));
+                    return Number(plan?.duration_days) > 0 && Number(plan?.days_price) > 0
+                      ? <option value="days">{plan.duration_days} days</option>
+                      : null;
+                  })()}
                 </CustomSelect>
               </label>
 

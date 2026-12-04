@@ -87,8 +87,11 @@ function validateField(name, value, { required = false, otherValue = "" } = {}) 
     && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/i.test(trimmed)) {
     return "Enter a valid 15-character GSTIN.";
   }
-  if (name === "pincode" && trimmed && !/^[1-9]\d{5}$/.test(trimmed)) {
-    return "Pincode must be a valid 6-digit Indian postal code.";
+  if (name === "pincode") {
+    if (!trimmed && required) return "Pincode is required.";
+    if (trimmed && !/^[1-9]\d{5}$/.test(trimmed)) {
+      return "Pincode must be a valid 6-digit Indian postal code.";
+    }
   }
   if (name === "email") {
     if (!trimmed && required) return "Email ID is required for shop login.";
@@ -136,11 +139,12 @@ function addDays(dateValue, days) {
   return date.toISOString().slice(0, 10);
 }
 
-function estimatedEndDate(startDate, duration, trialDays = 0) {
-  const months = { monthly: 1, quarterly: 3, half_yearly: 6, yearly: 12 }[duration];
-  if (!months || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return "";
+function estimatedEndDate(startDate, duration, trialDays = 0, durationDays = 0) {
   const subscriptionStartDate = addDays(startDate, trialDays);
   if (!subscriptionStartDate) return "";
+  if (duration === "days") return addDays(subscriptionStartDate, durationDays);
+  const months = { monthly: 1, quarterly: 3, half_yearly: 6, yearly: 12 }[duration];
+  if (!months) return "";
   const [year, month, day] = subscriptionStartDate.split("-").map(Number);
   const start = new Date(Date.UTC(year, month - 1, day));
   if (start.toISOString().slice(0, 10) !== subscriptionStartDate) return "";
@@ -341,10 +345,18 @@ export default function AddGoldShop({
     () => plans.find((plan) => String(plan.id) === selectedPlanId),
     [selectedPlanId, plans]
   );
-  const price = selectedPlan ? Number(selectedPlan[`${form.duration}_price`]) : 0;
+  const price = selectedPlan
+    ? Number(selectedPlan[form.duration === "days" ? "days_price" : `${form.duration}_price`])
+    : 0;
+  const hasDayDuration = Number(selectedPlan?.duration_days) > 0 && Number(selectedPlan?.days_price) > 0;
   const trialDays = Number(selectedPlan?.free_trial_days || 0);
   const paidStartDate = addDays(form.startDate, trialDays);
-  const suggestedEndDate = estimatedEndDate(form.startDate, form.duration, trialDays);
+  const suggestedEndDate = estimatedEndDate(
+    form.startDate,
+    form.duration,
+    trialDays,
+    Number(selectedPlan?.duration_days || 0)
+  );
   const endDate = form.endDate || suggestedEndDate;
   const minimumEndDate = addDays(paidStartDate, 1);
 
@@ -364,7 +376,16 @@ export default function AddGoldShop({
         };
       }
       if (["startDate", "duration", "planId"].includes(name)) {
-        return { ...current, [name]: value, endDate: "" };
+        const selectedPlan = name === "planId"
+          ? plans.find((plan) => String(plan.id) === value)
+          : null;
+        const duration = name === "duration"
+          ? value
+          : name === "planId" && current.duration === "days"
+            && !(Number(selectedPlan?.duration_days) > 0 && Number(selectedPlan?.days_price) > 0)
+            ? "monthly"
+            : current.duration;
+        return { ...current, [name]: value, duration, endDate: "" };
       }
       if (name !== "mobile") return { ...current, [name]: value };
 
@@ -529,7 +550,7 @@ export default function AddGoldShop({
   const validateTabs = (tabs) => {
     const fieldsByTab = {
       personal: [["ownerName", true], ["mobile", true], ["email", !isEditing], ["aadhaarNumber", true]],
-      shop: [["shopName", true], ["address", true], ["city", true], ["district", true], ["state", true], ["gstNumber", false], ["pincode", false]],
+      shop: [["shopName", true], ["address", true], ["city", true], ["district", true], ["state", true], ["gstNumber", false], ["pincode", !isEditing]],
       login: [
         ["loginUsername", !isEditing],
         ["loginPassword", !isEditing],
@@ -734,7 +755,7 @@ export default function AddGoldShop({
                     <datalist id="indian-state-options">
                       {INDIAN_STATES_AND_UTS.map((state) => <option key={state} value={state} />)}
                     </datalist>
-                    <Field label="Pincode" name="pincode" value={form.pincode} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.pincode} inputMode="numeric" maxLength={6} placeholder="6-digit pincode" />
+                    <Field label="Pincode" name="pincode" value={form.pincode} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.pincode} required={!isEditing} inputMode="numeric" maxLength={6} placeholder="6-digit pincode" />
                   </div>
                   <label className={`${labelClass} sm:col-span-2`}>
                     <span className="flex flex-wrap items-center justify-between gap-2">
@@ -805,6 +826,7 @@ export default function AddGoldShop({
                           <option value="quarterly">Quarterly</option>
                           <option value="half_yearly">Half-Yearly</option>
                           <option value="yearly">Yearly</option>
+                          {hasDayDuration && <option value="days">{selectedPlan.duration_days} days</option>}
                         </CustomSelect>
                       </label>
                       <div className={`rounded-xl p-3 ${registrationMode ? "bg-emerald-50" : "bg-amber-50"}`}><p className={labelClass}>Subscription price</p><p className={`mt-1 text-xl font-bold ${registrationMode ? "text-emerald-900" : "text-amber-900"}`}>{Number.isFinite(price) ? formatCurrency(price) : "Not configured"}</p></div>
