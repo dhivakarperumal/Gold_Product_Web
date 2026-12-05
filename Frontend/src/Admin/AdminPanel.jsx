@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
@@ -10,9 +10,14 @@ const AdminLayout = () => {
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [tackOrdersSearch, setTackOrdersSearch] = useState("");
+    const [routeHeaderTitle, setRouteHeaderTitle] = useState(null);
     const [isLargeScreen, setIsLargeScreen] = useState(
         window.innerWidth >= 1024
     );
+    const setHeaderTitle = useCallback((title) => {
+        setRouteHeaderTitle({ pathname, title });
+    }, [pathname]);
+    const headerTitle = routeHeaderTitle?.pathname === pathname ? routeHeaderTitle.title : undefined;
 
     useLayoutEffect(() => {
         document.getElementById("admin-page-scroll")?.scrollTo({ top: 0, behavior: "instant" });
@@ -53,12 +58,13 @@ const AdminLayout = () => {
                     onMenuClick={() => setSidebarOpen(true)}
                     productSearch={isTackOrdersPage ? tackOrdersSearch : undefined}
                     onProductSearchChange={setTackOrdersSearch}
+                    pageTitle={headerTitle}
                 />
 
                 {/* Page Content */}
                 <main id="admin-page-scroll" className={`flex-1 overflow-y-auto ${isTackOrdersPage ? "flex min-h-0 flex-col p-0" : isLoanDetailsPage ? "px-4 pt-0 pb-1 sm:px-5 lg:px-6" : "p-4 sm:p-5 lg:p-6"} ${isLoanDetailsPage ? "flex min-h-0 flex-col" : ""}`}>
                     <div className={`glass-container ${isTackOrdersPage ? "flex min-h-0 flex-1 flex-col" : ""} ${isLoanDetailsPage ? "flex min-h-0 flex-1 flex-col" : ""}`}>
-                        <Outlet context={{ tackOrdersSearch, setTackOrdersSearch }} />
+                        <Outlet context={{ tackOrdersSearch, setTackOrdersSearch, setHeaderTitle }} />
                     </div>
                 </main>
 

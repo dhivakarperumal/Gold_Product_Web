@@ -111,7 +111,8 @@ const Header = ({
   onMenuClick,
   showMenuButton = true,
   productSearch,
-  onProductSearchChange
+  onProductSearchChange,
+  pageTitle
 }) => {
   const [showDropdown, setShowDropdown] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -164,7 +165,7 @@ const Header = ({
     if (currentPath.startsWith("/admin/enquiries/edit/")) return pageTitles["/admin/enquiries/edit"];
     if (/^\/admin\/products\/[^/]+$/.test(currentPath)
       && !["all", "add", "stock", "category"].includes(currentPath.split("/").at(-1))) {
-      return pageTitles["/admin/products/all"];
+      return "Product Details";
     }
     const matchingPageTitles = Object.entries(pageTitles)
       .sort(([firstPath], [secondPath]) => secondPath.length - firstPath.length);
@@ -519,7 +520,7 @@ const Header = ({
           <div className="hidden sm:flex flex-col">
             <h1 className="text-xl sm:text-2xl font-black 
               text-slate-800 tracking-tight truncate leading-none">
-              {getPageTitle()}
+              {pageTitle || getPageTitle()}
             </h1>
             <p className="hidden sm:block text-[10px] text-blue-600 font-bold uppercase tracking-[0.2em] mt-1 opacity-70">
               Hi Welcome, {userName} ({userRole})
