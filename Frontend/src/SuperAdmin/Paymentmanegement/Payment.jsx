@@ -671,7 +671,7 @@ export default function PaymentManagement({ shopType = "all" }) {
       </div>
 
       {/* ── 2. PAYMENT LIST TABLE ──────────────────────────────────────────── */}
-      <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-lg shadow-slate-900/[0.04]">
+      <div className="overflow-hidden border border-slate-200/80 bg-white shadow-lg shadow-slate-900/[0.04]">
         <div className="flex flex-col gap-3 border-b border-slate-100 bg-white px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-5">
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50 to-teal-50 text-emerald-800 shadow-sm">
@@ -707,13 +707,13 @@ export default function PaymentManagement({ shopType = "all" }) {
           <table className="w-full min-w-[1040px] border-separate border-spacing-x-0 border-spacing-y-2 text-left text-xs">
             <thead>
               <tr className="bg-gradient-to-r from-[#064E3B] via-[#08796B] to-[#0D776D] font-extrabold uppercase tracking-[0.08em] text-white shadow-sm">
-                <th className="whitespace-nowrap rounded-l-xl px-4 py-3.5 text-[10px]">Shop ID</th>
+                <th className="whitespace-nowrap rounded-tl-xl px-4 py-4 text-[10px]">Shop ID</th>
                 <th className="whitespace-nowrap px-4 py-3.5 text-[10px]">Gold Shop</th>
                 <th className="whitespace-nowrap px-4 py-3.5 text-[10px]">Subscription plan</th>
                 <th className="whitespace-nowrap px-4 py-3.5 text-center text-[10px]">Plan status</th>
                 <th className="whitespace-nowrap px-4 py-3.5 text-right text-[10px]">Amount</th>
                 <th className="whitespace-nowrap px-4 py-3.5 text-center text-[10px]">Payment status</th>
-                <th className="whitespace-nowrap rounded-r-xl px-4 py-3.5 text-center text-[10px]">Actions</th>
+                <th className="whitespace-nowrap rounded-tr-xl px-4 py-4 text-center text-[10px]">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -721,7 +721,7 @@ export default function PaymentManagement({ shopType = "all" }) {
                 [...Array(5)].map((_, i) => (
                   <tr key={i}>
                     <td colSpan={7} className="px-1 py-1">
-                      <div className="h-[58px] animate-pulse rounded-xl border border-slate-100 bg-white">
+                      <div className="h-[58px] animate-pulse border border-slate-100 bg-white">
                         <div className="flex h-full items-center gap-4 px-5">
                           <span className="h-6 w-20 rounded-lg bg-slate-100" />
                           <span className="h-6 w-36 rounded-lg bg-slate-100" />
@@ -753,7 +753,7 @@ export default function PaymentManagement({ shopType = "all" }) {
               ) : (
                 payments.map((p) => (
                   <tr key={p.id ?? p.shopId} className="group">
-                    <td className="whitespace-nowrap rounded-l-xl border-y border-l border-slate-100 bg-white px-4 py-4 transition-colors group-hover:bg-emerald-50/60">
+                    <td className="whitespace-nowrap border-y border-l border-slate-100 bg-white px-4 py-4 transition-colors group-hover:bg-emerald-50/60">
                       <span className="inline-flex rounded-lg border border-emerald-100 bg-emerald-50 px-2.5 py-1.5 font-mono text-[10px] font-black tracking-wide text-emerald-800">
                         {p.shopCode}
                       </span>
@@ -814,7 +814,7 @@ export default function PaymentManagement({ shopType = "all" }) {
                         : p.paymentStatus)}
                     </td>
 
-                    <td className="whitespace-nowrap rounded-r-xl border-y border-r border-slate-100 bg-white px-4 py-4 text-center transition-colors group-hover:bg-emerald-50/60">
+                    <td className="whitespace-nowrap border-y border-r border-slate-100 bg-white px-4 py-4 text-center transition-colors group-hover:bg-emerald-50/60">
                       <div className="flex items-center justify-center gap-1.5">
                         {p.hasPaymentRecord && <button
                           type="button"
