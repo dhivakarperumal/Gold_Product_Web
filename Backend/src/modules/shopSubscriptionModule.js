@@ -866,12 +866,26 @@ async function requestSubscriptionAssistance(user) {
     [user.user_id]
   );
   if (!shops[0]) throw new ShopSubscriptionError(404, 'No active gold shop is linked to this account.');
+
+  const [superAdmins] = await pool.execute(
+    `SELECT name, email, phone
+     FROM users
+     WHERE LOWER(role) = 'superadmin' AND LOWER(status) = 'active'
+     ORDER BY id
+     LIMIT 1`
+  );
   await pool.execute(
     `INSERT INTO gold_shop_activity_logs (gold_shop_id, actor_id, action, details)
      VALUES (?, ?, 'subscription.assistance_requested', ?)`,
     [shops[0].id, user.id, JSON.stringify({ request_type: 'subscription_assistance' })]
   );
-  return { requested: true };
+  const superAdmin = superAdmins[0];
+  return {
+    requested: true,
+    superAdminContact: superAdmin
+      ? { name: superAdmin.name, email: superAdmin.email, phone: superAdmin.phone }
+      : null
+  };
 }
 
 module.exports = {

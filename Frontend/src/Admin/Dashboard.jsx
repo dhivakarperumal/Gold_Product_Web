@@ -162,6 +162,8 @@ const Dashboard = () => {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [assistanceSubmitting, setAssistanceSubmitting] = useState(false);
   const [assistanceRequested, setAssistanceRequested] = useState(false);
+  const [superAdminContact, setSuperAdminContact] = useState(null);
+  const [superAdminContactOpen, setSuperAdminContactOpen] = useState(false);
   const [cancelingRenewal, setCancelingRenewal] = useState(false);
   const [dismissedTrialEndDate, setDismissedTrialEndDate] = useState("");
   const [manualRefreshing, setManualRefreshing] = useState(false);
@@ -244,11 +246,17 @@ const Dashboard = () => {
     && !checkoutOpen;
 
   const askSuperAdminForSubscription = async () => {
-    if (assistanceSubmitting || assistanceRequested) return;
+    if (assistanceSubmitting) return;
+    if (assistanceRequested) {
+      setSuperAdminContactOpen(true);
+      return;
+    }
     setAssistanceSubmitting(true);
     try {
       const { data: response } = await api.post("/subscriptions/requests", {});
       setAssistanceRequested(true);
+      setSuperAdminContact(response.superAdminContact || null);
+      setSuperAdminContactOpen(true);
       toast.success(response.message || "Your request was sent to the Super Admin.");
     } catch (error) {
       console.error("Could not request subscription assistance:", error);
@@ -639,8 +647,8 @@ const Dashboard = () => {
               </div>
             </div>
             <div className="mt-5 grid gap-2 sm:grid-cols-2">
-              <button type="button" disabled={assistanceSubmitting || assistanceRequested} onClick={askSuperAdminForSubscription} className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-700 disabled:opacity-50">
-                {assistanceSubmitting ? "Sending…" : assistanceRequested ? "Request sent" : "Ask Super Admin"}
+              <button type="button" disabled={assistanceSubmitting} onClick={askSuperAdminForSubscription} className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-700 disabled:opacity-50">
+                {assistanceSubmitting ? "Sending…" : assistanceRequested ? "View Super Admin contact" : "Ask Super Admin"}
               </button>
               <button type="button" onClick={() => setCheckoutOpen(true)} className="rounded-xl bg-[#00796B] px-4 py-3 text-sm font-bold text-white">
                 Subscribe now
@@ -649,6 +657,47 @@ const Dashboard = () => {
             <button type="button" onClick={() => setDismissedTrialEndDate(accountPlan.trial_end_date)} className="mt-3 w-full rounded-xl px-4 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-50">
               Remind me later
             </button>
+          </section>
+        </div>
+      )}
+
+      {superAdminContactOpen && (
+        <div className="fixed inset-0 z-[160] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+          <section role="dialog" aria-modal="true" aria-labelledby="super-admin-contact-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Subscription assistance</p>
+                <h2 id="super-admin-contact-title" className="mt-1 text-xl font-black text-slate-900">Contact Super Admin</h2>
+                <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                  {assistanceRequested
+                    ? "Your request was sent. You can also contact the Super Admin directly."
+                    : "Super Admin contact details"}
+                </p>
+              </div>
+              <button type="button" onClick={() => setSuperAdminContactOpen(false)} aria-label="Close contact details" className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100">✕</button>
+            </div>
+            <dl className="mt-5 space-y-3">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <dt className="text-xs font-bold uppercase tracking-wide text-slate-500">Super Admin email</dt>
+                <dd className="mt-1 break-all text-sm font-semibold text-slate-900">
+                  {superAdminContact?.email
+                    ? <a className="text-emerald-800 underline" href={`mailto:${superAdminContact.email}`}>{superAdminContact.email}</a>
+                    : "Not provided"}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <dt className="text-xs font-bold uppercase tracking-wide text-slate-500">Mobile number</dt>
+                <dd className="mt-1 text-sm font-semibold text-slate-900">
+                  {superAdminContact?.phone
+                    ? <a className="text-emerald-800 underline" href={`tel:${superAdminContact.phone}`}>{superAdminContact.phone}</a>
+                    : "Not provided"}
+                </dd>
+              </div>
+            </dl>
+            {!superAdminContact?.email && !superAdminContact?.phone && (
+              <p role="status" className="mt-3 text-xs text-amber-700">Contact details are not configured. Your request was still sent to the Super Admin.</p>
+            )}
+            <button type="button" onClick={() => setSuperAdminContactOpen(false)} className="mt-5 w-full rounded-xl bg-[#00796B] px-4 py-3 text-sm font-bold text-white hover:bg-[#00695C]">Close</button>
           </section>
         </div>
       )}

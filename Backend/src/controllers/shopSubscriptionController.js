@@ -48,8 +48,11 @@ async function getHistory(req, res, next) {
 
 async function postAssistanceRequest(req, res, next) {
   try {
-    await requestSubscriptionAssistance(req.subscriptionUser);
-    return res.status(201).json({ message: 'Your subscription assistance request was sent to the Super Admin.' });
+    const result = await requestSubscriptionAssistance(req.subscriptionUser);
+    return res.status(201).json({
+      message: 'Your subscription assistance request was sent to the Super Admin.',
+      superAdminContact: result.superAdminContact
+    });
   } catch (error) {
     return handleSubscriptionError(error, res, next);
   }
