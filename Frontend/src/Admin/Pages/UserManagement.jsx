@@ -559,7 +559,6 @@ export default function UserManagement() {
                   <th className="rounded-tl-xl px-4 py-4">S No</th>
                   <th className="px-4 py-4">Customer</th>
                   <th className="px-4 py-4">Contact</th>
-                  <th className="px-4 py-4">Status</th>
                   <th className="px-4 py-4">Latest Activity</th>
                   <th className="rounded-tr-xl px-4 py-4 text-right">Open</th>
                 </tr>
@@ -573,17 +572,6 @@ export default function UserManagement() {
                       {customer.email && <p className="mt-0.5 text-xs text-slate-500">{customer.email}</p>}
                     </td>
                     <td className="px-5 py-4 text-slate-600">{customer.phone || "—"}</td>
-                    <td className="px-5 py-4">
-                      <div className="flex flex-wrap gap-1.5">
-                        {Object.entries(customer.sources).flatMap(([source, details]) => (
-                          details.status.map((status) => (
-                            <span key={`${source}-${status}`} className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
-                              {status}
-                            </span>
-                          ))
-                        ))}
-                      </div>
-                    </td>
                     <td className="px-5 py-4 text-slate-600">{formatDate(customer.date)}</td>
                     <td className="px-5 py-4 text-right">
                       <CustomerLinks customer={customer} />
@@ -592,7 +580,7 @@ export default function UserManagement() {
                 ))}
                 {!loading && filteredCustomers.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="px-5 py-12 text-center">
+                    <td colSpan={5} className="px-5 py-12 text-center">
                       <EmptyState category={currentCategory.label} search={search} />
                     </td>
                   </tr>
