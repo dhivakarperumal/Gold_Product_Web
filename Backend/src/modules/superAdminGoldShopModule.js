@@ -68,6 +68,20 @@ function calculateEndDate(startDate, duration, durationDays = null) {
 }
 
 function getPlanPrice(plan, duration) {
+  if (plan.plan_type === 'trial') {
+    if (duration !== 'days') {
+      throw new GoldShopError(400, 'Trial plans must use their configured trial duration');
+    }
+    if (!Number.isSafeInteger(Number(plan.trial_days)) || Number(plan.trial_days) < 1) {
+      throw new GoldShopError(409, `The ${plan.plan_name} trial duration is not configured`);
+    }
+    const trialAmount = Number(plan.trial_amount);
+    if (!Number.isFinite(trialAmount) || trialAmount < 0) {
+      throw new GoldShopError(409, `The ${plan.plan_name} trial amount is not configured`);
+    }
+    return trialAmount;
+  }
+
   const column = PRICE_COLUMNS[duration];
   if (!column) throw new GoldShopError(400, 'Subscription duration is invalid');
   if (duration === 'days'
@@ -794,13 +808,17 @@ async function listGoldShops({ search, status, planId, page, pageSize }) {
 
 async function getSubscriptionPlans() {
   const [plans] = await pool.execute(
-    `SELECT id, plan_name, monthly_price, quarterly_price, half_yearly_price, yearly_price,
+    `SELECT id, plan_name, plan_type, trial_days, trial_amount,
+            monthly_price, quarterly_price, half_yearly_price, yearly_price,
             duration_days, days_price, free_trial_days,
             max_branches, max_staff, features, status
      FROM subscription_plans WHERE status = 'active' ORDER BY id`
   );
   return plans.map((plan) => ({
     ...plan,
+    plan_type: plan.plan_type || 'live',
+    trial_days: Number(plan.trial_days || 0),
+    trial_amount: Number(plan.trial_amount || 0),
     monthly_price: Number(plan.monthly_price),
     quarterly_price: Number(plan.quarterly_price),
     half_yearly_price: Number(plan.half_yearly_price || plan.quarterly_price),
@@ -1001,7 +1019,8 @@ function calculatePaidStartDate(startDate, trialDays) {
 
 async function insertSubscription(connection, shopId, input, actorId, applyPlanTrial = false) {
   const [plans] = await connection.execute(
-    `SELECT id, plan_name, monthly_price, quarterly_price, half_yearly_price, yearly_price,
+    `SELECT id, plan_name, plan_type, trial_days, trial_amount,
+            monthly_price, quarterly_price, half_yearly_price, yearly_price,
             duration_days, days_price, free_trial_days
      FROM subscription_plans WHERE id = ? AND status = 'active' FOR UPDATE`,
     [input.plan_id]
@@ -1009,8 +1028,11 @@ async function insertSubscription(connection, shopId, input, actorId, applyPlanT
   const plan = plans[0];
   if (!plan) throw new GoldShopError(400, 'Select an active subscription plan');
   const amount = getPlanPrice(plan, input.duration);
-  const durationDays = input.duration === 'days' ? Number(plan.duration_days) : null;
-  const trialDays = applyPlanTrial ? Number(plan.free_trial_days || 0) : 0;
+  const isTrialPlan = plan.plan_type === 'trial';
+  const durationDays = input.duration === 'days'
+    ? Number(isTrialPlan ? plan.trial_days : plan.duration_days)
+    : null;
+  const trialDays = applyPlanTrial && !isTrialPlan ? Number(plan.free_trial_days || 0) : 0;
   const trialEndDate = trialDays ? calculateTrialEndDate(input.start_date, trialDays) : null;
   const paidStartDate = calculatePaidStartDate(input.start_date, trialDays);
   const endDate = input.end_date || calculateEndDate(paidStartDate, input.duration, durationDays);
