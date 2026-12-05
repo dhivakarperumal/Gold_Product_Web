@@ -270,9 +270,9 @@ export default function PaymentManagement({ shopType = "all" }) {
   }, [page, search, statusFilter, planFilter, methodFilter, dateFilter, shopType, sortBy, sortOrder]);
 
   useEffect(() => {
-    loadOverview();
+    if (shopType !== "trial") loadOverview();
     loadPlans();
-  }, [loadOverview, loadPlans]);
+  }, [loadOverview, loadPlans, shopType]);
 
   useEffect(() => {
     loadPayments();
@@ -380,7 +380,7 @@ export default function PaymentManagement({ shopType = "all" }) {
       });
       toast.success(res.data.message || "Subscription renewal payment created");
       setRenewTarget(null);
-      loadOverview();
+      if (shopType !== "trial") loadOverview();
       loadPayments();
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to renew subscription");
@@ -467,10 +467,12 @@ export default function PaymentManagement({ shopType = "all" }) {
             <div>
               <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-emerald-100/80">Super Admin | Finance</p>
               <h1 className="mt-1 text-xl font-black tracking-tight text-white sm:text-2xl">
-                Payment Management
+                {shopType === "trial" ? "Plans Ending Soon" : "Payment Management"}
               </h1>
               <p className="mt-1 max-w-2xl text-xs font-medium leading-5 text-emerald-50/80 sm:text-sm">
-                Review, approve, reject, and manage subscription payments for {shopTypeLabel.toLowerCase()}
+                {shopType === "trial"
+                  ? "Plans with more than 0 and up to 6 days remaining"
+                  : `Review, approve, reject, and manage subscription payments for ${shopTypeLabel.toLowerCase()}`}
               </p>
             </div>
           </div>
@@ -478,9 +480,9 @@ export default function PaymentManagement({ shopType = "all" }) {
           <button
             type="button"
             onClick={() => {
-              loadOverview();
+              if (shopType !== "trial") loadOverview();
               loadPayments();
-              toast.success("Payments refreshed");
+              toast.success(shopType === "trial" ? "Trial shops refreshed" : "Payments refreshed");
             }}
             className="self-start inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-white/20 active:scale-95 sm:self-auto"
           >
@@ -491,7 +493,7 @@ export default function PaymentManagement({ shopType = "all" }) {
       </div>
 
       {/* ── 1. PAYMENT OVERVIEW CARDS ────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+      {shopType !== "trial" && <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
         <PaymentOverviewCard
           label="Total Payments"
           value={formatCompactNumber(overview.totalPayments)}
@@ -537,21 +539,21 @@ export default function PaymentManagement({ shopType = "all" }) {
           loading={loadingOverview}
           theme="slate"
         />
-      </div>
+      </div>}
 
       {/* ── 5. SEARCH & FILTERS BAR ─────────────────────────────────────────── */}
       <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-3 flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500">
           <Filter className="h-3.5 w-3.5 text-emerald-700" />
-          <span>Find a transaction</span>
+          <span>{shopType === "trial" ? "Find a shop" : "Find a transaction"}</span>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${shopType === "trial" ? "xl:grid-cols-2" : "xl:grid-cols-5"}`}>
           {/* Search by Shop Name / Txn ID */}
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
             <input
               type="text"
-              placeholder="Search shop, owner, txn ID..."
+              placeholder={shopType === "trial" ? "Search shop, owner, shop code..." : "Search shop, owner, txn ID..."}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -562,7 +564,7 @@ export default function PaymentManagement({ shopType = "all" }) {
           </div>
 
           {/* Filter by Payment Status */}
-          <div>
+          {shopType !== "trial" && <div>
             <CustomSelect
               value={statusFilter}
               onChange={(e) => {
@@ -579,7 +581,7 @@ export default function PaymentManagement({ shopType = "all" }) {
               <option value="refunded">Refunded</option>
               <option value="cancelled">Cancelled</option>
             </CustomSelect>
-          </div>
+          </div>}
 
           {/* Filter by Subscription Plan */}
           <div>
@@ -602,7 +604,7 @@ export default function PaymentManagement({ shopType = "all" }) {
           </div>
 
           {/* Filter by Payment Method */}
-          <div>
+          {shopType !== "trial" && <div>
             <CustomSelect
               value={methodFilter}
               onChange={(e) => {
@@ -620,10 +622,10 @@ export default function PaymentManagement({ shopType = "all" }) {
               <option value="Debit Card">Debit Card</option>
               <option value="Payment Gateway">Payment Gateway</option>
             </CustomSelect>
-          </div>
+          </div>}
 
           {/* Filter by Payment Date */}
-          <div className="flex items-center gap-2">
+          {shopType !== "trial" && <div className="flex items-center gap-2">
             <div className="relative flex-1">
               <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
               <input
@@ -647,7 +649,7 @@ export default function PaymentManagement({ shopType = "all" }) {
                 <X className="h-4 w-4" />
               </button>
             )}
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -659,14 +661,18 @@ export default function PaymentManagement({ shopType = "all" }) {
               <CreditCard className="h-5 w-5" strokeWidth={2.2} />
             </span>
             <div>
-              <h2 className="text-sm font-black tracking-tight text-slate-900 sm:text-base">Payment transactions</h2>
-              <p className="mt-0.5 text-[11px] font-medium text-slate-500">Review payment details and manage transaction actions</p>
+              <h2 className="text-sm font-black tracking-tight text-slate-900 sm:text-base">
+                {shopType === "trial" ? "Shops with plans ending in 1 to 6 days" : "Payment transactions"}
+              </h2>
+              <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+                {shopType === "trial" ? "Plans ending soon, including shops without a payment record" : "Review payment details and manage transaction actions"}
+              </p>
             </div>
           </div>
           {pagination && (
             <span className="inline-flex items-center gap-1.5 self-start rounded-full border border-emerald-100 bg-emerald-50 px-3.5 py-1.5 text-[11px] font-extrabold text-emerald-800 sm:self-auto">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              {pagination.total || 0} records
+              {pagination.total || 0} {shopType === "trial" ? "shops" : "records"}
             </span>
           )}
         </div>
@@ -706,13 +712,17 @@ export default function PaymentManagement({ shopType = "all" }) {
                     <span className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-400 shadow-sm">
                       <Wallet className="h-7 w-7 stroke-[1.5]" />
                     </span>
-                    <p className="text-sm font-extrabold text-slate-700">No payment records found</p>
-                    <p className="mt-1 text-xs font-medium text-slate-400">Try modifying your search or filters</p>
+                    <p className="text-sm font-extrabold text-slate-700">
+                      {shopType === "trial" ? "No shops with plans ending in 1 to 6 days" : "No payment records found"}
+                    </p>
+                    <p className="mt-1 text-xs font-medium text-slate-400">
+                      {shopType === "trial" ? "Try changing your search or plan filter" : "Try modifying your search or filters"}
+                    </p>
                   </td>
                 </tr>
               ) : (
                 payments.map((p) => (
-                  <tr key={p.id} className="group">
+                  <tr key={p.id ?? p.shopId} className="group">
                     <td className="whitespace-nowrap rounded-l-xl border-y border-l border-slate-100 bg-white px-4 py-4 transition-colors group-hover:bg-emerald-50/60">
                       <span className="inline-flex rounded-lg border border-emerald-100 bg-emerald-50 px-2.5 py-1.5 font-mono text-[10px] font-black tracking-wide text-emerald-800">
                         {p.shopCode}
@@ -734,9 +744,9 @@ export default function PaymentManagement({ shopType = "all" }) {
                     <td className="border-y border-slate-100 bg-white px-4 py-4 transition-colors group-hover:bg-emerald-50/60">
                       <div className="flex max-w-[205px] items-center gap-1.5">
                         <span className={`min-w-0 truncate rounded-lg border px-2.5 py-1.5 font-mono text-[10px] font-bold ${p.transactionId === "PENDING" ? "border-amber-100 bg-amber-50 text-amber-800" : "border-slate-100 bg-slate-50 text-slate-700"}`}>
-                          {p.transactionId}
+                          {p.transactionId || (shopType === "trial" ? "No payment record" : "—")}
                         </span>
-                        {p.transactionId !== "PENDING" && (
+                        {p.hasPaymentRecord && p.transactionId !== "PENDING" && (
                           <button
                             type="button"
                             onClick={() => copyText(p.transactionId, p.id)}
@@ -767,12 +777,19 @@ export default function PaymentManagement({ shopType = "all" }) {
                           <p className="whitespace-nowrap text-[10px] font-medium text-slate-500">
                             Expires {formatDate(p.subscriptionEndDate)}
                           </p>
+                          {shopType === "trial" && (
+                            <p className="mt-1 whitespace-nowrap text-[10px] font-bold text-amber-700">
+                              {p.daysRemaining} {p.daysRemaining === 1 ? "day" : "days"} left
+                            </p>
+                          )}
                         </div>
                       </div>
                     </td>
 
                     <td className="border-y border-slate-100 bg-white px-4 py-4 text-right font-sans transition-colors group-hover:bg-emerald-50/60">
-                      <p className="whitespace-nowrap text-sm font-black tracking-tight text-slate-900">{formatCurrency(p.amount)}</p>
+                      <p className="whitespace-nowrap text-sm font-black tracking-tight text-slate-900">
+                        {p.amount == null ? "—" : formatCurrency(p.amount)}
+                      </p>
                       {p.refundAmount > 0 && (
                         <span className="mt-1 inline-flex whitespace-nowrap rounded-md bg-purple-50 px-2 py-1 text-[10px] font-bold text-purple-700">
                           Refunded {formatCurrency(p.refundAmount)}
@@ -788,12 +805,12 @@ export default function PaymentManagement({ shopType = "all" }) {
                     </td>
 
                     <td className="border-y border-slate-100 bg-white px-4 py-4 text-center transition-colors group-hover:bg-emerald-50/60">
-                      {renderStatusBadge(p.paymentStatus)}
+                      {renderStatusBadge(shopType === "trial" && !p.hasPaymentRecord ? "plan ending" : p.paymentStatus)}
                     </td>
 
                     <td className="whitespace-nowrap rounded-r-xl border-y border-r border-slate-100 bg-white px-4 py-4 text-center transition-colors group-hover:bg-emerald-50/60">
                       <div className="flex items-center justify-center gap-1.5">
-                        <button
+                        {p.hasPaymentRecord && <button
                           type="button"
                           onClick={() => handleViewDetails(p)}
                           aria-label={`View payment details for ${p.shopName}`}
@@ -801,7 +818,7 @@ export default function PaymentManagement({ shopType = "all" }) {
                           title="View Payment Details"
                         >
                           <Eye className="h-4 w-4" />
-                        </button>
+                        </button>}
 
                         <button
                           type="button"
@@ -814,7 +831,7 @@ export default function PaymentManagement({ shopType = "all" }) {
                           <span>Renew</span>
                         </button>
 
-                        {p.paymentStatus === "pending" && (
+                        {p.hasPaymentRecord && p.paymentStatus === "pending" && (
                           <button
                             type="button"
                             onClick={() => openApproveModal(p)}
@@ -827,7 +844,7 @@ export default function PaymentManagement({ shopType = "all" }) {
                           </button>
                         )}
 
-                        {p.paymentStatus === "pending" && (
+                        {p.hasPaymentRecord && p.paymentStatus === "pending" && (
                           <button
                             type="button"
                             onClick={() => openRejectModal(p)}
@@ -853,7 +870,7 @@ export default function PaymentManagement({ shopType = "all" }) {
         {pagination && pagination.totalPages > 1 && (
           <div className="flex flex-col gap-3 border-t border-slate-100 bg-white px-4 py-4 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <span className="font-medium">
-              Showing page {pagination.page || 1} of {pagination.totalPages || 1} ({pagination.total || 0} total payments)
+              Showing page {pagination.page || 1} of {pagination.totalPages || 1} ({pagination.total || 0} total {shopType === "trial" ? "shops" : "payments"})
             </span>
             <div className="flex items-center gap-2">
               <button
