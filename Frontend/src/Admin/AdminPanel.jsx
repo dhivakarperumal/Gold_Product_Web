@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
@@ -13,6 +13,10 @@ const AdminLayout = () => {
     const [isLargeScreen, setIsLargeScreen] = useState(
         window.innerWidth >= 1024
     );
+
+    useLayoutEffect(() => {
+        document.getElementById("admin-page-scroll")?.scrollTo({ top: 0, behavior: "instant" });
+    }, [pathname]);
 
     useEffect(() => {
         const handleResize = () => {

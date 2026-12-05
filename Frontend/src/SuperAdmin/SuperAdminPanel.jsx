@@ -1,14 +1,19 @@
-import { useState, useEffect } from "react";
-import { Outlet } from "react-router-dom";
+import { useState, useEffect, useLayoutEffect } from "react";
+import { Outlet, useLocation } from "react-router-dom";
 import Sidebar from "./SuperSidebar.jsx";
 import Header from "./SuperHeader.jsx";
 
 const SuperAdminLayout = () => {
+    const { pathname } = useLocation();
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [isLargeScreen, setIsLargeScreen] = useState(
         window.innerWidth >= 1024
     );
+
+    useLayoutEffect(() => {
+        document.getElementById("superadmin-page-scroll")?.scrollTo({ top: 0, behavior: "instant" });
+    }, [pathname]);
 
     useEffect(() => {
         const handleResize = () => {
@@ -44,7 +49,7 @@ const SuperAdminLayout = () => {
                 <Header onMenuClick={() => setSidebarOpen(true)} />
 
                 {/* Page Content */}
-                <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+                <main id="superadmin-page-scroll" className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
                     <div className="glass-container">
                         <Outlet />
                     </div>
