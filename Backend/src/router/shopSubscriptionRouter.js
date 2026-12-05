@@ -2,6 +2,7 @@ const express = require('express');
 const requireSubscriptionAccount = require('../middleware/requireSubscriptionAccount');
 const {
   getPlans,
+  getHistory,
   postCancelRecurring,
   postAssistanceRequest,
   postOrder,
@@ -14,6 +15,7 @@ const router = express.Router();
 
 router.use(requireSubscriptionAccount);
 router.get('/plans', getPlans);
+router.get('/history', getHistory);
 router.post('/requests', postAssistanceRequest);
 router.post('/orders', postOrder);
 router.post('/recurring', postRecurring);

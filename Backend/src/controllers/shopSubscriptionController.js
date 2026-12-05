@@ -3,6 +3,7 @@ const {
   cancelRecurringSubscription,
   createSubscriptionOrder,
   createRecurringSubscription,
+  getSubscriptionHistoryForOwner,
   listAvailableSubscriptionPlans,
   processSubscriptionWebhook,
   requestSubscriptionAssistance,
@@ -30,6 +31,16 @@ function handleSubscriptionError(error, res, next) {
 async function getPlans(req, res, next) {
   try {
     return res.json({ plans: await listAvailableSubscriptionPlans() });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function getHistory(req, res, next) {
+  try {
+    return res.json({
+      history: await getSubscriptionHistoryForOwner(req.subscriptionUser.user_id)
+    });
   } catch (error) {
     return next(error);
   }
@@ -146,6 +157,7 @@ async function postRazorpayWebhook(req, res, next) {
 }
 
 module.exports = {
+  getHistory,
   getPlans,
   postAssistanceRequest,
   postOrder,

@@ -227,6 +227,56 @@ async function getAccountPlanForOwner(userId) {
   return getSubscriptionAccountPlan(rows[0]);
 }
 
+async function getSubscriptionHistoryForOwner(userId) {
+  const [rows] = await pool.execute(
+    `SELECT gs.id AS gold_shop_id, gs.shop_name,
+            sub.id AS subscription_id, sub.plan_id, sp.plan_name, sp.plan_type,
+            sub.duration, sub.duration_days, sub.amount,
+            DATE_FORMAT(sub.start_date, '%Y-%m-%d') AS start_date,
+            DATE_FORMAT(sub.end_date, '%Y-%m-%d') AS end_date,
+            sub.trial_days,
+            DATE_FORMAT(sub.trial_start_date, '%Y-%m-%d') AS trial_start_date,
+            DATE_FORMAT(sub.trial_end_date, '%Y-%m-%d') AS trial_end_date,
+            sub.payment_status, sub.subscription_status,
+            DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS database_date
+     FROM gold_shops gs
+     LEFT JOIN subscriptions sub ON sub.gold_shop_id = gs.id
+     LEFT JOIN subscription_plans sp ON sp.id = sub.plan_id
+     WHERE gs.owner_user_id = ? AND gs.deleted_at IS NULL
+     ORDER BY sub.start_date DESC, sub.id DESC`,
+    [userId]
+  );
+  const today = rows[0]?.database_date;
+  const subscriptions = rows
+    .filter((row) => row.subscription_id != null)
+    .map((row) => ({
+      ...row,
+      duration_days: row.duration_days == null ? null : Number(row.duration_days),
+      trial_days: Number(row.trial_days || 0),
+      amount: Number(row.amount || 0)
+    }));
+  const current = subscriptions.find((subscription) =>
+    String(subscription.subscription_status || '').toLowerCase() === 'active'
+    && subscription.start_date <= today
+    && subscription.end_date > today
+  ) || null;
+  const upcoming = subscriptions
+    .filter((subscription) =>
+      subscription.start_date > today
+      && ['active', 'pending'].includes(String(subscription.subscription_status || '').toLowerCase())
+    )
+    .sort((left, right) =>
+      left.start_date.localeCompare(right.start_date)
+      || Number(left.subscription_id) - Number(right.subscription_id)
+    );
+  const upcomingIds = new Set(upcoming.map((subscription) => subscription.subscription_id));
+  const previous = subscriptions.filter((subscription) =>
+    subscription.subscription_id !== current?.subscription_id
+    && !upcomingIds.has(subscription.subscription_id)
+  );
+  return { current, upcoming, previous };
+}
+
 async function listAvailableSubscriptionPlans() {
   const [plans] = await pool.execute(
     `SELECT id, plan_name, plan_type, monthly_price, quarterly_price, half_yearly_price,
@@ -833,6 +883,7 @@ module.exports = {
   createRecurringSubscription,
   createSubscriptionOrder,
   getAccountPlanForOwner,
+  getSubscriptionHistoryForOwner,
   listAvailableSubscriptionPlans,
   processSubscriptionWebhook,
   razorpayBillingCycle,

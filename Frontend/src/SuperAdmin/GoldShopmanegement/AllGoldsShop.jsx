@@ -54,6 +54,14 @@ const formatDate = (value) => {
     : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 };
 
+const calculateTrialEndDate = (startDate, trialDays) => {
+  if (!startDate || !Number.isSafeInteger(trialDays) || trialDays < 1) return "";
+  const date = new Date(`${startDate}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) return "";
+  date.setUTCDate(date.getUTCDate() + trialDays - 1);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
+};
+
 const getInitials = (value) =>
   String(value || "Shop")
     .trim()
@@ -341,7 +349,15 @@ export default function AllGoldsShop() {
       .then(({ data }) => {
         if (!Array.isArray(data?.plans)) throw new TypeError("Subscription plans response is invalid");
         setPlans(data.plans);
-        setSubscriptionForm((current) => ({ ...current, planId: current.planId || String(data.plans[0]?.id || "") }));
+        setSubscriptionForm((current) => {
+          const planId = current.planId || String(data.plans[0]?.id || "");
+          const plan = data.plans.find((item) => String(item.id) === planId);
+          return {
+            ...current,
+            planId,
+            duration: plan?.plan_type === "trial" ? "days" : current.duration
+          };
+        });
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
@@ -611,6 +627,10 @@ export default function AllGoldsShop() {
   const submitSubscription = async (event) => {
     event.preventDefault();
     if (!selectedShop) return;
+    if (isTrialPlan && (!hasTrialDays || !trialEndDate || !hasSubscriptionPrice)) {
+      toast.error("The selected trial plan is missing a valid duration, amount, or start date.");
+      return;
+    }
     setSubmitting(true);
     try {
       const { data } = await api.post(`/super-admin/gold-shops/${selectedShop.id}/subscription`, {
@@ -630,9 +650,18 @@ export default function AllGoldsShop() {
   };
 
   const selectedPlan = plans.find((plan) => String(plan.id) === String(subscriptionForm.planId));
+  const isTrialPlan = selectedPlan?.plan_type === "trial";
+  const trialDays = Number(selectedPlan?.trial_days);
+  const hasTrialDays = Number.isSafeInteger(trialDays) && trialDays > 0;
+  const trialEndDate = isTrialPlan && hasTrialDays
+    ? calculateTrialEndDate(subscriptionForm.startDate, trialDays)
+    : "";
   const subscriptionPrice = selectedPlan
-    ? Number(selectedPlan[subscriptionForm.duration === "days" ? "days_price" : `${subscriptionForm.duration}_price`])
+    ? isTrialPlan
+      ? Number(selectedPlan.trial_amount)
+      : Number(selectedPlan[subscriptionForm.duration === "days" ? "days_price" : `${subscriptionForm.duration}_price`] || 0)
     : 0;
+  const hasSubscriptionPrice = Number.isFinite(subscriptionPrice) && subscriptionPrice >= 0;
   const hasDayDuration = Number(selectedPlan?.duration_days) > 0 && Number(selectedPlan?.days_price) > 0;
   const hasFilters = Boolean(search.trim()) || statusFilter !== "all" || planFilter !== "all";
   const firstVisibleShop = shops.length ? (page - 1) * PAGE_SIZE + 1 : 0;
@@ -1139,7 +1168,7 @@ export default function AllGoldsShop() {
           footer={(
             <>
               <button type="button" onClick={() => setModal(null)} className="rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-semibold">Cancel</button>
-              <button type="submit" form="shop-subscription-form" disabled={submitting || !plans.length} className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
+              <button type="submit" form="shop-subscription-form" disabled={submitting || !plans.length || (isTrialPlan && (!hasTrialDays || !trialEndDate || !hasSubscriptionPrice))} className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
                 {submitting && <LoaderCircle size={16} className="animate-spin" />} Save Subscription
               </button>
             </>
@@ -1151,28 +1180,52 @@ export default function AllGoldsShop() {
               Plan
               <CustomSelect className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case" value={subscriptionForm.planId} onChange={(event) => setSubscriptionForm((current) => {
                 const plan = plans.find((item) => String(item.id) === event.target.value);
-                const duration = current.duration === "days"
-                  && !(Number(plan?.duration_days) > 0 && Number(plan?.days_price) > 0)
-                  ? "monthly"
-                  : current.duration;
+                const duration = plan?.plan_type === "trial"
+                  ? "days"
+                  : current.duration === "days"
+                    && !(Number(plan?.duration_days) > 0 && Number(plan?.days_price) > 0)
+                    ? "monthly"
+                    : current.duration;
                 return { ...current, planId: event.target.value, duration };
               })} required>
                 {plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.plan_name}</option>)}
               </CustomSelect>
             </label>
             <label className="block text-xs font-semibold uppercase tracking-wide text-stone-600">
-              Duration
-              <CustomSelect className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case" value={subscriptionForm.duration} onChange={(event) => setSubscriptionForm((current) => ({ ...current, duration: event.target.value }))}>
-                <option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="half_yearly">Half-Yearly</option><option value="yearly">Yearly</option>{hasDayDuration && <option value="days">{selectedPlan.duration_days} days</option>}
-              </CustomSelect>
+              {isTrialPlan ? "Trial duration" : "Duration"}
+              {isTrialPlan ? (
+                <div className="mt-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-sm normal-case text-stone-800">
+                  {hasTrialDays ? `${trialDays} days` : "Trial duration not configured"}
+                </div>
+              ) : (
+                <CustomSelect className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case" value={subscriptionForm.duration} onChange={(event) => setSubscriptionForm((current) => ({ ...current, duration: event.target.value }))}>
+                  <option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="half_yearly">Half-Yearly</option><option value="yearly">Yearly</option>{hasDayDuration && <option value="days">{selectedPlan.duration_days} days</option>}
+                </CustomSelect>
+              )}
             </label>
             <label className="block text-xs font-semibold uppercase tracking-wide text-stone-600">
               Start date
               <input type="date" className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case" value={subscriptionForm.startDate} onChange={(event) => setSubscriptionForm((current) => ({ ...current, startDate: event.target.value }))} required />
             </label>
+            {isTrialPlan && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-stone-600">End date</p>
+                <input
+                  type="date"
+                  aria-label="End date"
+                  readOnly
+                  value={trialEndDate}
+                  className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case"
+                />
+              </div>
+            )}
             <div className="rounded-xl bg-amber-50 p-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-stone-600">Price from plan</p>
-              <p className="mt-1 text-lg font-bold text-amber-900">{formatAmount(subscriptionPrice)}</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-stone-600">
+                {isTrialPlan ? "Trial amount to pay" : "Price from plan"}
+              </p>
+              <p className="mt-1 text-lg font-bold text-amber-900">
+                {hasSubscriptionPrice ? formatAmount(subscriptionPrice) : "Amount not configured"}
+              </p>
             </div>
           </form>
         </Modal>
