@@ -308,7 +308,7 @@ export default function LoanCustomerDetails() {
           ))}
         </nav>
 
-        <div id="customer-details-panel" aria-live="polite" className="min-w-0 space-y-4 md:max-h-[max(12rem,calc(100dvh-24rem))] md:overflow-y-auto md:overscroll-contain md:pr-2">
+        <div id="customer-details-panel" aria-live="polite" className="min-w-0 space-y-4 md:max-h-[max(12rem,calc(100dvh-18rem))] md:overflow-y-auto md:overscroll-contain md:pr-2">
       <section hidden={activeTab !== "personal"} className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
         <h2 className="mb-4 flex items-center gap-3 text-base font-extrabold text-[#003B3B]">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-100 text-[#008577]"><FiUser /></span>
