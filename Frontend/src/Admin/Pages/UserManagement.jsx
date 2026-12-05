@@ -29,29 +29,34 @@ const EMPTY_LISTS = { users: [], loans: [], orders: [], bills: [] };
 const PAGE_SIZE = 8;
 const CATEGORY_CARD_THEMES = {
   all: {
-    card: { backgroundColor: "#123B32", borderColor: "#2C6A55" },
-    icon: { backgroundColor: "#006D50", color: "#FFFFFF" },
-    accent: "#6EE7B7"
+    card: "border-teal-100 border-t-teal-500 from-teal-50/80",
+    icon: "bg-teal-600 shadow-teal-600/20",
+    note: "text-teal-700",
+    dot: "bg-teal-600"
   },
   users: {
-    card: { backgroundColor: "#3D3019", borderColor: "#8B6D2E" },
-    icon: { background: "linear-gradient(145deg, #F7C84B, #B87500)", color: "#FFFFFF" },
-    accent: "#FCD36B"
+    card: "border-emerald-100 border-t-emerald-500 from-emerald-50/80",
+    icon: "bg-emerald-600 shadow-emerald-600/20",
+    note: "text-emerald-700",
+    dot: "bg-emerald-600"
   },
   loans: {
-    card: { backgroundColor: "#14324A", borderColor: "#35719A" },
-    icon: { backgroundColor: "#006D50", color: "#FFFFFF" },
-    accent: "#7DD3FC"
+    card: "border-sky-100 border-t-sky-500 from-sky-50/80",
+    icon: "bg-sky-600 shadow-sky-600/20",
+    note: "text-sky-700",
+    dot: "bg-sky-600"
   },
   orders: {
-    card: { backgroundColor: "#263238", borderColor: "#546E7A" },
-    icon: { backgroundColor: "#00838F", color: "#FFFFFF" },
-    accent: "#80DEEA"
+    card: "border-cyan-100 border-t-cyan-500 from-cyan-50/80",
+    icon: "bg-cyan-600 shadow-cyan-600/20",
+    note: "text-cyan-700",
+    dot: "bg-cyan-600"
   },
   bills: {
-    card: { backgroundColor: "#482A24", borderColor: "#9A533D" },
-    icon: { background: "linear-gradient(145deg, #F7C84B, #B87500)", color: "#FFFFFF" },
-    accent: "#FDBA9A"
+    card: "border-amber-100 border-t-amber-500 from-amber-50/80",
+    icon: "bg-amber-500 shadow-amber-500/20",
+    note: "text-amber-700",
+    dot: "bg-amber-600"
   }
 };
 
@@ -422,6 +427,12 @@ export default function UserManagement() {
         {[ALL_CUSTOMERS, ...CATEGORIES].map((category) => {
           const Icon = category.icon;
           const theme = CATEGORY_CARD_THEMES[category.key];
+          const count = loading && uniqueCustomers.length === 0
+            ? "—"
+            : category.key === "all" ? uniqueCustomers.length : customerCount(category.key);
+          const note = category.key === "all"
+            ? "Unique customers across all sources"
+            : `Customers with ${category.label.toLowerCase()}`;
           return (
             <button
               key={category.key}
@@ -432,30 +443,20 @@ export default function UserManagement() {
                 setCurrentPage(1);
               }}
               aria-pressed={activeCategory === category.key}
-              style={{ ...theme.card, borderColor: activeCategory === category.key ? "#A7F3D0" : theme.card.borderColor }}
-              className={`relative flex min-h-[128px] min-w-0 items-center gap-3 overflow-hidden rounded-2xl border p-4 text-left shadow-[0_8px_24px_rgba(30,41,59,0.12)] transition-all hover:-translate-y-1 hover:shadow-[0_12px_30px_rgba(30,41,59,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 ${
+              className={`relative flex min-h-[142px] min-w-0 items-center justify-between overflow-hidden rounded-2xl border border-t-4 bg-gradient-to-br to-white px-5 py-5 text-left shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 ${theme.card} ${
                 activeCategory === category.key ? "ring-2 ring-emerald-200" : ""
               }`}
             >
-              <span style={theme.icon} className="z-10 flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white shadow-md">
+              <span className="min-w-0">
+                <span className="block truncate text-xs font-black uppercase tracking-[0.12em] text-slate-500">{category.label}</span>
+                <span className="mt-2 block text-3xl font-black tracking-tight text-slate-950">{count}</span>
+                <span className={`mt-3 inline-flex items-center gap-2 text-[11px] font-bold leading-snug ${theme.note}`}>
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${theme.dot}`} />
+                  {note}
+                </span>
+              </span>
+              <span className={`ml-3 flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-white shadow-lg ${theme.icon}`}>
                 <Icon size={22} aria-hidden="true" />
-              </span>
-              <span className="relative z-10 min-w-0 flex-1 pr-5">
-                <span className="block text-sm font-bold leading-snug text-slate-200">{category.label}</span>
-                <span className="mt-1 block break-words text-2xl font-black leading-tight tracking-tight text-white">
-                  {loading && uniqueCustomers.length === 0 ? "—" : category.key === "all" ? uniqueCustomers.length : customerCount(category.key)}
-                </span>
-                <span className="mt-1 block text-[11px] font-semibold leading-snug text-emerald-200">
-                  {category.key === "all" ? "Unique customers across all sources" : `Customers with ${category.label.toLowerCase()}`}
-                </span>
-              </span>
-              <span className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full border border-black/5 bg-white/70 text-sm text-slate-700 shadow-sm" aria-hidden="true">
-                <ChevronRight size={16} />
-              </span>
-              <span aria-hidden="true" style={{ color: theme.accent }} className="absolute bottom-0 right-0 flex h-7 items-end gap-1 opacity-70">
-                {[10, 16, 13, 22].map((height, index) => (
-                  <span key={index} className="w-1.5 rounded-t-sm bg-current" style={{ height: `${height}px` }} />
-                ))}
               </span>
             </button>
           );
@@ -487,7 +488,7 @@ export default function UserManagement() {
                 setCurrentPage(1);
               }}
               aria-label="Filter by source"
-              className="h-11 w-full min-w-[165px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700 outline-none focus:border-[#087768] focus:ring-2 focus:ring-emerald-100"
+              className="min-h-12 w-full min-w-[165px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-600 shadow-sm outline-none transition hover:border-slate-300 focus:border-[#008577] focus:ring-4 focus:ring-emerald-700/10"
             >
               <option value="all">All Sources</option>
               {CATEGORIES.map((category) => <option key={category.key} value={category.key}>{category.label}</option>)}
@@ -502,7 +503,7 @@ export default function UserManagement() {
                 setCurrentPage(1);
               }}
               aria-label="Filter by status"
-              className="h-11 w-full min-w-[165px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700 outline-none focus:border-[#087768] focus:ring-2 focus:ring-emerald-100"
+              className="min-h-12 w-full min-w-[165px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-600 shadow-sm outline-none transition hover:border-slate-300 focus:border-[#008577] focus:ring-4 focus:ring-emerald-700/10"
             >
               <option value="all">All Statuses</option>
               {statusOptions.map((status) => <option key={status} value={status}>{status}</option>)}
