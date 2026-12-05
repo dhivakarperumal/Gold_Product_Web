@@ -118,9 +118,28 @@ export default function LoanDetails() {
   ];
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col gap-5 px-4 pt-0 pb-1 sm:px-6 sm:pt-0 sm:pb-1">
-      <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 md:grid-cols-[220px_minmax(0,1fr)] md:grid-rows-1">
-        <nav aria-label="Loan details sections" role="tablist" className="flex min-h-0 gap-2 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2 shadow-sm md:flex-col md:overflow-y-auto md:overflow-x-hidden">
+    <main className="flex min-h-full flex-col gap-5 px-4 pt-0 pb-1 sm:px-6 sm:pt-0 sm:pb-1">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#003B3B] p-4 text-white shadow-sm">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link to="/admin/loans/allloans" className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-white/20 focus:outline-none focus:ring-4 focus:ring-white/20"><FiArrowLeft /> All Loans</Link>
+            <p className="text-[11px] font-semibold uppercase tracking-widest text-emerald-100">Gold Loan</p>
+          </div>
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 className="text-xl font-extrabold">{loan.loan_number}</h1>
+            <p className="text-sm text-white/75">Created {dateText(loan.created_at)}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-white/15 px-3 py-1.5 text-sm font-bold">{displayLoanStatus}</span>
+          <button type="button" onClick={() => printLoanAgreement(loan.id)} className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-sm font-bold text-white transition hover:bg-white/20 focus:outline-none focus:ring-4 focus:ring-white/20">
+            <FiPrinter /> Print / Download PDF
+          </button>
+        </div>
+      </header>
+
+      <div className="grid items-start gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
+        <nav aria-label="Loan details sections" role="tablist" className="flex gap-2 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2 shadow-sm md:sticky md:top-4 md:flex-col md:self-start md:overflow-visible">
           <p className="hidden px-3 pb-1 pt-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-400 md:block">Loan details</p>
           {tabs.map(({ id: tabId, label }) => (
             <button
@@ -147,27 +166,8 @@ export default function LoanDetails() {
           aria-labelledby={`loan-details-tab-${activeTab}`}
           tabIndex={0}
           key={`${id}-${activeTab}`}
-          className="min-h-0 min-w-0 space-y-4 overflow-y-auto overscroll-contain pr-1"
+          className="min-w-0 pr-1"
         >
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#003B3B] p-4 text-white shadow-sm">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <Link to="/admin/loans/allloans" className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-white/20 focus:outline-none focus:ring-4 focus:ring-white/20"><FiArrowLeft /> All Loans</Link>
-            <p className="text-[11px] font-semibold uppercase tracking-widest text-emerald-100">Gold Loan</p>
-          </div>
-          <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 className="text-xl font-extrabold">{loan.loan_number}</h1>
-            <p className="text-sm text-white/75">Created {dateText(loan.created_at)}</p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-full bg-white/15 px-3 py-1.5 text-sm font-bold">{displayLoanStatus}</span>
-          <button type="button" onClick={() => printLoanAgreement(loan.id)} className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-sm font-bold text-white transition hover:bg-white/20 focus:outline-none focus:ring-4 focus:ring-white/20">
-            <FiPrinter /> Print / Download PDF
-          </button>
-        </div>
-      </header>
-
       {activeTab === "customer" && (
       <section className="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
         <h2 className="mb-4 flex items-center gap-2 font-bold text-[#003B3B]"><FiUser /> Customer</h2>
