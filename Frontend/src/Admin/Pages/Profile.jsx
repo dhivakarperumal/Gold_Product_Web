@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity, Bell, Building2, CalendarDays, Camera, Check, ChevronRight, Eye, EyeOff, LogOut,
+  Activity, Bell, Building2, CalendarDays, Camera, Check, ChevronRight, CreditCard, Eye, EyeOff, LogOut,
   Info, LockKeyhole, Mail, MapPin, Phone, Save, ShieldCheck, Trash2, Upload, UserRound
 } from "lucide-react";
 import { toast } from "react-hot-toast";
@@ -8,6 +8,7 @@ import { AuthContext } from "../../PrivateRouter/AuthContext";
 import api from "../../api";
 import { Link, useNavigate } from "react-router-dom";
 import { getReceiptSettings } from "./receiptSettings";
+import { formatCurrency } from "../../utils/currency";
 
 const EMPTY_PROFILE = {
   user_id: "",
@@ -39,6 +40,50 @@ const dateTimeLabel = (value) => {
     : date.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 };
 
+function SubscriptionDetailCard({ title, subscription, emptyMessage }) {
+  if (!subscription) {
+    return <article className="rounded-[22px] border border-slate-200/80 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.045)]">
+      <h3 className="text-sm font-black text-slate-900">{title}</h3>
+      <p className="mt-3 rounded-xl bg-slate-50 p-4 text-xs font-medium text-slate-500">{emptyMessage}</p>
+    </article>;
+  }
+
+  const isTrialPlan = String(subscription.plan_type || "").toLowerCase() === "trial";
+  const duration = isTrialPlan || subscription.duration === "days"
+    ? `${Number(subscription.trial_days || subscription.duration_days || 0)} days`
+    : String(subscription.duration || "—").replaceAll("_", " ");
+  const startDate = isTrialPlan ? subscription.trial_start_date || subscription.start_date : subscription.start_date;
+  const endDate = isTrialPlan ? subscription.trial_end_date || subscription.end_date : subscription.end_date;
+  const amount = subscription.amount == null || !Number.isFinite(Number(subscription.amount))
+    ? "Not recorded"
+    : formatCurrency(Number(subscription.amount));
+  const details = [
+    ["Plan type", subscription.plan_type || "—"],
+    ["Duration", duration],
+    ["Amount", amount],
+    ["Starts", dateLabel(startDate)],
+    ["Ends", dateLabel(endDate)],
+    ["Payment status", subscription.payment_status || "—"],
+    ["Subscription status", subscription.subscription_status || "—"]
+  ];
+
+  return <article className="rounded-[22px] border border-emerald-100 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.045)]">
+    <div className="flex items-start gap-3 border-b border-slate-100 pb-4">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-800"><CreditCard size={17} /></span>
+      <div className="min-w-0">
+        <h3 className="text-sm font-black text-slate-900">{title}</h3>
+        <p className="mt-1 truncate text-xs font-semibold text-slate-500">{subscription.plan_name || "Unavailable plan"}</p>
+      </div>
+    </div>
+    <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {details.map(([label, value]) => <div key={label} className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5">
+        <dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{label}</dt>
+        <dd className="mt-1 break-words text-xs font-bold capitalize text-slate-800">{value}</dd>
+      </div>)}
+    </dl>
+  </article>;
+}
+
 const Profile = () => {
   const { user, login, logout } = useContext(AuthContext);
   const navigate = useNavigate();
@@ -46,6 +91,9 @@ const Profile = () => {
   const [shopDetails, setShopDetails] = useState(null);
   const [shopDetailsLoading, setShopDetailsLoading] = useState(true);
   const [shopDetailsError, setShopDetailsError] = useState("");
+  const [subscriptionHistory, setSubscriptionHistory] = useState({ current: null, upcoming: [], previous: [] });
+  const [subscriptionHistoryLoading, setSubscriptionHistoryLoading] = useState(true);
+  const [subscriptionHistoryError, setSubscriptionHistoryError] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -83,6 +131,31 @@ const Profile = () => {
   useEffect(() => {
     void loadProfile();
   }, [loadProfile]);
+
+  const loadSubscriptionHistory = useCallback(async () => {
+    try {
+      const { data } = await api.get("/subscriptions/history");
+      if (!data?.history || !Array.isArray(data.history.upcoming) || !Array.isArray(data.history.previous)) {
+        throw new TypeError("Subscription history response is invalid");
+      }
+      setSubscriptionHistory(data.history);
+    } catch (error) {
+      console.error("Failed to load subscription history:", error);
+      setSubscriptionHistoryError(error.response?.data?.message || "Unable to load subscription history.");
+    } finally {
+      setSubscriptionHistoryLoading(false);
+    }
+  }, []);
+
+  const retrySubscriptionHistory = () => {
+    setSubscriptionHistoryLoading(true);
+    setSubscriptionHistoryError("");
+    void loadSubscriptionHistory();
+  };
+
+  useEffect(() => {
+    void loadSubscriptionHistory();
+  }, [loadSubscriptionHistory]);
 
   const requestShopDetails = useCallback(() => getReceiptSettings(), []);
 
@@ -336,6 +409,7 @@ const Profile = () => {
       {[
         ["personal-information", UserRound, "Personal Information"],
         ["shop-information", Building2, "Shop Information"],
+        ["subscriptions", CreditCard, "Subscriptions"],
         ["change-password", LockKeyhole, "Change Password"],
         ["notification-preferences", Bell, "Notifications"],
         ["activity-log", Activity, "Activity Log"],
@@ -453,6 +527,64 @@ const Profile = () => {
         </dl>
       )}
       <Link to="/admin/settings/receipt" className="mt-3 inline-flex text-xs font-extrabold text-emerald-800 hover:underline">Edit shop details</Link>
+    </section>}
+
+    {activeSection === "subscriptions" && <section id="profile-panel-subscriptions" role="tabpanel" aria-labelledby="profile-tab-subscriptions" className="space-y-5">
+      <header className="rounded-[22px] border border-emerald-100 bg-gradient-to-r from-emerald-50/80 to-white p-5">
+        <h2 className="text-base font-black text-slate-900">Subscription Details</h2>
+        <p className="mt-1 text-xs leading-5 text-slate-500">Review your current plan, any plan scheduled next, and previous subscriptions.</p>
+      </header>
+      {subscriptionHistoryLoading ? (
+        <p className="rounded-[22px] border border-slate-200 bg-white p-5 text-xs font-semibold text-slate-500" role="status">Loading subscription history…</p>
+      ) : subscriptionHistoryError ? (
+        <div className="rounded-[22px] border border-rose-200 bg-white p-5" role="alert">
+          <p className="text-xs font-semibold text-rose-700">{subscriptionHistoryError}</p>
+          <button type="button" onClick={retrySubscriptionHistory} className="mt-3 text-xs font-extrabold text-emerald-800 hover:underline">Try again</button>
+        </div>
+      ) : (
+        <>
+          <SubscriptionDetailCard
+            title="Active plan now"
+            subscription={subscriptionHistory.current}
+            emptyMessage="No active subscription is recorded right now."
+          />
+          <section className="space-y-3">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">
+                {subscriptionHistory.current?.plan_type === "trial" ? "Plan after this trial" : "Upcoming plans"}
+              </h3>
+              {subscriptionHistory.upcoming[0] && (
+                <p className="mt-1 text-xs leading-5 text-slate-500">
+                  {String(subscriptionHistory.upcoming[0].payment_status || "").toLowerCase() === "paid"
+                    ? `Scheduled to start ${dateLabel(subscriptionHistory.upcoming[0].start_date)}.`
+                    : `Scheduled to start ${dateLabel(subscriptionHistory.upcoming[0].start_date)}; payment is ${subscriptionHistory.upcoming[0].payment_status || "pending"} and must be confirmed before it becomes active.`}
+                </p>
+              )}
+            </div>
+            {subscriptionHistory.upcoming.length ? subscriptionHistory.upcoming.map((subscription, index) => (
+              <SubscriptionDetailCard
+                key={subscription.subscription_id}
+                title={index === 0 ? "Next scheduled plan" : "Later scheduled plan"}
+                subscription={subscription}
+              />
+            )) : (
+              <p className="rounded-[22px] border border-slate-200 bg-white p-5 text-xs font-medium text-slate-500">No future subscription is scheduled.</p>
+            )}
+          </section>
+          <section className="space-y-3">
+            <h3 className="text-sm font-black text-slate-900">Previous subscriptions</h3>
+            {subscriptionHistory.previous.length ? subscriptionHistory.previous.map((subscription) => (
+              <SubscriptionDetailCard
+                key={subscription.subscription_id}
+                title="Previous plan"
+                subscription={subscription}
+              />
+            )) : (
+              <p className="rounded-[22px] border border-slate-200 bg-white p-5 text-xs font-medium text-slate-500">No previous subscriptions are recorded.</p>
+            )}
+          </section>
+        </>
+      )}
     </section>}
 
     {activeSection === "activity-log" && <section id="profile-panel-activity-log" role="tabpanel" aria-labelledby="profile-tab-activity-log" className="rounded-[22px] border border-slate-200/80 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.045)] sm:p-6">
