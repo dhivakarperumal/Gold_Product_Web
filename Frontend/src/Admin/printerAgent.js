@@ -63,6 +63,7 @@ export async function printHtmlDocument(htmlOrFactory, { context, title }) {
     let printer;
     try {
         const { data } = await api.get("/printers/default", { params: { context } });
+        if (data?.configured === false) return false;
         printer = data;
     } catch (error) {
         if (error.response?.data?.code === "PRINTER_DEFAULT_NOT_FOUND") return false;
