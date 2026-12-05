@@ -41,6 +41,7 @@ export default function LoanDetails() {
   const { id } = useParams();
   const [loan, setLoan] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState("customer");
   const [goldImage, setGoldImage] = useState(null);
   const [scheduleResult, setScheduleResult] = useState(null);
   const scheduleData = scheduleResult?.loanId === id ? scheduleResult.data : null;
@@ -108,9 +109,16 @@ export default function LoanDetails() {
       : loan.loan_status;
   const interestStartDate = loan.interest_calculation_start_date || loan.loan_date;
   const interestTermDays = daysBetween(interestStartDate, loan.maturity_date);
+  const tabs = [
+    { id: "customer", label: "Customer" },
+    { id: "pledged", label: "Pledged Jewellery & Loan" },
+    ...(loan.gold_image_url ? [{ id: "image", label: "Pledged Gold Image" }] : []),
+    { id: "contract", label: "Contract Terms" },
+    { id: "schedule", label: "Month-wise Breakdown" }
+  ];
 
   return (
-    <main className="space-y-5 p-4 sm:p-6">
+    <main className="flex min-h-0 flex-1 flex-col gap-5 p-4 sm:p-6">
       <header className="space-y-4 rounded-xl bg-[#003B3B] p-5 text-white shadow-sm">
         <Link to="/admin/loans/allloans" className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-white/20 focus:outline-none focus:ring-4 focus:ring-white/20"><FiArrowLeft /> All Loans</Link>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -124,6 +132,36 @@ export default function LoanDetails() {
         </div>
       </header>
 
+      <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 md:grid-cols-[220px_minmax(0,1fr)] md:grid-rows-1">
+        <nav aria-label="Loan details sections" role="tablist" className="flex min-h-0 gap-2 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2 shadow-sm md:flex-col md:overflow-y-auto md:overflow-x-hidden">
+          <p className="hidden px-3 pb-1 pt-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-400 md:block">Loan details</p>
+          {tabs.map(({ id: tabId, label }) => (
+            <button
+              key={tabId}
+              id={`loan-details-tab-${tabId}`}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tabId}
+              aria-controls="loan-details-tab-panel"
+              onClick={() => setActiveTab(tabId)}
+              className={`min-h-10 shrink-0 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition md:w-full ${activeTab === tabId
+                ? "bg-[#003B3B] text-white shadow-sm"
+                : "text-slate-600 hover:bg-emerald-50 hover:text-[#003B3B]"
+                }`}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+
+        <div
+          id="loan-details-tab-panel"
+          role="tabpanel"
+          aria-labelledby={`loan-details-tab-${activeTab}`}
+          tabIndex={0}
+          className="min-h-0 min-w-0 overflow-y-auto overscroll-contain pr-1"
+        >
+      {activeTab === "customer" && (
       <section className="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
         <h2 className="mb-4 flex items-center gap-2 font-bold text-[#003B3B]"><FiUser /> Customer</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -134,7 +172,9 @@ export default function LoanDetails() {
           <div className="sm:col-span-2 lg:col-span-4"><Detail label="Address" value={[loan.customer_address, loan.customer_city, loan.customer_district].filter(Boolean).join(", ")} /></div>
         </div>
       </section>
+      )}
 
+      {activeTab === "pledged" && (
       <section className="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
         <h2 className="mb-4 font-bold text-[#003B3B]">Pledged Jewellery & Loan Amount</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -152,13 +192,17 @@ export default function LoanDetails() {
           <Detail label="Current Principal Balance" value={money(loan.outstanding_principal ?? loan.principal_amount)} />
         </div>
       </section>
-      {goldImageUrl && (
+      )}
+      {activeTab === "image" && loan.gold_image_url && (
         <section className="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
           <h2 className="mb-3 font-bold text-[#003B3B]">Pledged Gold Image</h2>
-          <img src={goldImageUrl} alt={`Pledged ${loan.jewellery_type}`} className="max-h-96 w-auto rounded-lg border border-slate-200 object-contain" />
+          {goldImageUrl
+            ? <img src={goldImageUrl} alt={`Pledged ${loan.jewellery_type}`} className="max-h-96 w-auto rounded-lg border border-slate-200 object-contain" />
+            : <p role="status" className="text-sm text-slate-500">Loading pledged gold image...</p>}
         </section>
       )}
 
+      {activeTab === "contract" && (
       <section className="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
         <h2 className="mb-4 flex items-center gap-2 font-bold text-[#003B3B]"><FiCalendar /> Contract Terms</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -187,7 +231,9 @@ export default function LoanDetails() {
           ? <Link to={`/admin/loans/completeloan/${loan.id}`} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900 hover:bg-amber-100"><FiCalendar /> Complete loan and release gold</Link>
           : loan.release_status !== "Released" && <Link to={`/admin/loans/loanreniwel/${loan.id}`} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800 hover:bg-emerald-100"><FiCalendar /> Review payment and renew loan</Link>}
       </section>
+      )}
 
+      {activeTab === "schedule" && (
       <section className="rounded-xl border border-slate-100 bg-white p-5 shadow-sm">
         <div className="mb-4">
           <h2 className="font-bold text-[#003B3B]">Month-wise Loan Breakdown</h2>
@@ -256,6 +302,9 @@ export default function LoanDetails() {
           </>
         ) : null}
       </section>
+      )}
+        </div>
+      </div>
     </main>
   );
 }
