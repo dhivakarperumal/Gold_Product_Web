@@ -67,6 +67,33 @@ test('normalizes an optional custom day term and requires its duration and price
   );
 });
 
+test('normalizes trial plans without requiring live billing prices', () => {
+  const plan = normalizePlan({
+    planName: 'Trial Plan',
+    planType: 'trial',
+    trialDays: 14,
+    trialAmount: 99
+  });
+
+  assert.equal(plan.plan_type, 'trial');
+  assert.equal(plan.trial_days, 14);
+  assert.equal(plan.trial_amount, 99);
+  assert.equal(plan.monthly_price, 0);
+  assert.equal(plan.duration_days, null);
+  assert.equal(plan.free_trial_days, 0);
+});
+
+test('requires a valid duration and amount for trial plans', () => {
+  assert.throws(
+    () => normalizePlan({ planName: 'Missing Trial Days', planType: 'trial', trialAmount: 10 }),
+    /Trial days must be/
+  );
+  assert.throws(
+    () => normalizePlan({ planName: 'Missing Trial Amount', planType: 'trial', trialDays: 14 }),
+    /Trial amount must be/
+  );
+});
+
 test('rejects negative prices', () => {
   assert.throws(
     () => normalizePlan({
