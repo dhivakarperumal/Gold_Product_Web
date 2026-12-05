@@ -116,8 +116,8 @@ async function startServer() {
   await initializeTackOrderModule();
   await initializeReceiptSettingsModule();
   await initializeHomeSectionModule();
-  await startSubscriptionExpiryJob();
   await initializeSubscriptionPlanModule();
+  await startSubscriptionExpiryJob();
   await initializeRevenueReportModule();
   await initializePaymentManagementModule();
   server.listen(PORT, () => {
