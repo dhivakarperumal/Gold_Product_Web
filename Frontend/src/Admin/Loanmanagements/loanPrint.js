@@ -402,7 +402,7 @@ export async function printLoanAgreement(loanId) {
   try {
     const { data: loan } = await api.get(`/loans/${loanId}`);
     if (!loan || !loan.id) throw new Error("The server returned invalid loan details.");
-    showPrintDocument(printWindow, await prepareLoanImage(loan));
+    await showPrintDocument(printWindow, await prepareLoanImage(loan));
   } catch (error) {
     console.error("Failed to prepare loan document:", error);
     printWindow.close();
@@ -415,7 +415,7 @@ function showLoading(printWindow) {
   printWindow.document.close();
 }
 
-function showPrintDocument(printWindow, loan) {
+async function showPrintDocument(printWindow, loan) {
   if (printWindow.closed) return;
   const releaseImageUrl = () => {
     if (loan.printImageObjectUrl && loan.gold_image_data_url) {
