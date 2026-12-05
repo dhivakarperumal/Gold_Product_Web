@@ -1210,9 +1210,13 @@ export default function AllGoldsShop() {
             {isTrialPlan && (
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-stone-600">End date</p>
-                <div className="mt-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-sm text-stone-800">
-                  {trialEndDate ? formatDate(trialEndDate) : "Choose a valid start date"}
-                </div>
+                <input
+                  type="date"
+                  aria-label="End date"
+                  readOnly
+                  value={trialEndDate}
+                  className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case"
+                />
               </div>
             )}
             <div className="rounded-xl bg-amber-50 p-3">

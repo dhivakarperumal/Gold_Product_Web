@@ -63,18 +63,6 @@ function calculateTrialEndDate(startDate, trialDays) {
   return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
 }
 
-function formatRenewDate(value) {
-  if (!value) return "—";
-  const date = new Date(`${value}T00:00:00.000Z`);
-  if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC"
-  }).format(date);
-}
-
 const paymentCardThemes = {
   forest: {
     card: "border-emerald-100 border-t-4 border-t-emerald-500 bg-gradient-to-br from-white via-white to-emerald-50",
@@ -1245,9 +1233,13 @@ export default function PaymentManagement({ shopType = "all" }) {
               {isTrialRenewal && (
                 <div>
                   <label className="block font-semibold text-slate-700">End date</label>
-                  <div className="mt-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800">
-                    {trialEndDate ? formatRenewDate(trialEndDate) : "Choose a valid start date"}
-                  </div>
+                  <input
+                    type="date"
+                    aria-label="End date"
+                    readOnly
+                    value={trialEndDate}
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800"
+                  />
                 </div>
               )}
 
