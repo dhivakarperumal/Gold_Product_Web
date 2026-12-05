@@ -454,6 +454,26 @@ export default function PaymentManagement({ shopType = "all" }) {
     }
   };
 
+  const renderSubscriptionStatusBadge = (status) => {
+    const normalizedStatus = String(status || "").toLowerCase();
+    const statusStyles = {
+      active: "border-emerald-200 bg-emerald-50 text-emerald-800",
+      pending: "border-amber-200 bg-amber-50 text-amber-800",
+      inactive: "border-slate-200 bg-slate-100 text-slate-700",
+      expired: "border-slate-200 bg-slate-100 text-slate-700",
+      suspended: "border-rose-200 bg-rose-50 text-rose-800"
+    };
+    const label = normalizedStatus
+      ? normalizedStatus.charAt(0).toUpperCase() + normalizedStatus.slice(1)
+      : "Not purchased";
+
+    return (
+      <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${statusStyles[normalizedStatus] || "border-slate-200 bg-slate-100 text-slate-600"}`}>
+        {label}
+      </span>
+    );
+  };
+
   return (
     <div className="space-y-6 pb-12 font-sans">
       {/* ── TOP HEADER ──────────────────────────────────────────────────────── */}
@@ -696,16 +716,17 @@ export default function PaymentManagement({ shopType = "all" }) {
           )}
         </div>
         <div className="overflow-x-auto overscroll-x-contain bg-slate-50/60 px-3 pb-2 sm:px-4">
-          <table className="w-full min-w-[1120px] border-separate border-spacing-x-0 border-spacing-y-2 text-left text-xs">
+          <table className="w-full min-w-[1240px] border-separate border-spacing-x-0 border-spacing-y-2 text-left text-xs">
             <thead>
               <tr className="bg-gradient-to-r from-[#064E3B] via-[#08796B] to-[#0D776D] font-extrabold uppercase tracking-[0.08em] text-white shadow-sm">
                 <th className="whitespace-nowrap rounded-l-xl px-4 py-3.5 text-[10px]">Shop ID</th>
                 <th className="whitespace-nowrap px-4 py-3.5 text-[10px]">Gold Shop</th>
                 <th className="whitespace-nowrap px-4 py-3.5 text-[10px]">Transaction</th>
                 <th className="whitespace-nowrap px-4 py-3.5 text-[10px]">Subscription plan</th>
+                <th className="whitespace-nowrap px-4 py-3.5 text-center text-[10px]">Plan status</th>
                 <th className="whitespace-nowrap px-4 py-3.5 text-right text-[10px]">Amount</th>
                 <th className="whitespace-nowrap px-4 py-3.5 text-[10px]">Payment date</th>
-                <th className="whitespace-nowrap px-4 py-3.5 text-center text-[10px]">Status</th>
+                <th className="whitespace-nowrap px-4 py-3.5 text-center text-[10px]">Payment status</th>
                 <th className="whitespace-nowrap rounded-r-xl px-4 py-3.5 text-center text-[10px]">Actions</th>
               </tr>
             </thead>
@@ -713,7 +734,7 @@ export default function PaymentManagement({ shopType = "all" }) {
               {loadingList ? (
                 [...Array(5)].map((_, i) => (
                   <tr key={i}>
-                    <td colSpan={8} className="px-1 py-1">
+                    <td colSpan={9} className="px-1 py-1">
                       <div className="h-[58px] animate-pulse rounded-xl border border-slate-100 bg-white">
                         <div className="flex h-full items-center gap-4 px-5">
                           <span className="h-6 w-20 rounded-lg bg-slate-100" />
@@ -727,7 +748,7 @@ export default function PaymentManagement({ shopType = "all" }) {
                 ))
               ) : payments.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-16 text-center">
+                  <td colSpan={9} className="px-4 py-16 text-center">
                     <span className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-400 shadow-sm">
                       <Wallet className="h-7 w-7 stroke-[1.5]" />
                     </span>
@@ -807,6 +828,10 @@ export default function PaymentManagement({ shopType = "all" }) {
                           )}
                         </div>
                       </div>
+                    </td>
+
+                    <td className="border-y border-slate-100 bg-white px-4 py-4 text-center transition-colors group-hover:bg-emerald-50/60">
+                      {renderSubscriptionStatusBadge(p.subscriptionStatus)}
                     </td>
 
                     <td className="border-y border-slate-100 bg-white px-4 py-4 text-right font-sans transition-colors group-hover:bg-emerald-50/60">
