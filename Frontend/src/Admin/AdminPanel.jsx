@@ -52,7 +52,7 @@ const AdminLayout = () => {
                 />
 
                 {/* Page Content */}
-                <main id="admin-page-scroll" className={`flex-1 overflow-y-auto ${isTackOrdersPage ? "flex min-h-0 flex-col p-0" : "p-4 sm:p-5 lg:p-6"} ${isLoanDetailsPage ? "flex min-h-0 flex-col pb-1" : ""}`}>
+                <main id="admin-page-scroll" className={`flex-1 overflow-y-auto ${isTackOrdersPage ? "flex min-h-0 flex-col p-0" : isLoanDetailsPage ? "px-4 pt-0 pb-1 sm:px-5 lg:px-6" : "p-4 sm:p-5 lg:p-6"} ${isLoanDetailsPage ? "flex min-h-0 flex-col" : ""}`}>
                     <div className={`glass-container ${isTackOrdersPage ? "flex min-h-0 flex-1 flex-col" : ""} ${isLoanDetailsPage ? "flex min-h-0 flex-1 flex-col" : ""}`}>
                         <Outlet context={{ tackOrdersSearch, setTackOrdersSearch }} />
                     </div>

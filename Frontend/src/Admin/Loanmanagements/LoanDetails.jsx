@@ -118,7 +118,7 @@ export default function LoanDetails() {
   ];
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col gap-5 px-4 pt-4 pb-1 sm:px-6 sm:pt-6 sm:pb-1">
+    <main className="flex min-h-0 flex-1 flex-col gap-5 px-4 pt-0 pb-1 sm:px-6 sm:pt-0 sm:pb-1">
       <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 md:grid-cols-[220px_minmax(0,1fr)] md:grid-rows-1">
         <nav aria-label="Loan details sections" role="tablist" className="flex min-h-0 gap-2 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2 shadow-sm md:flex-col md:overflow-y-auto md:overflow-x-hidden">
           <p className="hidden px-3 pb-1 pt-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-slate-400 md:block">Loan details</p>
