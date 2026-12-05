@@ -547,6 +547,39 @@ test('rejects a gold-shop registration when its Aadhaar number is already regist
   }
 });
 
+test('rejects an Aadhaar number already stored on a shop and releases its uniqueness lock', async () => {
+  const originalGetConnection = pool.getConnection;
+  const queries = [];
+  let released = false;
+  pool.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    execute: async (sql) => {
+      queries.push(String(sql));
+      if (String(sql).includes('GET_LOCK')) return [[{ acquired: 1 }], []];
+      if (String(sql).includes('SELECT id FROM gold_shops WHERE aadhaar_number')) return [[{ id: 9 }], []];
+      if (String(sql).includes('RELEASE_LOCK')) {
+        released = true;
+        return [[{ released: 1 }], []];
+      }
+      return [{ affectedRows: 1 }, []];
+    }
+  });
+
+  try {
+    await assert.rejects(
+      createGoldShop({ aadhaar_number: '123456789012' }, null),
+      (error) => error.status === 409 && /already registered/.test(error.message)
+    );
+    assert.equal(released, true);
+    assert.equal(queries.some((sql) => sql.includes('INSERT INTO gold_shops')), false);
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+});
+
 test('requires owner authorization for uploaded identity and business documents', () => {
   const documents = [{ document_type: 'aadhaar_card' }];
   assert.equal(validateDocumentConsent({}, documents).error,
@@ -999,6 +1032,9 @@ test('creates the shop admin user only after approval and preserves the submitte
     rollback: async () => {},
     release: () => {},
     execute: async (sql, values = []) => {
+      if (sql.includes('GET_LOCK')) return [[{ acquired: 1 }], []];
+      if (sql.includes('SELECT id FROM gold_shops WHERE aadhaar_number')) return [[], []];
+      if (sql.includes('RELEASE_LOCK')) return [[{ released: 1 }], []];
       if (sql.includes('SELECT * FROM gold_shops')) return [[state.shop], []];
       if (sql.includes('SELECT user_id FROM users WHERE email = ?')) return [[], []];
       if (sql.includes('SELECT gold_shop_id FROM gold_shop_pending_credentials')) return [[], []];

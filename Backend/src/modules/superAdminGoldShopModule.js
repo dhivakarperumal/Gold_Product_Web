@@ -44,6 +44,37 @@ class GoldShopError extends Error {
   }
 }
 
+function getAadhaarLockName(aadhaarNumber) {
+  const hash = crypto.createHash('sha256').update(aadhaarNumber).digest('hex').slice(0, 48);
+  return `gold_aadhaar_${hash}`;
+}
+
+async function acquireAadhaarLock(connection, aadhaarNumber) {
+  const lockName = getAadhaarLockName(aadhaarNumber);
+  const [rows] = await connection.execute('SELECT GET_LOCK(?, 10) AS acquired', [lockName]);
+  if (Number(rows[0]?.acquired) !== 1) {
+    throw new GoldShopError(503, 'Could not verify Aadhaar uniqueness right now. Please try again');
+  }
+  return lockName;
+}
+
+async function assertAadhaarAvailable(connection, aadhaarNumber, excludeShopId = null) {
+  const query = excludeShopId == null
+    ? 'SELECT id FROM gold_shops WHERE aadhaar_number = ? LIMIT 1 FOR UPDATE'
+    : 'SELECT id FROM gold_shops WHERE aadhaar_number = ? AND id <> ? LIMIT 1 FOR UPDATE';
+  const values = excludeShopId == null ? [aadhaarNumber] : [aadhaarNumber, excludeShopId];
+  const [shops] = await connection.execute(query, values);
+  if (shops.length) {
+    throw new GoldShopError(409, 'This Aadhaar number is already registered for another gold shop');
+  }
+}
+
+async function releaseAadhaarLock(connection, lockName) {
+  if (lockName) {
+    await connection.execute('SELECT RELEASE_LOCK(?) AS released', [lockName]);
+  }
+}
+
 function calculateEndDate(startDate, duration, durationDays = null) {
   const parts = dateParts(startDate);
   if (!parts) throw new GoldShopError(400, 'Subscription start date is invalid');
@@ -189,13 +220,14 @@ async function initializeSuperAdminGoldShopModule() {
        LIMIT 1`
     );
     if (duplicateAadhaarShops.length) {
-      throw new Error(
-        `Cannot enforce unique Aadhaar numbers: duplicate values exist for gold shop IDs ${duplicateAadhaarShops[0].shop_ids}. Resolve those records and restart the backend`
+      console.warn(
+        `Skipping unique Aadhaar index: duplicate values exist for gold shop IDs ${duplicateAadhaarShops[0].shop_ids}. New registrations and updates will still be checked.`
+      );
+    } else {
+      await pool.query(
+        'ALTER TABLE gold_shops ADD UNIQUE KEY uq_gold_shops_aadhaar_number (aadhaar_number)'
       );
     }
-    await pool.query(
-      'ALTER TABLE gold_shops ADD UNIQUE KEY uq_gold_shops_aadhaar_number (aadhaar_number)'
-    );
   }
   if (!existingShopColumns.has('district')) {
     await pool.query('ALTER TABLE gold_shops ADD COLUMN district VARCHAR(100) NULL AFTER city');
@@ -1011,6 +1043,7 @@ async function createGoldShop(input, actorId, documents = [], actorUserId = acto
   const connection = await pool.getConnection();
   let shopId;
   let committed = false;
+  let aadhaarLockName = null;
   try {
     await connection.beginTransaction();
     let pendingPasswordHash = null;
@@ -1031,6 +1064,8 @@ async function createGoldShop(input, actorId, documents = [], actorUserId = acto
       }
       pendingPasswordHash = await bcrypt.hash(input.credentials.password, 12);
     }
+    aadhaarLockName = await acquireAadhaarLock(connection, input.aadhaar_number);
+    await assertAadhaarAvailable(connection, input.aadhaar_number);
     const shopUuid = crypto.randomUUID();
     const temporaryCode = `TMP-${crypto.randomUUID()}`;
     const [shopResult] = await connection.execute(
@@ -1070,7 +1105,11 @@ async function createGoldShop(input, actorId, documents = [], actorUserId = acto
     await connection.rollback();
     throw error;
   } finally {
-    connection.release();
+    try {
+      await releaseAadhaarLock(connection, aadhaarLockName);
+    } finally {
+      connection.release();
+    }
   }
   try {
     return await getGoldShopDetails(shopId);
@@ -1170,8 +1209,21 @@ async function insertSubscription(connection, shopId, input, actorId, applyPlanT
 async function updateGoldShop(id, input, actorId, documents = [], actorUserId = actorId) {
   const connection = await pool.getConnection();
   let committed = false;
+  let aadhaarLockName = null;
   try {
     await connection.beginTransaction();
+    const [existingShops] = await connection.execute(
+      'SELECT aadhaar_number FROM gold_shops WHERE id = ? AND deleted_at IS NULL FOR UPDATE',
+      [id]
+    );
+    if (!existingShops.length) {
+      await connection.rollback();
+      return null;
+    }
+    if (existingShops[0].aadhaar_number !== input.aadhaar_number) {
+      aadhaarLockName = await acquireAadhaarLock(connection, input.aadhaar_number);
+      await assertAadhaarAvailable(connection, input.aadhaar_number, id);
+    }
     const [result] = await connection.execute(
       `UPDATE gold_shops
        SET shop_name = ?, owner_name = ?, mobile = ?, email = ?, gst_number = ?,
@@ -1197,7 +1249,11 @@ async function updateGoldShop(id, input, actorId, documents = [], actorUserId = 
     await connection.rollback();
     throw error;
   } finally {
-    connection.release();
+    try {
+      await releaseAadhaarLock(connection, aadhaarLockName);
+    } finally {
+      connection.release();
+    }
   }
   try {
     return await getGoldShopDetails(id);

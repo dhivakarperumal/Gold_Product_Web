@@ -8,6 +8,20 @@ const customDateRange = { startDate: '2026-11-01', endDate: '2026-11-30' };
 
 function dashboardQueryResult(query) {
   if (query.includes('AS total_loans')) return [[{ total_loans: 2 }], []];
+  if (query.includes('AS today_loan_collection')) return [[{ today_loan_collection: '725.50' }], []];
+  if (query.includes('l.loan_number')) {
+    return [[{
+      id: 2,
+      loan_number: 'GL-20261202-000004',
+      jewellery_type: 'Bangles',
+      gold_purity: '24K',
+      principal_amount: '12500.00',
+      gold_valuation: '15000.00',
+      loan_status: 'Active',
+      activity_date: '2026-12-02',
+      customer_name: 'Sample Customer'
+    }], []];
+  }
   if (query.includes('AS total_customers')) return [[{ total_customers: 1 }], []];
   if (query.includes('AS total_gold_stock_value')) return [[{ total_gold_stock_value: 1250 }], []];
   if (query.includes('AS total_products')) {
@@ -45,6 +59,15 @@ test('scopes every admin report dataset to its authenticated shop and date range
     assert.deepEqual(query.values, expectedLoanValues);
   }
 
+  const todayCollectionQuery = findQuery('AS today_loan_collection');
+  assert.ok(todayCollectionQuery);
+  assert.match(todayCollectionQuery.sql, /l\.created_by = \?/);
+  assert.match(todayCollectionQuery.sql, /lr\.renewal_date = CURRENT_DATE\(\)/);
+  assert.deepEqual(todayCollectionQuery.values, [adminUser.user_id]);
+
+  const recentLoansQuery = findQuery('l.loan_number');
+  assert.match(recentLoansQuery.sql, /l\.loan_status = 'Active'/);
+
   for (const fragment of ['AS total_products', 'p.product_code', 'AS total_categories']) {
     const query = findQuery(fragment);
     assert.ok(query, `Expected dashboard query containing ${fragment}`);
@@ -65,6 +88,8 @@ test('scopes every admin report dataset to its authenticated shop and date range
   assert.deepEqual(revenueQuery.values, expectedShopValues);
   assert.equal(data.totalLoansCount, 2);
   assert.equal(data.stats.find(({ id }) => id === 'total_customers').value, '1');
+  assert.equal(data.stats.find(({ id }) => id === 'today_collection').value, '₹ 725.5');
+  assert.equal(data.recentLoans[0].amount, 12500);
 });
 
 test('scopes preset revenue trends to the authenticated shop', async () => {

@@ -104,7 +104,7 @@ const DEFAULT_DASHBOARD_DATA = {
       id: "today_collection",
       label: "Today's Collection",
       value: "—",
-      trend: "No loan payment data",
+      trend: "Loan payments received today",
       trendUp: true,
       icon: "rupee",
       color: "emerald"
@@ -818,13 +818,11 @@ const Dashboard = () => {
               </div>
               <p className="relative z-10 mt-auto flex items-center gap-1.5 pt-3 text-[10px] font-medium text-white/75">
                 <FiRefreshCw size={10} className={metricsLoading ? "animate-spin" : ""} />
-                {card.id === "today_collection"
-                  ? "Loan payment source unavailable"
-                  : metricsError && dashboardData?.stats
-                    ? "Refresh failed · showing last data"
-                    : metricsLoading
-                      ? "Loading live API data…"
-                      : "Updates every 30 seconds"}
+                {metricsError && dashboardData?.stats
+                  ? "Refresh failed · showing last data"
+                  : metricsLoading
+                    ? "Loading live API data…"
+                    : "Updates every 30 seconds"}
               </p>
             </article>
           ))}
