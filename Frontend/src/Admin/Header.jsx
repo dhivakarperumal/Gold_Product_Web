@@ -83,6 +83,7 @@ const pageTitles = {
   "/admin/users/all": "Customers",
   "/admin/users/new": "New Users",
   "/admin/users/management": "User Management",
+  "/admin/users/management/details": "User Details",
   
   "/admin/banners": "Banners",
   "/admin/videos": "Showcase Videos",
@@ -100,6 +101,8 @@ const pageTitles = {
   "/admin/settings/daily-gold-rate": "Daily Gold Rate",
   "/admin/settings/receipt": "Receipt Settings",
   "/admin/settings/codes": "Code Generation",
+  "/admin/settings/home-sections": "Home Product Sections",
+  "/admin/catalog": "Product Catalog",
   "/admin/profile": "Profile",
   "/admin/settings/profile": "Profile",
 };
@@ -156,6 +159,7 @@ const Header = ({
   const getPageTitle = () => {
     const currentPath = location.pathname.replace(/\/+$/, "") || "/";
     if (pageTitles[currentPath]) return pageTitles[currentPath];
+    if (currentPath.startsWith("/admin/tackAllOrders/")) return "Take Order Details";
     if (currentPath.startsWith("/admin/customer-view-products/")) return "Product Details";
     if (currentPath.startsWith("/admin/enquiries/edit/")) return pageTitles["/admin/enquiries/edit"];
     if (/^\/admin\/products\/[^/]+$/.test(currentPath)
