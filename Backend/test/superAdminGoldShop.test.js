@@ -22,7 +22,8 @@ const {
   validateLoginCredentials,
   validatePaymentConfirmation,
   validateDocumentConsent,
-  validateSubscription
+  validateSubscription,
+  getRegistrationPlans
 } = require('../src/controllers/superAdminGoldShopController');
 const goldShopModule = require('../src/modules/superAdminGoldShopModule');
 const { postShopRegistration } = require('../src/controllers/superAdminGoldShopController');
@@ -108,6 +109,33 @@ test('calculates the trial period and account status from assigned trial days', 
   }).account_plan_type, 'live');
 });
 
+test('allows configured Trial plans to sign in only during their plan days', () => {
+  const trialPlan = {
+    plan_name: 'Trial',
+    plan_type: 'trial',
+    duration: 'days',
+    duration_days: 14,
+    trial_days: 0,
+    start_date: '2026-11-25',
+    end_date: '2026-12-09',
+    payment_status: 'pending'
+  };
+  const activePlan = getSubscriptionAccountPlan({
+    ...trialPlan,
+    database_date: '2026-12-05'
+  });
+  assert.equal(activePlan.account_plan_type, 'trial');
+  assert.equal(activePlan.trial_days_remaining, 4);
+  assert.equal(activePlan.trial_start_date, '2026-11-25');
+  assert.equal(activePlan.trial_end_date, '2026-12-08');
+
+  assert.equal(getSubscriptionAccountPlan({
+    ...trialPlan,
+    payment_status: 'paid',
+    database_date: '2026-12-09'
+  }).account_plan_type, 'expired');
+});
+
 test('includes account plan type with each listed gold shop', async () => {
   const originalExecute = pool.execute;
   pool.execute = async (sql) => {
@@ -149,6 +177,8 @@ test('keeps shops and admin accounts active during their unpaid trial dates', as
 
   try {
     await expireSubscriptions();
+    assert.ok(queries.some((sql) => sql.includes('UPDATE subscriptions sub')
+      && sql.includes("sp.plan_type = 'trial'")));
     const deactivationQueries = queries.filter((sql) => sql.includes('SET s.status = \'inactive\'')
       || sql.includes('SET u.status = \'inactive\''));
     assert.equal(deactivationQueries.length, 2);
@@ -177,6 +207,45 @@ test('uses the database plan price for the selected duration', () => {
   }, 'days'), 75);
   assert.throws(() => getPlanPrice({ plan_name: 'Day Plan', days_price: 75 }, 'days'), /duration is not configured/);
   assert.throws(() => getPlanPrice({ plan_name: 'Basic', monthly_price: 0 }, 'monthly'), /not configured/);
+});
+
+test('uses the configured trial duration and amount for trial plans', () => {
+  const trialPlan = {
+    plan_name: 'Trial',
+    plan_type: 'trial',
+    trial_days: 14,
+    trial_amount: '99.00'
+  };
+  assert.equal(getPlanPrice(trialPlan, 'days'), 99);
+  assert.equal(getPlanPrice({ ...trialPlan, trial_amount: 0 }, 'days'), 0);
+  assert.throws(() => getPlanPrice(trialPlan, 'monthly'), /Trial plans must use/);
+});
+
+test('exposes trial plan details in the registration plan list', async (context) => {
+  const originalExecute = pool.execute;
+  pool.execute = async () => [[{
+    id: 2,
+    plan_name: 'Trial',
+    plan_type: 'trial',
+    trial_days: 14,
+    trial_amount: '99.00',
+    monthly_price: 0,
+    quarterly_price: 0,
+    half_yearly_price: 0,
+    yearly_price: 0,
+    duration_days: null,
+    days_price: null
+  }], []];
+  context.after(() => {
+    pool.execute = originalExecute;
+  });
+
+  const response = createResponse();
+  await getRegistrationPlans({}, response, (error) => { throw error; });
+
+  assert.equal(response.body.plans[0].plan_type, 'trial');
+  assert.equal(response.body.plans[0].trial_days, 14);
+  assert.equal(response.body.plans[0].trial_amount, 99);
 });
 
 test('generates shop codes from shop and username initials plus the shop ID', () => {
@@ -530,6 +599,57 @@ test('stores the configured day count, price, and expiry for a day-term subscrip
   assert.equal(subscriptionInsertValues[4], 75);
   assert.equal(subscriptionInsertValues[5], '2024-01-31');
   assert.equal(subscriptionInsertValues[6], '2024-02-15');
+});
+
+test('stores a trial plan as its configured day-term subscription', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const originalExecute = pool.execute;
+  let subscriptionInsertValues;
+  pool.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    execute: async (sql, values = []) => {
+      if (sql.includes('SELECT id FROM gold_shops')) return [[{ id: 7 }], []];
+      if (sql.includes('FROM subscription_plans WHERE id')) {
+        return [[{
+          id: 1,
+          plan_name: 'Trial',
+          plan_type: 'trial',
+          trial_days: 14,
+          trial_amount: 99,
+          free_trial_days: 0
+        }], []];
+      }
+      if (sql.includes('INSERT INTO subscriptions')) {
+        subscriptionInsertValues = values;
+        return [{ insertId: 20 }, []];
+      }
+      return [{ affectedRows: 1, insertId: 21 }, []];
+    }
+  });
+  pool.execute = async () => [[], []];
+  context.after(() => {
+    pool.getConnection = originalGetConnection;
+    pool.execute = originalExecute;
+  });
+
+  await goldShopModule.addSubscription(7, {
+    plan_id: 1,
+    duration: 'days',
+    start_date: '2024-01-31'
+  }, 4);
+
+  assert.equal(subscriptionInsertValues[2], 'days');
+  assert.equal(subscriptionInsertValues[3], 14);
+  assert.equal(subscriptionInsertValues[4], 99);
+  assert.equal(subscriptionInsertValues[5], '2024-01-31');
+  assert.equal(subscriptionInsertValues[6], '2024-02-14');
+  assert.equal(subscriptionInsertValues[7], 14);
+  assert.equal(subscriptionInsertValues[8], '2024-01-31');
+  assert.equal(subscriptionInsertValues[9], '2024-02-13');
+  assert.equal(subscriptionInsertValues[10], 'active');
 });
 
 test('allows an optional transaction reference and requires a supported method for manual payment confirmation', () => {

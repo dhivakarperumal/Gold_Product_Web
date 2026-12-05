@@ -109,7 +109,7 @@ function validateField(name, value, { required = false, otherValue = "" } = {}) 
       return "Enter a valid subscription end date.";
     }
     if (otherValue && trimmed <= otherValue) {
-      return "End date must be after the paid subscription start date.";
+      return "End date must be after the subscription start date.";
     }
   }
   if (name === "loginUsername" && required) {
@@ -152,6 +152,11 @@ function estimatedEndDate(startDate, duration, trialDays = 0, durationDays = 0) 
   const lastDay = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate();
   end.setUTCDate(Math.min(day, lastDay));
   return end.toISOString().slice(0, 10);
+}
+
+function getPlanType(plan) {
+  const planType = String(plan?.plan_type || "").trim().toLowerCase();
+  return planType === "trial" || Number(plan?.trial_days) > 0 ? "trial" : "live";
 }
 
 function createInitialForm(shop) {
@@ -345,17 +350,26 @@ export default function AddGoldShop({
     () => plans.find((plan) => String(plan.id) === selectedPlanId),
     [selectedPlanId, plans]
   );
+  const selectedPlanType = selectedPlan ? getPlanType(selectedPlan) : "live";
+  const plansForSelectedType = plans.filter((plan) =>
+    getPlanType(plan) === selectedPlanType
+  );
+  const isTrialPlan = selectedPlanType === "trial";
+  const duration = isTrialPlan ? "days" : form.duration;
+  const durationDays = Number(isTrialPlan ? selectedPlan?.trial_days : selectedPlan?.duration_days || 0);
   const price = selectedPlan
-    ? Number(selectedPlan[form.duration === "days" ? "days_price" : `${form.duration}_price`])
+    ? Number(isTrialPlan ? selectedPlan.trial_amount : selectedPlan[duration === "days" ? "days_price" : `${duration}_price`])
     : 0;
-  const hasDayDuration = Number(selectedPlan?.duration_days) > 0 && Number(selectedPlan?.days_price) > 0;
-  const trialDays = Number(selectedPlan?.free_trial_days || 0);
+  const hasDayDuration = isTrialPlan
+    ? durationDays > 0
+    : durationDays > 0 && Number(selectedPlan?.days_price) > 0;
+  const trialDays = isTrialPlan ? 0 : Number(selectedPlan?.free_trial_days || 0);
   const paidStartDate = addDays(form.startDate, trialDays);
   const suggestedEndDate = estimatedEndDate(
     form.startDate,
-    form.duration,
+    duration,
     trialDays,
-    Number(selectedPlan?.duration_days || 0)
+    durationDays
   );
   const endDate = form.endDate || suggestedEndDate;
   const minimumEndDate = addDays(paidStartDate, 1);
@@ -379,12 +393,18 @@ export default function AddGoldShop({
         const selectedPlan = name === "planId"
           ? plans.find((plan) => String(plan.id) === value)
           : null;
+        const currentPlan = plans.find((plan) => String(plan.id) === (current.planId || selectedPlanId));
+        const hasCustomDayDuration = Number(selectedPlan?.duration_days) > 0
+          && Number(selectedPlan?.days_price) > 0;
         const duration = name === "duration"
           ? value
-          : name === "planId" && current.duration === "days"
-            && !(Number(selectedPlan?.duration_days) > 0 && Number(selectedPlan?.days_price) > 0)
-            ? "monthly"
-            : current.duration;
+          : name === "planId" && getPlanType(selectedPlan) === "trial"
+            ? "days"
+            : name === "planId" && getPlanType(currentPlan) === "trial"
+              ? "monthly"
+              : name === "planId" && current.duration === "days" && !hasCustomDayDuration
+                ? "monthly"
+                : current.duration;
         return { ...current, [name]: value, duration, endDate: "" };
       }
       if (name !== "mobile") return { ...current, [name]: value };
@@ -411,6 +431,15 @@ export default function AddGoldShop({
       return next;
     });
     setFormError("");
+  };
+
+  const handlePlanTypeChange = (planType) => {
+    const plan = plans.find((candidate) =>
+      getPlanType(candidate) === planType
+    );
+    if (plan) {
+      handleChange({ target: { name: "planId", value: String(plan.id) } });
+    }
   };
 
   const handleFieldBlur = (event) => {
@@ -644,7 +673,7 @@ export default function AddGoldShop({
     if (!isEditing) {
       shop.subscription = {
         planId: Number(selectedPlanId),
-        duration: form.duration,
+        duration,
         startDate: form.startDate,
         endDate
       };
@@ -807,7 +836,31 @@ export default function AddGoldShop({
                 </div>
               ) : (
                 <>
-                  <p className="mb-4 text-xs text-stone-500">Price is read from the selected plan; payment remains pending until confirmed.</p>
+                  <div role="tablist" aria-label="Subscription plan type" className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-stone-100 p-1">
+                    {[
+                      { type: "trial", label: "Trial Plan" },
+                      { type: "live", label: "Live Plan" }
+                    ].map(({ type, label }) => {
+                      const hasPlans = plans.some((plan) =>
+                        getPlanType(plan) === type
+                      );
+                      const isSelected = selectedPlanType === type;
+                      return (
+                        <button
+                          key={type}
+                          type="button"
+                          role="tab"
+                          aria-selected={isSelected}
+                          disabled={!hasPlans}
+                          onClick={() => handlePlanTypeChange(type)}
+                          className={`rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${isSelected ? registrationMode ? "bg-emerald-700 text-white shadow-sm" : "bg-amber-700 text-white shadow-sm" : "text-stone-600 hover:bg-white"}`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mb-4 text-xs text-stone-500">{isTrialPlan ? "The selected Trial Plan uses its configured trial duration and amount." : "Price is read from the selected plan; payment remains pending until confirmed."}</p>
                   {!plans.length ? (
                     <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">No active subscription plans are available.</p>
                   ) : (
@@ -815,25 +868,31 @@ export default function AddGoldShop({
                       <label className={labelClass}>
                         Subscription plan<span className="ml-1 text-rose-600">*</span>
                         <CustomSelect className={`${inputClass} ${fieldErrors.planId ? "border-rose-500" : ""}`} name="planId" value={selectedPlanId} onChange={handleChange} aria-invalid={Boolean(fieldErrors.planId)}>
-                          {plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.plan_name}</option>)}
+                          {plansForSelectedType.map((plan) => <option key={plan.id} value={plan.id}>{plan.plan_name}</option>)}
                         </CustomSelect>
                         <span className={`mt-0.5 block h-6 overflow-hidden text-[11px] leading-3 font-medium normal-case tracking-normal ${fieldErrors.planId ? "text-rose-700" : "invisible"}`}>{fieldErrors.planId || " "}</span>
                       </label>
                       <label className={labelClass}>
-                        Duration<span className="ml-1 text-rose-600">*</span>
-                        <CustomSelect className={inputClass} name="duration" value={form.duration} onChange={handleChange}>
-                          <option value="monthly">Monthly</option>
-                          <option value="quarterly">Quarterly</option>
-                          <option value="half_yearly">Half-Yearly</option>
-                          <option value="yearly">Yearly</option>
-                          {hasDayDuration && <option value="days">{selectedPlan.duration_days} days</option>}
+                        {isTrialPlan ? "Trial duration" : "Duration"}<span className="ml-1 text-rose-600">*</span>
+                        <CustomSelect className={inputClass} name="duration" value={duration} onChange={handleChange}>
+                          {isTrialPlan ? (
+                            <option value="days">{durationDays} days</option>
+                          ) : (
+                            <>
+                              <option value="monthly">Monthly</option>
+                              <option value="quarterly">Quarterly</option>
+                              <option value="half_yearly">Half-Yearly</option>
+                              <option value="yearly">Yearly</option>
+                              {hasDayDuration && <option value="days">{durationDays} days</option>}
+                            </>
+                          )}
                         </CustomSelect>
                       </label>
-                      <div className={`rounded-xl p-3 ${registrationMode ? "bg-emerald-50" : "bg-amber-50"}`}><p className={labelClass}>Subscription price</p><p className={`mt-1 text-xl font-bold ${registrationMode ? "text-emerald-900" : "text-amber-900"}`}>{Number.isFinite(price) ? formatCurrency(price) : "Not configured"}</p></div>
+                      <div className={`rounded-xl p-3 ${registrationMode ? "bg-emerald-50" : "bg-amber-50"}`}><p className={labelClass}>{isTrialPlan ? "Trial amount" : "Subscription price"}</p><p className={`mt-1 text-xl font-bold ${registrationMode ? "text-emerald-900" : "text-amber-900"}`}>{Number.isFinite(price) ? formatCurrency(price) : "Not configured"}</p></div>
                       <label className={labelClass}>
                         End date<span className="ml-1 text-rose-600">*</span>
-                        <input className={`${inputClass} cursor-pointer ${fieldErrors.endDate ? "border-rose-500" : ""}`} type="date" name="endDate" value={endDate} min={minimumEndDate || undefined} onChange={handleChange} onBlur={handleFieldBlur} aria-invalid={Boolean(fieldErrors.endDate)} />
-                        <span className={`mt-0.5 block h-6 overflow-hidden text-[11px] leading-3 font-medium normal-case tracking-normal ${fieldErrors.endDate ? "text-rose-700" : "text-stone-400"}`}>{fieldErrors.endDate || (suggestedEndDate ? `Suggested: ${formatDate(suggestedEndDate)}` : "Choose an end date after the subscription start.")}</span>
+                        <input className={`${inputClass} ${isTrialPlan ? "cursor-not-allowed bg-stone-50" : "cursor-pointer"} ${fieldErrors.endDate ? "border-rose-500" : ""}`} type="date" name="endDate" value={endDate} min={minimumEndDate || undefined} readOnly={isTrialPlan} onChange={handleChange} onBlur={handleFieldBlur} aria-invalid={Boolean(fieldErrors.endDate)} />
+                        <span className={`mt-0.5 block h-6 overflow-hidden text-[11px] leading-3 font-medium normal-case tracking-normal ${fieldErrors.endDate ? "text-rose-700" : "text-stone-400"}`}>{fieldErrors.endDate || (suggestedEndDate ? isTrialPlan ? `Set by ${durationDays}-day Trial Plan: ${formatDate(suggestedEndDate)}` : `Suggested: ${formatDate(suggestedEndDate)}` : "Choose an end date after the subscription start.")}</span>
                       </label>
                       <label className={labelClass}>
                         Start date<span className="ml-1 text-rose-600">*</span>

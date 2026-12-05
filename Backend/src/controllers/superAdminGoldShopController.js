@@ -267,6 +267,9 @@ async function getRegistrationPlans(req, res, next) {
       plans: plans.map((plan) => ({
         id: plan.id,
         plan_name: plan.plan_name,
+        plan_type: plan.plan_type,
+        trial_days: plan.trial_days,
+        trial_amount: plan.trial_amount,
         monthly_price: plan.monthly_price,
         quarterly_price: plan.quarterly_price,
         half_yearly_price: plan.half_yearly_price,

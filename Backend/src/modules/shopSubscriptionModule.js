@@ -200,7 +200,7 @@ async function ensureLocalRecurringSubscription(connection, recurring) {
 
 async function getAccountPlanForOwner(userId) {
   const [rows] = await pool.execute(
-    `SELECT sub.id AS subscription_id, sp.plan_name, sub.duration, sub.amount,
+    `SELECT sub.id AS subscription_id, sp.plan_name, sp.plan_type, sub.duration, sub.duration_days, sub.amount,
             DATE_FORMAT(sub.start_date, '%Y-%m-%d') AS start_date,
             DATE_FORMAT(sub.end_date, '%Y-%m-%d') AS end_date,
             sub.trial_days,
@@ -229,9 +229,11 @@ async function getAccountPlanForOwner(userId) {
 
 async function listAvailableSubscriptionPlans() {
   const [plans] = await pool.execute(
-    `SELECT id, plan_name, monthly_price, quarterly_price, half_yearly_price,
+    `SELECT id, plan_name, plan_type, monthly_price, quarterly_price, half_yearly_price,
             yearly_price, duration_days, days_price, free_trial_days
-     FROM subscription_plans WHERE status = 'active' ORDER BY display_order, plan_name`
+     FROM subscription_plans
+     WHERE status = 'active' AND plan_type = 'live'
+     ORDER BY display_order, plan_name`
   );
   return plans.map((plan) => ({
     ...plan,
@@ -264,13 +266,16 @@ async function createSubscriptionOrder(user, planId, duration) {
     await connection.beginTransaction();
     const shop = await getShopForOwner(connection, user);
     const [plans] = await connection.execute(
-      `SELECT id, plan_name, monthly_price, quarterly_price, half_yearly_price,
+      `SELECT id, plan_name, plan_type, monthly_price, quarterly_price, half_yearly_price,
               yearly_price, duration_days, days_price
        FROM subscription_plans WHERE id = ? AND status = 'active' FOR UPDATE`,
       [planId]
     );
     const plan = plans[0];
     if (!plan) throw new ShopSubscriptionError(400, 'Select an active subscription plan.');
+    if (plan.plan_type !== 'live') {
+      throw new ShopSubscriptionError(400, 'Only Live plans are available for subscription checkout.');
+    }
 
     const amount = getPlanPrice(plan, duration);
     const durationDays = duration === 'days' ? Number(plan.duration_days) : null;
@@ -336,13 +341,16 @@ async function createRecurringSubscription(user, planId, duration) {
     }
 
     const [plans] = await connection.execute(
-      `SELECT id, plan_name, monthly_price, quarterly_price, half_yearly_price,
+      `SELECT id, plan_name, plan_type, monthly_price, quarterly_price, half_yearly_price,
               yearly_price, free_trial_days
        FROM subscription_plans WHERE id = ? AND status = 'active' FOR UPDATE`,
       [planId]
     );
     const plan = plans[0];
     if (!plan) throw new ShopSubscriptionError(400, 'Select an active subscription plan.');
+    if (plan.plan_type !== 'live') {
+      throw new ShopSubscriptionError(400, 'Only Live plans are available for subscription checkout.');
+    }
 
     const amount = getPlanPrice(plan, duration);
     const amountPaise = amountInPaise(amount);

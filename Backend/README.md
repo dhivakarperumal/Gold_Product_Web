@@ -1,25 +1,26 @@
 # Backend configuration
 
-## Razorpay subscriptions
+## Razorpay checkout
 
-Set these backend environment variables before enabling subscription checkout:
+Set these backend environment variables for the Admin subscription checkout:
 
 - `RAZORPAY_KEY_ID`
 - `RAZORPAY_KEY_SECRET`
-- `RAZORPAY_WEBHOOK_SECRET`
 
-Configure a Razorpay webhook at `/api/webhooks/razorpay` and subscribe to
+Admin checkout uses one-time Razorpay orders for all billing periods. The backend
+verifies the checkout signature and confirms the captured payment with Razorpay;
+a webhook secret is not required. These payments do not auto-renew, so the shop
+must pay again when the selected term ends. An existing active trial is preserved
+and the paid term begins after it. New-customer free-trial offers that depend on
+recurring authorization are not available with one-time checkout.
+
+The webhook endpoint remains available for existing recurring subscriptions.
+To keep processing those subscriptions, set `RAZORPAY_WEBHOOK_SECRET` and
+configure a Razorpay webhook at `/api/webhooks/razorpay` with
 `subscription.authenticated`, `subscription.activated`, `subscription.charged`,
 `subscription.halted`, `subscription.cancelled`, and `subscription.completed`.
 The webhook secret must match the value configured in the Razorpay Dashboard.
-Keep all three values private and out of source control.
-
-Subscription checkout creates a recurring Razorpay subscription. Eligible free
-trial days are anchored to the checkout date, and the first recurring charge is
-scheduled for the day after the trial ends. Existing trial periods are preserved
-and are not granted again. Billing then repeats at the selected period until the
-shop cancels auto-renewal. Razorpay recurring subscriptions are limited to 10
-years; shops must set up a new subscription after that limit.
+Keep all Razorpay credentials private and out of source control.
 
 ## Admin reports
 
