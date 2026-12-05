@@ -518,7 +518,7 @@ const AddProducts = () => {
               ]} />
               <SelectField label="Metal Type" name="metal_type" value={formData.metal_type} onChange={handleChange} options={[
                 { value: "", label: "Select metal type" },
-                ...metals.map((metal) => ({ value: metal.name, label: metal.purity ? `${metal.name} (${metal.purity})` : metal.name }))
+                ...metals.map((metal) => ({ value: metal.name, label: metal.name }))
               ]} />
               <SelectField label="Product Type" name="product_type" value={formData.product_type} onChange={handleChange} options={["Traditional", "Daily Wear", "Bridal", "Designer"]} />
             </div>

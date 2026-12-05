@@ -34,6 +34,81 @@ function formatDate(value) {
         });
 }
 
+function formatActivityKey(key) {
+    const labels = {
+        plan_id: "Plan ID",
+        subscription_id: "Subscription ID",
+        duration: "Billing cycle",
+        duration_days: "Plan duration",
+        trial_days: "Trial period",
+        trial_end_date: "Trial end date",
+        start_date: "Start date",
+        end_date: "End date",
+    };
+    return labels[key] || String(key).replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function formatActivityValue(key, value) {
+    if (value == null || value === "") return "Not set";
+    if (typeof value === "boolean") return value ? "Yes" : "No";
+    if (Array.isArray(value)) return value.map((item) => formatActivityValue(key, item)).join(", ");
+    if (typeof value === "object") {
+        return Object.entries(value)
+            .map(([nestedKey, nestedValue]) => `${formatActivityKey(nestedKey)}: ${formatActivityValue(nestedKey, nestedValue)}`)
+            .join(" · ");
+    }
+
+    if (key === "amount" && Number.isFinite(Number(value))) return formatCurrency(Number(value));
+    if (["duration_days", "trial_days"].includes(key) && Number.isFinite(Number(value))) {
+        const days = Number(value);
+        return `${days} ${days === 1 ? "day" : "days"}`;
+    }
+    if (key.endsWith("_date") || key === "start_date" || key === "end_date") {
+        const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
+        if (dateMatch) {
+            return new Date(`${value}T00:00:00`).toLocaleDateString("en-IN", {
+                day: "2-digit",
+                month: "short",
+                year: "numeric",
+            });
+        }
+    }
+    if (key === "duration") {
+        return String(value).replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+    }
+    return String(value);
+}
+
+function ActivityDetails({ details }) {
+    let parsedDetails = details;
+    if (typeof details === "string") {
+        try {
+            parsedDetails = JSON.parse(details);
+        } catch {
+            parsedDetails = details;
+        }
+    }
+
+    if (parsedDetails == null || parsedDetails === "") return null;
+    if (typeof parsedDetails !== "object" || Array.isArray(parsedDetails)) {
+        return <p className="mt-2 text-sm text-slate-600">{formatActivityValue("details", parsedDetails)}</p>;
+    }
+
+    const entries = Object.entries(parsedDetails);
+    if (!entries.length) return null;
+
+    return (
+        <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+            {entries.map(([key, value]) => (
+                <div key={key} className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2">
+                    <dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{formatActivityKey(key)}</dt>
+                    <dd className="mt-1 break-words text-sm font-medium text-slate-700">{formatActivityValue(key, value)}</dd>
+                </div>
+            ))}
+        </dl>
+    );
+}
+
 function DetailCard({ label, value, wide = false }) {
     return (
         <div className={`rounded-2xl border border-slate-200 bg-white p-4 ${wide ? "sm:col-span-2" : ""}`}>
@@ -488,7 +563,7 @@ export default function Usermanagementdetails() {
                                                             <div className="min-w-0">
                                                                 <p className="font-semibold capitalize text-slate-800">{event.action.replaceAll(".", " ")}</p>
                                                                 <p className="mt-1 text-xs text-slate-500">{event.actor_name || "System"}</p>
-                                                                {event.details && <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs text-slate-500">{typeof event.details === "string" ? event.details : JSON.stringify(event.details, null, 2)}</pre>}
+                                                                <ActivityDetails details={event.details} />
                                                             </div>
                                                             <time className="text-xs font-medium text-slate-500">{formatDate(event.created_at)}</time>
                                                         </li>
