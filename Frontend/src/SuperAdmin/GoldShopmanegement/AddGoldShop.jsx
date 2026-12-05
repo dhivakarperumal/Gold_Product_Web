@@ -868,12 +868,7 @@ export default function AddGoldShop({
                       <label className={labelClass}>
                         Subscription plan<span className="ml-1 text-rose-600">*</span>
                         <CustomSelect className={`${inputClass} ${fieldErrors.planId ? "border-rose-500" : ""}`} name="planId" value={selectedPlanId} onChange={handleChange} aria-invalid={Boolean(fieldErrors.planId)}>
-                          {plansForSelectedType.map((plan) => {
-                            const typeLabel = getPlanType(plan) === "trial"
-                              ? `Trial Plan${Number(plan.trial_days) > 0 ? ` · ${plan.trial_days} days` : ""}`
-                              : "Live Plan";
-                            return <option key={plan.id} value={plan.id}>{plan.plan_name} — {typeLabel}</option>;
-                          })}
+                          {plansForSelectedType.map((plan) => <option key={plan.id} value={plan.id}>{plan.plan_name}</option>)}
                         </CustomSelect>
                         <span className={`mt-0.5 block h-6 overflow-hidden text-[11px] leading-3 font-medium normal-case tracking-normal ${fieldErrors.planId ? "text-rose-700" : "invisible"}`}>{fieldErrors.planId || " "}</span>
                       </label>
