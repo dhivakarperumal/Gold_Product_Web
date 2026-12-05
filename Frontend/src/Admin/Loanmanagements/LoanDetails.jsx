@@ -118,7 +118,7 @@ export default function LoanDetails() {
   ];
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col gap-5 p-4 sm:p-6">
+    <main className="flex min-h-0 flex-1 flex-col gap-5 px-4 pt-4 pb-1 sm:px-6 sm:pt-6 sm:pb-1">
       <header className="space-y-4 rounded-xl bg-[#003B3B] p-5 text-white shadow-sm">
         <Link to="/admin/loans/allloans" className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-white/20 focus:outline-none focus:ring-4 focus:ring-white/20"><FiArrowLeft /> All Loans</Link>
         <div className="flex flex-wrap items-center justify-between gap-3">

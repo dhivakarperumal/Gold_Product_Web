@@ -52,7 +52,7 @@ const AdminLayout = () => {
                 />
 
                 {/* Page Content */}
-                <main id="admin-page-scroll" className={`flex-1 overflow-y-auto ${isTackOrdersPage ? "flex min-h-0 flex-col p-0" : "p-4 sm:p-5 lg:p-6"} ${isLoanDetailsPage ? "flex min-h-0 flex-col" : ""}`}>
+                <main id="admin-page-scroll" className={`flex-1 overflow-y-auto ${isTackOrdersPage ? "flex min-h-0 flex-col p-0" : "p-4 sm:p-5 lg:p-6"} ${isLoanDetailsPage ? "flex min-h-0 flex-col pb-1" : ""}`}>
                     <div className={`glass-container ${isTackOrdersPage ? "flex min-h-0 flex-1 flex-col" : ""} ${isLoanDetailsPage ? "flex min-h-0 flex-1 flex-col" : ""}`}>
                         <Outlet context={{ tackOrdersSearch, setTackOrdersSearch }} />
                     </div>
@@ -60,7 +60,7 @@ const AdminLayout = () => {
 
                 {/* Footer */}
                 {!isTackOrdersPage && (
-                    <footer className={`glass-footer mt-10 border-t border-slate-200 bg-white/80 px-4 py-4 text-center text-xs font-medium text-slate-500 ${isLoanDetailsPage ? "shrink-0" : ""}`}>
+                    <footer className={`glass-footer border-t border-slate-200 bg-white/80 px-4 py-4 text-center text-xs font-medium text-slate-500 ${isLoanDetailsPage ? "shrink-0" : "mt-10"}`}>
                         © {new Date().getFullYear()} Q-Techx Solutions. All rights reserved.
                     </footer>
                 )}
