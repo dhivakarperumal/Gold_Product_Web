@@ -24,6 +24,9 @@ const EMPTY = {
   planName: "",
   planCode: "",
   description: "",
+  planType: "live",
+  trialDays: "",
+  trialAmount: "",
   monthlyPrice: "",
   quarterlyPrice: "",
   halfYearlyPrice: "",
@@ -51,7 +54,7 @@ function numberField(label, name, value, onChange, min = 0, placeholder = "0", r
   return (
     <label className={labelClass}>
       {label}{required && <span className="text-rose-600"> *</span>}
-      <input type="number" min={min} step={name.includes("Price") || name === "setupFee" ? "0.01" : "1"} name={name} value={value} placeholder={placeholder} required={required} onChange={onChange} className={inputClass} />
+      <input type="number" min={min} step={name.includes("Price") || name === "setupFee" || name === "trialAmount" ? "0.01" : "1"} name={name} value={value} placeholder={placeholder} required={required} onChange={onChange} className={inputClass} />
     </label>
   );
 }
@@ -61,6 +64,9 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
       planName: initialPlan.plan_name || "",
       planCode: initialPlan.plan_code || "",
       description: initialPlan.description || "",
+      planType: initialPlan.plan_type || "live",
+      trialDays: initialPlan.trial_days ?? "",
+      trialAmount: initialPlan.trial_amount ?? "",
       monthlyPrice: initialPlan.monthly_price ?? "",
       quarterlyPrice: initialPlan.quarterly_price ?? "",
       halfYearlyPrice: initialPlan.half_yearly_price ?? "",
@@ -119,6 +125,9 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
     planName: form.planName,
     planCode: form.planCode,
     description: form.description,
+    planType: form.planType,
+    trialDays: form.trialDays === "" ? null : Number(form.trialDays),
+    trialAmount: form.trialAmount === "" ? null : Number(form.trialAmount),
     monthlyPrice: Number(form.monthlyPrice || 0),
     quarterlyPrice: Number(form.quarterlyPrice || 0),
     halfYearlyPrice: Number(form.halfYearlyPrice || 0),
@@ -197,6 +206,13 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                       <option value="inactive">Inactive</option>
                     </CustomSelect>
                   </div>
+                  <div className={labelClass}>
+                    Plan Type <span className="text-rose-600">*</span>
+                    <CustomSelect aria-label="Plan type" name="planType" value={form.planType} onChange={handleChange} className={inputClass}>
+                      <option value="live">Live Plan</option>
+                      <option value="trial">Trial Plan</option>
+                    </CustomSelect>
+                  </div>
                   <label className={`${labelClass} sm:col-span-2 lg:col-span-3`}>Description<textarea maxLength={5000} name="description" value={form.description} onChange={handleChange} rows="3" placeholder="Describe this subscription plan..." className={`${inputClass} min-h-24 resize-y`} /></label>
                 </div>
               </section>
@@ -206,18 +222,30 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-800"><CircleDollarSign size={18} /></span>
                   <div>
                     <h3 className="text-sm font-extrabold text-slate-900">Plan pricing</h3>
-                    <p className="mt-0.5 text-[10px] text-slate-500">Enter a monthly price to calculate the other periods, or set each price manually. A custom day term is optional.</p>
+                    <p className="mt-0.5 text-[10px] text-slate-500">
+                      {form.planType === "trial"
+                        ? "Set the trial duration and amount for this plan."
+                        : "Enter a monthly price to calculate the other periods, or set each price manually. A custom day term is optional."}
+                    </p>
                   </div>
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
-                  {numberField("Monthly Price (₹)", "monthlyPrice", form.monthlyPrice, handleChange, 0, "0", true)}
-                  {numberField("Quarterly Price (₹)", "quarterlyPrice", form.quarterlyPrice, handleChange, 0, "0", true)}
-                  {numberField("Half-Yearly Price (₹)", "halfYearlyPrice", form.halfYearlyPrice, handleChange, 0, "0", true)}
-                  {numberField("Yearly Price (₹)", "yearlyPrice", form.yearlyPrice, handleChange, 0, "0", true)}
-                  {numberField("Custom Term (Days)", "durationDays", form.durationDays, handleChange, 1, "e.g. 30", Boolean(form.daysPrice))}
-                  {numberField("Custom Term Price (₹)", "daysPrice", form.daysPrice, handleChange, 0.01, "0.01", Boolean(form.durationDays))}
-                  {numberField("Setup Fee (₹)", "setupFee", form.setupFee, handleChange)}
-                  {numberField("Free Trial Days", "freeTrialDays", form.freeTrialDays, handleChange)}
+                  {form.planType === "trial" ? (
+                    <>
+                      {numberField("Trial Days", "trialDays", form.trialDays, handleChange, 1, "e.g. 14", true)}
+                      {numberField("Trial Amount (₹)", "trialAmount", form.trialAmount, handleChange, 0, "0", true)}
+                    </>
+                  ) : (
+                    <>
+                      {numberField("Monthly Price (₹)", "monthlyPrice", form.monthlyPrice, handleChange, 0, "0", true)}
+                      {numberField("Quarterly Price (₹)", "quarterlyPrice", form.quarterlyPrice, handleChange, 0, "0", true)}
+                      {numberField("Half-Yearly Price (₹)", "halfYearlyPrice", form.halfYearlyPrice, handleChange, 0, "0", true)}
+                      {numberField("Yearly Price (₹)", "yearlyPrice", form.yearlyPrice, handleChange, 0, "0", true)}
+                      {numberField("Custom Term (Days)", "durationDays", form.durationDays, handleChange, 1, "e.g. 30", Boolean(form.daysPrice))}
+                      {numberField("Custom Term Price (₹)", "daysPrice", form.daysPrice, handleChange, 0.01, "0.01", Boolean(form.durationDays))}
+                      {numberField("Setup Fee (₹)", "setupFee", form.setupFee, handleChange)}
+                    </>
+                  )}
                 </div>
               </section>
             </div>
