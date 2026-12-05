@@ -24,6 +24,7 @@ const superAdminGoldShopRouter = require('./superAdminGoldShopRouter');
 const shopSubscriptionRouter = require('./shopSubscriptionRouter');
 const tackOrderRouter = require('./tackOrderRouter');
 const adminReportsRouter = require('./adminReportsRouter');
+const printerRouter = require('./printerRouter');
 
 const router = express.Router();
 
@@ -31,6 +32,7 @@ router.use('/dashboard', dashboardRouter);
 router.use('/kyc', kycRouter);
 router.use('/billings', billingRouter);
 router.use('/receipt-settings', receiptSettingsRouter);
+router.use('/printers', printerRouter);
 router.use('/code-settings', codeSettingsRouter);
 router.use('/home-sections', homeSectionRouter);
 router.use('/funds', fundsRouter);

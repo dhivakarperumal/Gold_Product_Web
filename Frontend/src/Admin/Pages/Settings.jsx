@@ -31,6 +31,13 @@ const settingsLinks = [
         icon: <FiPrinter />
     },
     {
+        title: "Printer Management",
+        description: "Configure workstation printers, pair supported Bluetooth devices, and run connection and test-print checks.",
+        path: "/admin/settings/printers",
+        label: "Manage printers",
+        icon: <FiPrinter />
+    },
+    {
         title: "Code Generation",
         description: "Customize the shop prefix, type codes, separators, and sequence length used for new records.",
         path: "/admin/settings/codes",

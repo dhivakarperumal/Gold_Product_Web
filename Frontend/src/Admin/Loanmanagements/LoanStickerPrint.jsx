@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Download, LoaderCircle, Printer, Search, X } from "lucide-react";
 import { toast } from "react-hot-toast";
 import api from "../../api";
+import { printHtmlDocument } from "../printerAgent";
 import "./LoanStickerPrint.css";
 
 const dateText = (value) => {
@@ -141,7 +142,7 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
       : [...new Set([...current, ...visibleIds])]);
   };
 
-  const printStickers = () => {
+  const printStickers = async () => {
     const sheet = previewRef.current?.querySelector(".loan-sticker-sheet");
     if (!sheet || selectedLoans.length === 0) return;
     const printWindow = window.open("", "_blank");
@@ -149,9 +150,25 @@ export default function LoanStickerPrint({ onClose, standalone = false }) {
       toast.error("Allow pop-ups to open the sticker print preview.");
       return;
     }
-    printWindow.document.open();
-    printWindow.document.write(`<!doctype html><html><head><title>Loan Identification Stickers</title><style>${stickerCss(width, height, paper)}</style></head><body><main class="loan-sticker-sheet">${sheet.innerHTML}</main><script>window.onload=()=>window.print();</script></body></html>`);
-    printWindow.document.close();
+    const html = `<!doctype html><html><head><title>Loan Identification Stickers</title><style>${stickerCss(width, height, paper)}</style></head><body><main class="loan-sticker-sheet">${sheet.innerHTML}</main></body></html>`;
+    try {
+      const routed = await printHtmlDocument(html, {
+        context: "loan",
+        title: "Loan identification stickers"
+      });
+      if (routed) {
+        printWindow.close();
+        return;
+      }
+      printWindow.document.open();
+      printWindow.document.write(html);
+      printWindow.document.close();
+      printWindow.focus();
+      printWindow.print();
+    } catch (error) {
+      printWindow.close();
+      toast.error(error.response?.data?.message || error.message || "Could not print loan stickers.");
+    }
   };
 
   const downloadPdf = async () => {

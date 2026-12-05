@@ -22,6 +22,7 @@ const { initializeStoreModule } = require('./src/modules/storeModule');
 const { initializeBillingModule } = require('./src/modules/billingModule');
 const { initializeTackOrderModule } = require('./src/modules/tackOrderModule');
 const { initializeReceiptSettingsModule } = require('./src/modules/receiptSettingsModule');
+const { initializePrinterModule } = require('./src/modules/printerModule');
 const { initializeCodeGenerationModule } = require('./src/modules/codeGenerationModule');
 const { initializeHomeSectionModule } = require('./src/modules/homeSectionModule');
 const { initializeFundsModule } = require('./src/modules/fundsModule');
@@ -115,6 +116,7 @@ async function startServer() {
   await initializeBillingModule();
   await initializeTackOrderModule();
   await initializeReceiptSettingsModule();
+  await initializePrinterModule();
   await initializeHomeSectionModule();
   await startSubscriptionExpiryJob();
   await initializeSubscriptionPlanModule();

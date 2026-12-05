@@ -5,6 +5,7 @@ import { FiArrowLeft, FiCalendar, FiCheckCircle, FiDownload, FiEye, FiFileText, 
 import { toast } from "react-hot-toast";
 import api, { getPrivateFile } from "../../api";
 import { printLoanAgreement } from "./loanPrint";
+import { printHtmlDocument } from "../printerAgent";
 import { formatCurrency as money } from "../../utils/currency";
 
 function dateText(value) {
@@ -24,7 +25,7 @@ function Info({ label, value }) {
   return <div className="min-w-0 rounded-xl border border-slate-200/80 bg-gradient-to-br from-slate-50 to-white p-3.5 transition-colors hover:border-emerald-100"><dt className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-slate-400">{label}</dt><dd className="mt-1.5 break-words text-sm font-semibold leading-5 text-slate-800">{value || "—"}</dd></div>;
 }
 
-function printReleaseForm(loan, recipient) {
+async function printReleaseForm(loan, recipient) {
   const printWindow = window.open("", "_blank");
   if (!printWindow) {
     toast.error("Allow pop-ups to print the gold release form.");
@@ -34,7 +35,7 @@ function printReleaseForm(loan, recipient) {
     loan.customer_address, loan.customer_city, loan.customer_district,
     loan.customer_state, loan.customer_pincode
   ].filter(Boolean).join(", ");
-  printWindow.document.write(`<!doctype html>
+  const html = `<!doctype html>
     <html lang="en"><head><meta charset="utf-8"><title>Gold Release - ${escapeHtml(loan.loan_number)}</title>
     <style>
       *{box-sizing:border-box}html,body{margin:0;padding:0;color:#172b28;font:10px/1.3 Arial,sans-serif}
@@ -75,8 +76,26 @@ function printReleaseForm(loan, recipient) {
         <div class="signature"><b>Witness 1</b><span>Name and signature</span></div>
         <div class="signature"><b>Witness 2</b><span>Name and signature</span></div>
       </div><p class="footer">Keep this signed form with the loan record. Loan completion is recorded after the gold is physically handed over.</p>
-    </main><script>window.onload=()=>setTimeout(()=>window.print(),250)</script></body></html>`);
-  printWindow.document.close();
+    </main></body></html>`;
+  try {
+    const routed = await printHtmlDocument(html, {
+      context: "loan",
+      title: `Gold release ${loan.loan_number || ""}`
+    });
+    if (routed) {
+      printWindow.close();
+      return;
+    }
+    printWindow.document.write(html);
+    printWindow.document.close();
+    printWindow.focus();
+    window.setTimeout(() => {
+      if (!printWindow.closed) printWindow.print();
+    }, 250);
+  } catch (error) {
+    printWindow.close();
+    toast.error(error.response?.data?.message || error.message || "Could not print the gold release form.");
+  }
 }
 
 export function GoldReleaseModal({ loan: loanRow, completionPage, onClose, onReleased }) {

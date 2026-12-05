@@ -9,6 +9,7 @@ import useGoldRates from "../../PrivateRouter/useGoldRates";
 import { getReceiptSettings } from "./receiptSettings";
 import { formatCompactCurrency as compactCurrency, formatCurrency as currency, roundCurrencyAmount } from "../../utils/currency";
 import { resolveBackendImageUrl } from "../../Components/Home/productDisplay";
+import { printHtmlDocument } from "../printerAgent";
 
 const EMPTY_CUSTOMER = { name: "", phone: "", email: "", address: "" };
 const PAYMENT_METHOD_OPTIONS = ["Cash", "UPI", "Card", "Bank Transfer", "Cheque", "Other"];
@@ -1189,6 +1190,14 @@ export default function BillingManagement() {
       </html>`);
       printWindow.document.close();
       printWindow.focus();
+      const routedToPrinter = await printHtmlDocument(
+        printWindow.document.documentElement.outerHTML,
+        { context: "invoice", title: `Bill ${bill.invoice_no || ""}` }
+      );
+      if (routedToPrinter) {
+        printWindow.close();
+        return;
+      }
       let printStarted = false;
       const startPrint = () => {
         if (printStarted || printWindow.closed) return;
@@ -1206,7 +1215,7 @@ export default function BillingManagement() {
     } catch (error) {
       printWindow.close();
       console.error("Failed to open bill print dialog:", error);
-      toast.error("Could not open the print dialog. Please try again.");
+      toast.error(error.response?.data?.message || error.message || "Could not open the print dialog. Please try again.");
     }
   };
 
