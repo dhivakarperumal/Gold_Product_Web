@@ -67,9 +67,7 @@ const EMPTY_PRODUCT = {
   offer_price: "",
   fixed_discount_amount: "0",
   discount: "0",
-  gst_rate: "",
   final_selling_price: "",
-  price_includes_gst: true,
   description: "",
   full_description: "",
   highlights: [],
@@ -197,7 +195,6 @@ const AddProducts = () => {
             offer_price: String(product.offer_price ?? ""),
             mrp: String(product.mrp ?? ""),
             total_stock: String(product.total_stock ?? "0"),
-            price_includes_gst: Boolean(product.price_includes_gst)
           });
         } else {
           const category = categoryList.find((item) => item.name === "Gold Jewellery") || categoryList[0];
@@ -291,11 +288,10 @@ const AddProducts = () => {
       : Number(effectiveWastage) || 0;
     const wastageCharge = wastageWeight * effectiveGoldRate;
     const subtotal = metalValue + makingCharge + wastageCharge + (Number(formData.stone_charges) || 0) + (Number(formData.other_charges) || 0);
-    const tax = subtotal * (Number(formData.gst_rate) || 0) / 100;
     return {
       metalValue, makingCharge, wastageCharge,
       stoneCharges: Number(formData.stone_charges) || 0,
-      tax, total: formData.price_includes_gst ? subtotal : subtotal + tax
+      tax: 0, total: subtotal
     };
   }, [effectiveGoldRate, effectiveMakingCharge, effectiveMakingChargeType, effectiveNetMetalWeight, effectiveWastage, effectiveWastageType, formData, goldValue]);
 
@@ -416,7 +412,7 @@ const AddProducts = () => {
     }
     const stock = Math.max(0, Math.floor(Number(formData.total_stock) || 0));
     const offerPrice = pricing.offerPrice;
-    const gst = Number(formData.gst_rate) || 0;
+    const gst = 0;
     const finalPrice = pricing.finalPrice;
     const product = {
       ...formData,
@@ -445,7 +441,7 @@ const AddProducts = () => {
       other_charges: Number(formData.other_charges) || 0,
       rating: Number(formData.rating) || 0,
       total_reviews: Number(formData.total_reviews) || 0,
-      price_includes_gst: Boolean(formData.price_includes_gst),
+      price_includes_gst: false,
       images: formData.images,
       variants: [{ images: formData.images }]
     };
@@ -571,7 +567,7 @@ const AddProducts = () => {
             )}
             {goldValue > 0 && (
               <div className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950">
-                <p className="mt-1 text-xs">Metal {formatCurrency(estimatedPrice.metalValue)} + making {formatCurrency(estimatedPrice.makingCharge)} + wastage {formatCurrency(estimatedPrice.wastageCharge)} + stones {formatCurrency(estimatedPrice.stoneCharges)} + applicable tax {formatCurrency(estimatedPrice.tax)}{formData.price_includes_gst ? " (included)" : ""}.</p>
+                <p className="mt-1 text-xs">Metal {formatCurrency(estimatedPrice.metalValue)} + making {formatCurrency(estimatedPrice.makingCharge)} + wastage {formatCurrency(estimatedPrice.wastageCharge)} + stones {formatCurrency(estimatedPrice.stoneCharges)}.</p>
                 <p className="mt-1 text-xs">
                   {formData.mrp === ""
                     ? "MRP is estimated automatically. Enter a value in the MRP field to override it."
@@ -654,12 +650,7 @@ const AddProducts = () => {
               {formData.offer_type === "Fixed Amount" && <Field label="Fixed Discount (₹)" name="fixed_discount_amount" type="number" min="0" step="0.01" value={formData.fixed_discount_amount} onChange={handleChange} placeholder="500" />}
               <Field label="Offer Price (₹)" name="offer_price" type="number" value={pricing.offerPrice.toFixed(2)} onChange={() => {}} readOnly />
               <Field label="Other Charges (₹)" name="other_charges" type="number" min="0" step="0.01" value={formData.other_charges} onChange={handleChange} />
-              <Field label="GST (%)" name="gst_rate" type="number" min="0" step="0.01" value={formData.gst_rate} onChange={handleChange} placeholder="Applicable GST" />
             </div>
-            <label className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
-              <input type="checkbox" name="price_includes_gst" checked={formData.price_includes_gst} onChange={handleChange} className="h-4 w-4 accent-[#003B3B]" />
-              Price includes GST
-            </label>
           </Section>
 
           <Section title="5. Product Content">

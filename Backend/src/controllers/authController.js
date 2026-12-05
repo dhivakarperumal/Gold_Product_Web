@@ -227,8 +227,16 @@ async function removeMyProfileImage(req, res, next) {
 async function getUsers(req, res, next) {
   const dateRange = parseDateRange(req.query);
   if (dateRange.error) return res.status(400).json({ message: dateRange.error });
+  const ownerUserId = req.adminUser.role === 'superadmin' ? null : req.adminUser.user_id;
+  const excludeLoanCustomerAccounts = req.query.excludeLoanCustomers === 'true';
+  const includeOwnerAccount = req.query.includeCurrentAdmin === 'true';
   try {
-    return res.json(await listUsers(dateRange));
+    return res.json(await listUsers(
+      dateRange,
+      ownerUserId,
+      excludeLoanCustomerAccounts,
+      includeOwnerAccount
+    ));
   } catch (error) {
     return next(error);
   }
@@ -239,8 +247,9 @@ async function getManagedUser(req, res, next) {
   if (!Number.isSafeInteger(userId) || userId < 1) {
     return res.status(400).json({ message: 'Customer ID is invalid' });
   }
+  const ownerUserId = req.adminUser.role === 'superadmin' ? null : req.adminUser.user_id;
   try {
-    const user = await findManagedUserDetails(userId);
+    const user = await findManagedUserDetails(userId, ownerUserId);
     if (!user) return res.status(404).json({ message: 'Customer not found' });
     return res.json({ user });
   } catch (error) {
@@ -269,7 +278,16 @@ async function createManagedUser(req, res, next) {
   }
 
   try {
-    const user = await createUser({ username, email, phone, password, status: 'Active', role });
+    const user = await createUser({
+      username,
+      email,
+      phone,
+      password,
+      status: 'Active',
+      role,
+      createdBy: req.adminUser.user_id,
+      updatedBy: req.adminUser.user_id
+    });
     return res.status(201).json({ message: 'Customer created successfully', user });
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') {
@@ -312,7 +330,17 @@ async function updateManagedUser(req, res, next) {
   }
 
   try {
-    const user = await updateUser(userId, { username, name, email, phone, role, status });
+    const ownerUserId = req.adminUser.role === 'superadmin' ? null : req.adminUser.user_id;
+    const user = await updateUser(userId, {
+      username,
+      name,
+      email,
+      phone,
+      role,
+      status,
+      updatedBy: req.adminUser.user_id,
+      ownerUserId
+    });
     if (!user) return res.status(404).json({ message: 'Customer not found' });
     return res.json({ message: 'Customer updated successfully', user });
   } catch (error) {
@@ -333,7 +361,8 @@ async function removeManagedUser(req, res, next) {
   }
 
   try {
-    const deleted = await deleteUser(userId);
+    const ownerUserId = req.adminUser.role === 'superadmin' ? null : req.adminUser.user_id;
+    const deleted = await deleteUser(userId, ownerUserId);
     if (!deleted) return res.status(404).json({ message: 'Customer not found' });
     return res.json({ message: 'Customer deleted successfully' });
   } catch (error) {

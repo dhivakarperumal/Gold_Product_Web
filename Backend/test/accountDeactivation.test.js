@@ -117,7 +117,7 @@ test('marks only the authenticated active account inactive', async (context) => 
   });
 
   assert.equal(await authModule.deactivateOwnAccount('admin-uuid'), true);
-  assert.match(executedQuery, /UPDATE users SET status = 'inactive'/);
+  assert.match(executedQuery, /UPDATE users SET status = 'inactive', updated_by = \?/);
   assert.match(executedQuery, /status = 'active'/);
-  assert.deepEqual(executedValues, ['admin-uuid']);
+  assert.deepEqual(executedValues, ['admin-uuid', 'admin-uuid']);
 });
