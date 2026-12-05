@@ -620,14 +620,18 @@ const Profile = () => {
                 </p>
               </div>
             )}
-            {subscriptionHistory.upcoming.length ? subscriptionHistory.upcoming.map((subscription, index) => (
-              <SubscriptionDetailCard
-                key={subscription.subscription_id}
-                title={index === 0 ? "Next scheduled plan" : "Later scheduled plan"}
-                subscription={subscription}
-                variant="upcoming"
-              />
-            )) : (
+            {subscriptionHistory.upcoming.length ? (
+              <div className="grid items-stretch gap-4 sm:grid-cols-2 2xl:grid-cols-3">
+                {subscriptionHistory.upcoming.map((subscription, index) => (
+                  <SubscriptionDetailCard
+                    key={subscription.subscription_id}
+                    title={index === 0 ? "Next scheduled plan" : "Later scheduled plan"}
+                    subscription={subscription}
+                    variant="upcoming"
+                  />
+                ))}
+              </div>
+            ) : (
               <p className="rounded-[22px] border border-dashed border-slate-300 bg-white p-5 text-xs font-medium text-slate-500">No future subscription is scheduled.</p>
             )}
           </section>
@@ -639,13 +643,17 @@ const Profile = () => {
               </div>
               <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-extrabold text-slate-600">{subscriptionHistory.previous.length} recorded</span>
             </div>
-            {subscriptionHistory.previous.length ? subscriptionHistory.previous.map((subscription) => (
-              <SubscriptionDetailCard
-                key={subscription.subscription_id}
-                title="Previous plan"
-                subscription={subscription}
-              />
-            )) : (
+            {subscriptionHistory.previous.length ? (
+              <div className="grid items-stretch gap-4 sm:grid-cols-2 2xl:grid-cols-3">
+                {subscriptionHistory.previous.map((subscription) => (
+                  <SubscriptionDetailCard
+                    key={subscription.subscription_id}
+                    title="Previous plan"
+                    subscription={subscription}
+                  />
+                ))}
+              </div>
+            ) : (
               <p className="rounded-[22px] border border-slate-200 bg-white p-5 text-xs font-medium text-slate-500">No previous subscriptions are recorded.</p>
             )}
           </section>
