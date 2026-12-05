@@ -10,7 +10,6 @@ import { toast } from "react-hot-toast";
 import api from "../../api";
 import { formatCurrency as currency } from "../../utils/currency";
 import DateRangeFilter from "../Components/DateRangeFilter";
-import { printHtmlDocument } from "../printerAgent";
 
 const TEAL = "#003B3B";
 const PURITIES = ["999", "916", "833", "750", "585"];
@@ -236,7 +235,7 @@ const Dealers = () => {
     URL.revokeObjectURL(url);
   };
 
-  const printStatement = async () => {
+  const printStatement = () => {
     if (!statement || !selectedDealer) return;
     const safe = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -245,23 +244,10 @@ const Dealers = () => {
     const printWindow = window.open("", "_blank", "width=900,height=700");
     if (!printWindow) return toast.error("Allow pop-ups to print the statement");
     const html = `<html><head><title>Dealer Statement</title><style>body{font:14px Arial;padding:30px;color:#1e293b}h1{color:#003B3B}table{border-collapse:collapse;width:100%;margin-top:20px}th,td{border:1px solid #cbd5e1;padding:9px;text-align:left}th{background:#003B3B;color:white}@media print{button{display:none}}</style></head><body><h1>Sri Vengateswara Gold Shop</h1><h2>Dealer Statement - ${safe(selectedDealer.name)} (${safe(selectedDealer.dealer_code)})</h2><p>Generated ${safe(new Date(statement.generated_at).toLocaleString())}</p><table><thead><tr><th>Date</th><th>Entry</th><th>Description</th><th>Payable Δ</th><th>Receivable Δ</th><th>Payable balance</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
-    try {
-      const routed = await printHtmlDocument(html, {
-        context: "invoice",
-        title: `Dealer statement ${selectedDealer.dealer_code || ""}`
-      });
-      if (routed) {
-        printWindow.close();
-        return;
-      }
-      printWindow.document.write(html);
-      printWindow.document.close();
-      printWindow.focus();
-      printWindow.print();
-    } catch (error) {
-      printWindow.close();
-      toast.error(error.response?.data?.message || error.message || "Could not print the statement");
-    }
+    printWindow.document.write(html);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.print();
   };
 
   const reversePaymentEntry = async (entry) => {

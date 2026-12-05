@@ -5,7 +5,6 @@ import { FiArrowLeft, FiCalendar, FiCheckCircle, FiDownload, FiEye, FiFileText, 
 import { toast } from "react-hot-toast";
 import api, { getPrivateFile } from "../../api";
 import { printLoanAgreement } from "./loanPrint";
-import { printHtmlDocument } from "../printerAgent";
 import { formatCurrency as money } from "../../utils/currency";
 
 function dateText(value) {
@@ -77,25 +76,12 @@ async function printReleaseForm(loan, recipient) {
         <div class="signature"><b>Witness 2</b><span>Name and signature</span></div>
       </div><p class="footer">Keep this signed form with the loan record. Loan completion is recorded after the gold is physically handed over.</p>
     </main></body></html>`;
-  try {
-    const routed = await printHtmlDocument(html, {
-      context: "loan",
-      title: `Gold release ${loan.loan_number || ""}`
-    });
-    if (routed) {
-      printWindow.close();
-      return;
-    }
-    printWindow.document.write(html);
-    printWindow.document.close();
-    printWindow.focus();
-    window.setTimeout(() => {
-      if (!printWindow.closed) printWindow.print();
-    }, 250);
-  } catch (error) {
-    printWindow.close();
-    toast.error(error.response?.data?.message || error.message || "Could not print the gold release form.");
-  }
+  printWindow.document.write(html);
+  printWindow.document.close();
+  printWindow.focus();
+  window.setTimeout(() => {
+    if (!printWindow.closed) printWindow.print();
+  }, 250);
 }
 
 export function GoldReleaseModal({ loan: loanRow, completionPage, onClose, onReleased }) {

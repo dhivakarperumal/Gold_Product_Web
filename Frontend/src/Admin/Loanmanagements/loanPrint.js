@@ -2,7 +2,6 @@ import { toast } from "react-hot-toast";
 import api, { getPrivateFile } from "../../api";
 import { loanReviewDate } from "./loanPolicy";
 import { formatCurrency as money } from "../../utils/currency";
-import { printHtmlDocument } from "../printerAgent";
 
 const SHOP_NAME = "Sri Golds";
 const SHOP_ADDRESS = "No.58 Vaitheeshwaran Nagar, Tirupattur - 635653";
@@ -130,18 +129,8 @@ async function prepareLoanImage(loan) {
   return {
     ...loan,
     gold_image_data_url: URL.createObjectURL(imageBlob),
-    printImageBlob: imageBlob,
     printImageObjectUrl: true
   };
-}
-
-function blobToDataUrl(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error("The pledged gold image could not be prepared for printing."));
-    reader.readAsDataURL(blob);
-  });
 }
 
 function createDocument(loan) {
@@ -422,33 +411,10 @@ async function showPrintDocument(printWindow, loan) {
       URL.revokeObjectURL(loan.gold_image_data_url);
     }
   };
-  const fallbackHtml = createDocument(loan);
-  try {
-    const routed = await printHtmlDocument(async () => {
-      const nativeLoan = loan.printImageBlob
-        ? { ...loan, gold_image_data_url: await blobToDataUrl(loan.printImageBlob) }
-        : loan;
-      return createDocument(nativeLoan);
-    }, {
-      context: "loan",
-      title: `Loan agreement ${loan.loan_number || ""}`
-    });
-    if (routed) {
-      releaseImageUrl();
-      printWindow.close();
-      return;
-    }
-  } catch (error) {
-    releaseImageUrl();
-    printWindow.close();
-    toast.error(error.response?.data?.message || error.message || "Could not print the loan document.");
-    return;
-  }
-
   printWindow.addEventListener("afterprint", releaseImageUrl, { once: true });
   printWindow.addEventListener("pagehide", releaseImageUrl, { once: true });
   printWindow.document.open();
-  printWindow.document.write(fallbackHtml);
+  printWindow.document.write(createDocument(loan));
   printWindow.document.close();
   const printWhenReady = () => {
     if (printWindow.closed) return;

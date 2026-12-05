@@ -31,19 +31,14 @@ test('validates connection-specific fields and applies the LAN port default', ()
   }).error, /IP address/i);
 });
 
-test('requires a discovered Bluetooth device or installed Windows queue', () => {
-  assert.match(mapPrinterInput({
+test('allows printer profiles to be saved without device discovery', () => {
+  assert.equal(mapPrinterInput({
     printerName: 'Bluetooth receipt',
     connectionType: 'bluetooth'
-  }).error, /paired Bluetooth/i);
-  assert.match(mapPrinterInput({
-    printerName: 'USB receipt',
-    connectionType: 'usb'
-  }).error, /Windows printer/i);
+  }).error, undefined);
   assert.equal(mapPrinterInput({
     printerName: 'USB receipt',
-    connectionType: 'usb',
-    windowsPrinterName: 'Thermal Printer'
+    connectionType: 'usb'
   }).error, undefined);
 });
 

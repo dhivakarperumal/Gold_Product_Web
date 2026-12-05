@@ -8,7 +8,6 @@
   ],
   "scripts": {
     "dev": "concurrently -k -n frontend,backend \"npm run dev --workspace=Frontend\" \"npm run start --workspace=Backend\"",
-    "dev:printer-agent": "powershell -NoProfile -ExecutionPolicy Bypass -File PrinterAgent\\run.ps1",
     "dev:frontend": "npm run dev --workspace=Frontend",
     "dev:backend": "npm run start --workspace=Backend",
     "build": "npm run build --workspace=Frontend && npm run build --workspace=Backend",

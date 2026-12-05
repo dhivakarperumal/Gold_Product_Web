@@ -145,13 +145,6 @@ function mapPrinterInput(input) {
       return { error: 'Printer port must be between 1 and 65535' };
     }
   }
-  if (input.connectionType === 'bluetooth' && !fields.bluetoothDeviceId.value) {
-    return { error: 'Select a paired Bluetooth printer' };
-  }
-  if (['usb', 'windows', 'a4'].includes(input.connectionType) && !fields.windowsPrinterName.value) {
-    return { error: 'Select an installed Windows printer' };
-  }
-
   const printWidth = Number(input.printWidth ?? 48);
   const copies = Number(input.copies ?? 1);
   if (!Number.isInteger(printWidth) || printWidth < 16 || printWidth > 120) {
