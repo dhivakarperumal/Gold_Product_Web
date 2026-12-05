@@ -55,6 +55,26 @@ const formatCompactCurrency = (value) => {
   return Number.isFinite(number) ? compactCurrencyFormatter.format(number) : "—";
 };
 
+function calculateTrialEndDate(startDate, trialDays) {
+  if (!startDate || !Number.isSafeInteger(trialDays) || trialDays < 1) return "";
+  const date = new Date(`${startDate}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) return "";
+  date.setUTCDate(date.getUTCDate() + trialDays - 1);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
+}
+
+function formatRenewDate(value) {
+  if (!value) return "—";
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC"
+  }).format(date);
+}
+
 const paymentCardThemes = {
   forest: {
     card: "border-emerald-100 border-t-4 border-t-emerald-500 bg-gradient-to-br from-white via-white to-emerald-50",
@@ -207,6 +227,19 @@ export default function PaymentManagement({ shopType = "all" }) {
     startDate: new Date().toISOString().slice(0, 10)
   });
   const [renewing, setRenewing] = useState(false);
+  const selectedRenewPlan = plans.find((plan) => String(plan.id) === String(renewForm.planId));
+  const isTrialRenewal = selectedRenewPlan?.plan_type === "trial";
+  const trialDays = Number(selectedRenewPlan?.trial_days);
+  const hasTrialDays = Number.isSafeInteger(trialDays) && trialDays > 0;
+  const trialEndDate = isTrialRenewal && hasTrialDays
+    ? calculateTrialEndDate(renewForm.startDate, trialDays)
+    : "";
+  const renewalAmount = selectedRenewPlan
+    ? isTrialRenewal
+      ? Number(selectedRenewPlan.trial_amount)
+      : Number(selectedRenewPlan[`${renewForm.duration}_price`])
+    : NaN;
+  const hasRenewalAmount = Number.isFinite(renewalAmount) && renewalAmount >= 0;
 
   // Fetch Overview Cards
   const loadOverview = useCallback(async () => {
@@ -342,13 +375,16 @@ export default function PaymentManagement({ shopType = "all" }) {
 
   const openRenewModal = (payment) => {
     const matchingPlan = plans.find((plan) => plan.plan_name === payment.planName);
-    const duration = payment.subscriptionDuration === "days"
-      && !(Number(matchingPlan?.duration_days) > 0 && Number(matchingPlan?.days_price) > 0)
-      ? "monthly"
-      : payment.subscriptionDuration || "monthly";
+    const selectedPlan = matchingPlan || plans[0];
+    const duration = selectedPlan?.plan_type === "trial"
+      ? "days"
+      : payment.subscriptionDuration === "days"
+        && !(Number(selectedPlan?.duration_days) > 0 && Number(selectedPlan?.days_price) > 0)
+        ? "monthly"
+        : payment.subscriptionDuration || "monthly";
     setRenewTarget(payment);
     setRenewForm({
-      planId: String(matchingPlan?.id || plans[0]?.id || ""),
+      planId: String(selectedPlan?.id || ""),
       duration,
       startDate: new Date().toISOString().slice(0, 10)
     });
@@ -358,6 +394,10 @@ export default function PaymentManagement({ shopType = "all" }) {
     e.preventDefault();
     if (!renewTarget || !renewForm.planId) {
       toast.error("Please select a subscription plan");
+      return;
+    }
+    if (isTrialRenewal && (!hasTrialDays || !hasRenewalAmount || !trialEndDate)) {
+      toast.error("The selected trial plan is missing a valid duration, amount, or start date.");
       return;
     }
     setRenewing(true);
@@ -1153,10 +1193,12 @@ export default function PaymentManagement({ shopType = "all" }) {
                   value={renewForm.planId}
                   onChange={(e) => setRenewForm((current) => {
                     const plan = plans.find((item) => String(item.id) === e.target.value);
-                    const duration = current.duration === "days"
-                      && !(Number(plan?.duration_days) > 0 && Number(plan?.days_price) > 0)
-                      ? "monthly"
-                      : current.duration;
+                    const duration = plan?.plan_type === "trial"
+                      ? "days"
+                      : current.duration === "days"
+                        && !(Number(plan?.duration_days) > 0 && Number(plan?.days_price) > 0)
+                        ? "monthly"
+                        : current.duration;
                     return { ...current, planId: e.target.value, duration };
                   })}
                   className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800"
@@ -1168,24 +1210,27 @@ export default function PaymentManagement({ shopType = "all" }) {
               </label>
 
               <label className="block font-semibold text-slate-700">
-                Billing period
-                <CustomSelect
-                  required
-                  value={renewForm.duration}
-                  onChange={(e) => setRenewForm((current) => ({ ...current, duration: e.target.value }))}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800"
-                >
-                  <option value="monthly">Monthly</option>
-                  <option value="quarterly">Quarterly</option>
-                  <option value="half_yearly">Half-yearly</option>
-                  <option value="yearly">Yearly</option>
-                  {(() => {
-                    const plan = plans.find((item) => String(item.id) === String(renewForm.planId));
-                    return Number(plan?.duration_days) > 0 && Number(plan?.days_price) > 0
-                      ? <option value="days">{plan.duration_days} days</option>
-                      : null;
-                  })()}
-                </CustomSelect>
+                {isTrialRenewal ? "Trial duration" : "Billing period"}
+                {isTrialRenewal ? (
+                  <div className="mt-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800">
+                    {hasTrialDays ? `${trialDays} days` : "Trial duration not configured"}
+                  </div>
+                ) : (
+                  <CustomSelect
+                    required
+                    value={renewForm.duration}
+                    onChange={(e) => setRenewForm((current) => ({ ...current, duration: e.target.value }))}
+                    className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800"
+                  >
+                    <option value="monthly">Monthly</option>
+                    <option value="quarterly">Quarterly</option>
+                    <option value="half_yearly">Half-yearly</option>
+                    <option value="yearly">Yearly</option>
+                    {Number(selectedRenewPlan?.duration_days) > 0 && Number(selectedRenewPlan?.days_price) > 0
+                      ? <option value="days">{selectedRenewPlan.duration_days} days</option>
+                      : null}
+                  </CustomSelect>
+                )}
               </label>
 
               <label className="block font-semibold text-slate-700">
@@ -1199,22 +1244,33 @@ export default function PaymentManagement({ shopType = "all" }) {
                 />
               </label>
 
-              {(() => {
-                const selectedPlan = plans.find((plan) => String(plan.id) === String(renewForm.planId));
-                const amount = selectedPlan ? Number(selectedPlan[`${renewForm.duration}_price`] || 0) : 0;
-                return (
-                  <div className="rounded-xl border border-amber-100 bg-amber-50 p-4">
-                    <p className="text-[10px] font-extrabold uppercase tracking-wide text-amber-700">Amount to pay</p>
-                    <p className="mt-1 text-2xl font-black text-amber-950">{formatCurrency(amount)}</p>
+              {isTrialRenewal && (
+                <div>
+                  <label className="block font-semibold text-slate-700">End date</label>
+                  <div className="mt-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800">
+                    {trialEndDate ? formatRenewDate(trialEndDate) : "Choose a valid start date"}
                   </div>
-                );
-              })()}
+                </div>
+              )}
+
+              <div className="rounded-xl border border-amber-100 bg-amber-50 p-4">
+                <p className="text-[10px] font-extrabold uppercase tracking-wide text-amber-700">
+                  {isTrialRenewal ? "Trial amount to pay" : "Amount to pay"}
+                </p>
+                <p className="mt-1 text-2xl font-black text-amber-950">
+                  {hasRenewalAmount ? formatCurrency(renewalAmount) : "Amount not configured"}
+                </p>
+              </div>
 
               <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
                 <button type="button" onClick={() => setRenewTarget(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 font-semibold text-slate-600 hover:bg-slate-50">
                   Cancel
                 </button>
-                <button type="submit" disabled={renewing || !plans.length} className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 font-bold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50">
+                <button
+                  type="submit"
+                  disabled={renewing || !plans.length || (isTrialRenewal && (!hasTrialDays || !hasRenewalAmount || !trialEndDate))}
+                  className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 font-bold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50"
+                >
                   {renewing && <RefreshCw className="h-4 w-4 animate-spin" />}
                   {renewing ? "Processing..." : "Renew & Pay"}
                 </button>
