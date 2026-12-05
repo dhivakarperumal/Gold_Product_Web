@@ -171,6 +171,32 @@ async function initializeSuperAdminGoldShopModule() {
   if (!existingShopColumns.has('aadhaar_number')) {
     await pool.query('ALTER TABLE gold_shops ADD COLUMN aadhaar_number VARCHAR(12) NULL AFTER email');
   }
+  const [aadhaarIndexes] = await pool.execute(
+    `SELECT INDEX_NAME, NON_UNIQUE FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'gold_shops'
+       AND INDEX_NAME = 'uq_gold_shops_aadhaar_number'`
+  );
+  if (aadhaarIndexes.length && Number(aadhaarIndexes[0].NON_UNIQUE) !== 0) {
+    throw new Error('The gold-shop Aadhaar index exists but is not unique');
+  }
+  if (!aadhaarIndexes.length) {
+    const [duplicateAadhaarShops] = await pool.execute(
+      `SELECT GROUP_CONCAT(id ORDER BY id) AS shop_ids
+       FROM gold_shops
+       WHERE aadhaar_number IS NOT NULL AND aadhaar_number <> ''
+       GROUP BY aadhaar_number
+       HAVING COUNT(*) > 1
+       LIMIT 1`
+    );
+    if (duplicateAadhaarShops.length) {
+      throw new Error(
+        `Cannot enforce unique Aadhaar numbers: duplicate values exist for gold shop IDs ${duplicateAadhaarShops[0].shop_ids}. Resolve those records and restart the backend`
+      );
+    }
+    await pool.query(
+      'ALTER TABLE gold_shops ADD UNIQUE KEY uq_gold_shops_aadhaar_number (aadhaar_number)'
+    );
+  }
   if (!existingShopColumns.has('district')) {
     await pool.query('ALTER TABLE gold_shops ADD COLUMN district VARCHAR(100) NULL AFTER city');
   }

@@ -225,6 +225,9 @@ function handleError(error, res, next) {
     return res.status(error.status).json({ message: error.message });
   }
   if (error.code === 'ER_DUP_ENTRY') {
+    if (String(error.message).includes('uq_gold_shops_aadhaar_number')) {
+      return res.status(409).json({ message: 'This Aadhaar number is already registered for another gold shop' });
+    }
     return res.status(409).json({ message: 'A shop with this name, mobile, email, or GST number already exists' });
   }
   return next(error);

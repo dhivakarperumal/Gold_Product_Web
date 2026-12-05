@@ -510,6 +510,43 @@ test('public shop registration creates a pending application without an admin ac
   }
 });
 
+test('rejects a gold-shop registration when its Aadhaar number is already registered', async () => {
+  const originalCreateGoldShop = goldShopModule.createGoldShop;
+  goldShopModule.createGoldShop = async () => {
+    const error = new Error("Duplicate entry '123456789012' for key 'uq_gold_shops_aadhaar_number'");
+    error.code = 'ER_DUP_ENTRY';
+    throw error;
+  };
+  const res = createResponse();
+
+  try {
+    await postShopRegistration({
+      body: {
+        payload: JSON.stringify({
+          shopName: 'Gold House',
+          ownerName: 'A Owner',
+          mobile: '9876543210',
+          email: 'owner@example.com',
+          aadhaarNumber: '123456789012',
+          address: '12 Main Street',
+          city: 'Chennai',
+          district: 'Chennai',
+          state: 'Tamil Nadu',
+          pincode: '600001',
+          credentials: { username: 'gold.owner', password: 'secure-password' },
+          subscription: { planId: 1, duration: 'monthly', startDate: '2026-11-25' }
+        })
+      },
+      files: {}
+    }, res, assert.ifError);
+
+    assert.equal(res.statusCode, 409);
+    assert.equal(res.body.message, 'This Aadhaar number is already registered for another gold shop');
+  } finally {
+    goldShopModule.createGoldShop = originalCreateGoldShop;
+  }
+});
+
 test('requires owner authorization for uploaded identity and business documents', () => {
   const documents = [{ document_type: 'aadhaar_card' }];
   assert.equal(validateDocumentConsent({}, documents).error,
