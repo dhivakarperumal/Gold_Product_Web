@@ -11,8 +11,6 @@ import {
   RefreshCw,
   CheckCircle2,
   AlertCircle,
-  Copy,
-  Check,
   Eye,
   CheckCircle,
   Ban,
@@ -209,16 +207,6 @@ export default function PaymentManagement({ shopType = "all" }) {
     startDate: new Date().toISOString().slice(0, 10)
   });
   const [renewing, setRenewing] = useState(false);
-
-  // Copy helper
-  const [copiedId, setCopiedId] = useState(null);
-  const copyText = (text, id) => {
-    if (!text || text === "PENDING") return;
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    toast.success("Copied to clipboard!");
-    setTimeout(() => setCopiedId(null), 2000);
-  };
 
   // Fetch Overview Cards
   const loadOverview = useCallback(async () => {
@@ -716,16 +704,14 @@ export default function PaymentManagement({ shopType = "all" }) {
           )}
         </div>
         <div className="overflow-x-auto overscroll-x-contain bg-slate-50/60 px-3 pb-2 sm:px-4">
-          <table className="w-full min-w-[1240px] border-separate border-spacing-x-0 border-spacing-y-2 text-left text-xs">
+          <table className="w-full min-w-[1040px] border-separate border-spacing-x-0 border-spacing-y-2 text-left text-xs">
             <thead>
               <tr className="bg-gradient-to-r from-[#064E3B] via-[#08796B] to-[#0D776D] font-extrabold uppercase tracking-[0.08em] text-white shadow-sm">
                 <th className="whitespace-nowrap rounded-l-xl px-4 py-3.5 text-[10px]">Shop ID</th>
                 <th className="whitespace-nowrap px-4 py-3.5 text-[10px]">Gold Shop</th>
-                <th className="whitespace-nowrap px-4 py-3.5 text-[10px]">Transaction</th>
                 <th className="whitespace-nowrap px-4 py-3.5 text-[10px]">Subscription plan</th>
                 <th className="whitespace-nowrap px-4 py-3.5 text-center text-[10px]">Plan status</th>
                 <th className="whitespace-nowrap px-4 py-3.5 text-right text-[10px]">Amount</th>
-                <th className="whitespace-nowrap px-4 py-3.5 text-[10px]">Payment date</th>
                 <th className="whitespace-nowrap px-4 py-3.5 text-center text-[10px]">Payment status</th>
                 <th className="whitespace-nowrap rounded-r-xl px-4 py-3.5 text-center text-[10px]">Actions</th>
               </tr>
@@ -734,7 +720,7 @@ export default function PaymentManagement({ shopType = "all" }) {
               {loadingList ? (
                 [...Array(5)].map((_, i) => (
                   <tr key={i}>
-                    <td colSpan={9} className="px-1 py-1">
+                    <td colSpan={7} className="px-1 py-1">
                       <div className="h-[58px] animate-pulse rounded-xl border border-slate-100 bg-white">
                         <div className="flex h-full items-center gap-4 px-5">
                           <span className="h-6 w-20 rounded-lg bg-slate-100" />
@@ -748,7 +734,7 @@ export default function PaymentManagement({ shopType = "all" }) {
                 ))
               ) : payments.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-16 text-center">
+                  <td colSpan={7} className="px-4 py-16 text-center">
                     <span className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-400 shadow-sm">
                       <Wallet className="h-7 w-7 stroke-[1.5]" />
                     </span>
@@ -782,29 +768,6 @@ export default function PaymentManagement({ shopType = "all" }) {
                           <p className="max-w-[190px] truncate text-xs font-extrabold text-slate-900">{p.shopName}</p>
                           <p className="mt-1 max-w-[190px] truncate text-[10px] font-medium text-slate-500">{p.email || "Email not provided"}</p>
                         </div>
-                      </div>
-                    </td>
-
-                    <td className="border-y border-slate-100 bg-white px-4 py-4 transition-colors group-hover:bg-emerald-50/60">
-                      <div className="flex max-w-[205px] items-center gap-1.5">
-                        <span className={`min-w-0 truncate rounded-lg border px-2.5 py-1.5 font-mono text-[10px] font-bold ${p.transactionId === "PENDING" ? "border-amber-100 bg-amber-50 text-amber-800" : "border-slate-100 bg-slate-50 text-slate-700"}`}>
-                          {p.transactionId || (isPlanShopView ? "No payment record" : "—")}
-                        </span>
-                        {p.hasPaymentRecord && p.transactionId !== "PENDING" && (
-                          <button
-                            type="button"
-                            onClick={() => copyText(p.transactionId, p.id)}
-                            aria-label={`Copy transaction ID ${p.transactionId}`}
-                            className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-white hover:text-emerald-700"
-                            title="Copy Transaction ID"
-                          >
-                            {copiedId === p.id ? (
-                              <Check className="h-3.5 w-3.5 text-emerald-600" />
-                            ) : (
-                              <Copy className="h-3.5 w-3.5" />
-                            )}
-                          </button>
-                        )}
                       </div>
                     </td>
 
@@ -843,13 +806,6 @@ export default function PaymentManagement({ shopType = "all" }) {
                           Refunded {formatCurrency(p.refundAmount)}
                         </span>
                       )}
-                    </td>
-
-                    <td className="whitespace-nowrap border-y border-slate-100 bg-white px-4 py-4 transition-colors group-hover:bg-emerald-50/60">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                        <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                        {formatDate(p.paymentDate)}
-                      </div>
                     </td>
 
                     <td className="border-y border-slate-100 bg-white px-4 py-4 text-center transition-colors group-hover:bg-emerald-50/60">
