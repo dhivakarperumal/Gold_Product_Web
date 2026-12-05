@@ -171,7 +171,6 @@ async function initializeGoldRateModule() {
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       UNIQUE KEY uq_gold_rates_batch_metal_purity (batch_id, metal_type, purity),
-      UNIQUE KEY uq_gold_rates_user_date_metal_purity (user_id, rate_date, metal_type, purity),
       INDEX idx_gold_rates_user_current (user_id, status, effective_from),
       INDEX idx_gold_rates_current (status, effective_from),
       INDEX idx_gold_rates_rate_date (rate_date)
@@ -270,10 +269,8 @@ async function ensureGoldRateIndexes() {
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'gold_rates'`
   );
   const indexes = new Set(rows.map((row) => row.INDEX_NAME));
-  if (!indexes.has('uq_gold_rates_user_date_metal_purity')) {
-    await pool.query(
-      'ALTER TABLE gold_rates ADD UNIQUE KEY uq_gold_rates_user_date_metal_purity (user_id, rate_date, metal_type, purity)'
-    );
+  if (indexes.has('uq_gold_rates_user_date_metal_purity')) {
+    await pool.query('ALTER TABLE gold_rates DROP INDEX uq_gold_rates_user_date_metal_purity');
   }
   if (!indexes.has('idx_gold_rates_user_current')) {
     await pool.query(
@@ -704,6 +701,7 @@ module.exports = {
   getCurrentGoldRates,
   getRateBatchById,
   findGoldRateForPurity,
+  ensureGoldRateIndexes,
   initializeGoldRateModule,
   listRateBatches,
   listRateHistory,

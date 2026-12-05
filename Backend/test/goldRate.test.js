@@ -4,6 +4,7 @@ const { pool } = require('../src/config/db');
 const { normalizeBatch } = require('../src/controllers/goldRateController');
 const {
   createRateBatch,
+  ensureGoldRateIndexes,
   findGoldRateForPurity,
   getConfiguredRateSpecs,
   RATE_SPECS
@@ -104,6 +105,31 @@ test('normalizes rates only for configured metal purities', () => {
 
   request.rates.push({ metal_type: 'Gold', purity: '24K', rate_per_unit: 7100 });
   assert.match(normalizeBatch(request, configuredPurities).error, /configured metal purities/i);
+});
+
+test('removes the unique rate-date index so rate sets can be revised on the same date', async (context) => {
+  const originalExecute = pool.execute;
+  const originalQuery = pool.query;
+  const schemaChanges = [];
+  pool.execute = async () => [[
+    { INDEX_NAME: 'uq_gold_rates_user_date_metal_purity' },
+    { INDEX_NAME: 'uq_gold_rates_batch_metal_purity' },
+    { INDEX_NAME: 'idx_gold_rates_user_current' }
+  ]];
+  pool.query = async (query) => {
+    schemaChanges.push(query);
+    return [{ affectedRows: 0 }];
+  };
+  context.after(() => {
+    pool.execute = originalExecute;
+    pool.query = originalQuery;
+  });
+
+  await ensureGoldRateIndexes();
+
+  assert.deepEqual(schemaChanges, [
+    'ALTER TABLE gold_rates DROP INDEX uq_gold_rates_user_date_metal_purity'
+  ]);
 });
 
 test('loads active rate purities from the authenticated metal catalog', async (context) => {

@@ -2,6 +2,7 @@ import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useCallback, useEffect, useState } from "react";
 import { FiActivity, FiCalendar, FiCheckCircle, FiChevronLeft, FiChevronRight, FiClock, FiEdit2, FiEye, FiLayers, FiPlus, FiSave, FiTrash2, FiX } from "react-icons/fi";
 import { toast } from "react-hot-toast";
+import { useLocation, useNavigate } from "react-router-dom";
 import api from "../../api";
 import { formatRateDate } from "../../PrivateRouter/goldRateUtils";
 import useGoldRates from "../../PrivateRouter/useGoldRates";
@@ -189,6 +190,8 @@ function TablePagination({ page, pageSize, total, onPageChange }) {
 }
 
 export default function DailyGoldRate() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { current, loading: currentLoading, error: currentError, refresh } = useGoldRates();
   const [form, setForm] = useState(blankForm);
   const [rateFields, setRateFields] = useState([]);
@@ -236,6 +239,15 @@ export default function DailyGoldRate() {
       });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (metalsLoading || !location.state?.openRateForm) return;
+    setForm(blankForm(rateFields));
+    setEditingActiveRates(false);
+    setReasonOption("");
+    setFormOpen(true);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.pathname, location.state, metalsLoading, navigate, rateFields]);
 
   const loadHistory = useCallback(async () => {
     try {
@@ -656,9 +668,18 @@ export default function DailyGoldRate() {
           </section>
 
           <section className="border-t border-slate-100 pt-6">
-            <div className="mb-4 flex items-center gap-3">
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-50 text-sm font-black text-amber-700">02</span>
-              <div><h3 className="font-bold text-slate-900">Metal prices</h3><p className="text-xs text-slate-500">Only active metals and their configured purities are shown. Leave unused rates blank.</p></div>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-50 text-sm font-black text-amber-700">02</span>
+                <div><h3 className="font-bold text-slate-900">Metal prices</h3><p className="text-xs text-slate-500">Only active metals and their configured purities are shown. Leave unused rates blank.</p></div>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate("/admin/metals?add=1&returnTo=daily-gold-rate")}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#006B62] px-3.5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#00564f]"
+              >
+                <FiPlus aria-hidden="true" /> Add Metal Type
+              </button>
             </div>
             <div className="space-y-6">
               {metalsLoading ? (
@@ -736,7 +757,7 @@ export default function DailyGoldRate() {
           </div>
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" disabled={saving} onClick={() => setFormOpen(false)} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50">Cancel</button>
-            <button type="submit" disabled={saving || metalsLoading || !rateFields.length} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#006B62] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#00564f] disabled:cursor-not-allowed disabled:opacity-50"><FiSave />{saving ? "Saving..." : "Save"}</button>
+            <button type="submit" disabled={saving || metalsLoading || !rateFields.length} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#006B62] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#00564f] disabled:cursor-not-allowed disabled:opacity-50"><FiSave />{saving ? (form.id || editingActiveRates ? "Updating..." : "Saving...") : (form.id || editingActiveRates ? "Update" : "Save")}</button>
           </div>
         </div>
       </form>

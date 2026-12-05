@@ -1,5 +1,6 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import api from "../../api";
 import { toast } from "react-hot-toast";
 import useAdminCachedList from "../useAdminCachedList";
@@ -58,6 +59,8 @@ const getMetalImageUrl = (image) => {
 };
 
 const Metals = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { data: metals, setData: setMetals, loading, refreshing } = useAdminCachedList(
     `admin:metals:${user?.user_id || "current"}`,
@@ -74,6 +77,8 @@ const Metals = () => {
   const [editingMetal, setEditingMetal] = useState(null);
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const isAddDialogRequested = new URLSearchParams(location.search).get("add") === "1";
+  const isAddDialogOpen = isModalOpen || isAddDialogRequested;
 
   const filteredMetals = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -112,6 +117,12 @@ const Metals = () => {
     setIsModalOpen(false);
     setEditingMetal(null);
     setFormData(EMPTY_FORM);
+    const searchParams = new URLSearchParams(location.search);
+    if (searchParams.get("returnTo") === "daily-gold-rate") {
+      navigate("/admin/settings/daily-gold-rate", { state: { openRateForm: true } });
+    } else if (searchParams.get("add") === "1") {
+      navigate("/admin/metals", { replace: true });
+    }
   };
 
   const handleImageUpload = async (event) => {
@@ -185,6 +196,11 @@ const Metals = () => {
       setIsModalOpen(false);
       setEditingMetal(null);
       setFormData(EMPTY_FORM);
+      if (!editingMetal && new URLSearchParams(location.search).get("returnTo") === "daily-gold-rate") {
+        navigate("/admin/settings/daily-gold-rate", { state: { openRateForm: true } });
+      } else if (new URLSearchParams(location.search).get("add") === "1") {
+        navigate("/admin/metals", { replace: true });
+      }
     } catch (error) {
       console.error("Failed to save metal:", error);
       toast.error(error.response?.data?.message || "Failed to save metal.");
@@ -422,7 +438,7 @@ const Metals = () => {
         )}
       </section>
 
-      {isModalOpen && (
+      {isAddDialogOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-md animate-in fade-in duration-200">
           <form
             onSubmit={handleSave}
