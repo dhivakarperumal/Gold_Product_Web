@@ -14,6 +14,7 @@ import {
   UsersRound
 } from "lucide-react";
 import api from "../../api";
+import CustomSelect from "../../Components/CustomSelect.jsx";
 import DateRangeFilter from "../Components/DateRangeFilter";
 import { resolveDatePreset } from "../Components/dateRange";
 
@@ -481,33 +482,33 @@ export default function UserManagement() {
         <div className="grid gap-2 sm:grid-cols-2 xl:flex xl:flex-nowrap">
           <label>
             <span className="sr-only">Filter by source</span>
-            <select
+            <CustomSelect
               value={activeCategory}
               onChange={(event) => {
                 setActiveCategory(event.target.value);
                 setCurrentPage(1);
               }}
               aria-label="Filter by source"
-              className="min-h-12 w-full min-w-[165px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-600 shadow-sm outline-none transition hover:border-slate-300 focus:border-[#008577] focus:ring-4 focus:ring-emerald-700/10"
+              className="min-h-12 w-full min-w-[165px] px-4 py-3 text-sm font-semibold text-slate-600 shadow-sm"
             >
               <option value="all">All Sources</option>
               {CATEGORIES.map((category) => <option key={category.key} value={category.key}>{category.label}</option>)}
-            </select>
+            </CustomSelect>
           </label>
           <label>
             <span className="sr-only">Filter by status</span>
-            <select
+            <CustomSelect
               value={statusFilter}
               onChange={(event) => {
                 setStatusFilter(event.target.value);
                 setCurrentPage(1);
               }}
               aria-label="Filter by status"
-              className="min-h-12 w-full min-w-[165px] rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-600 shadow-sm outline-none transition hover:border-slate-300 focus:border-[#008577] focus:ring-4 focus:ring-emerald-700/10"
+              className="min-h-12 w-full min-w-[165px] px-4 py-3 text-sm font-semibold text-slate-600 shadow-sm"
             >
               <option value="all">All Statuses</option>
               {statusOptions.map((status) => <option key={status} value={status}>{status}</option>)}
-            </select>
+            </CustomSelect>
           </label>
           <DateRangeFilter
             initialValue={dateRange}
