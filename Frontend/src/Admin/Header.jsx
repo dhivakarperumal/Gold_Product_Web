@@ -82,6 +82,7 @@ const pageTitles = {
  
   "/admin/users/all": "Customers",
   "/admin/users/new": "New Users",
+  "/admin/users/management": "User Management",
   
   "/admin/banners": "Banners",
   "/admin/videos": "Showcase Videos",
