@@ -245,7 +245,7 @@ const CustomerViewProducts = () => {
     );
 
     return (
-        <section className="min-h-full space-y-5 bg-gradient-to-br from-[#eef7f3] via-[#f7f8f5] to-[#fbf2e5] p-4 pb-10 sm:p-6">
+        <section className="min-h-full space-y-5 bg-gradient-to-br from-[#eef7f3] via-[#f7f8f5] to-[#fbf2e5] p-2">
             <header className="relative isolate overflow-hidden rounded-3xl bg-gradient-to-br from-[#063b36] via-[#087768] to-[#a47724] p-5 text-white shadow-[0_20px_50px_rgba(4,64,54,0.2)] sm:p-7">
                 <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-24 h-72 w-72 rounded-full border-[34px] border-white/10" />
                 <div aria-hidden="true" className="pointer-events-none absolute -bottom-28 right-40 h-56 w-56 rounded-full bg-amber-300/10 blur-2xl" />
