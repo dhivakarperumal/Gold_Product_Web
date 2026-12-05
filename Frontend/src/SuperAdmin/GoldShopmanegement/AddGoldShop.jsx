@@ -345,6 +345,10 @@ export default function AddGoldShop({
     () => plans.find((plan) => String(plan.id) === selectedPlanId),
     [selectedPlanId, plans]
   );
+  const selectedPlanType = selectedPlan?.plan_type === "trial" ? "trial" : "live";
+  const plansForSelectedType = plans.filter((plan) =>
+    (plan.plan_type === "trial" ? "trial" : "live") === selectedPlanType
+  );
   const isTrialPlan = selectedPlan?.plan_type === "trial";
   const duration = isTrialPlan ? "days" : form.duration;
   const durationDays = Number(isTrialPlan ? selectedPlan?.trial_days : selectedPlan?.duration_days || 0);
@@ -422,6 +426,15 @@ export default function AddGoldShop({
       return next;
     });
     setFormError("");
+  };
+
+  const handlePlanTypeChange = (planType) => {
+    const plan = plans.find((candidate) =>
+      (candidate.plan_type === "trial" ? "trial" : "live") === planType
+    );
+    if (plan) {
+      handleChange({ target: { name: "planId", value: String(plan.id) } });
+    }
   };
 
   const handleFieldBlur = (event) => {
@@ -818,6 +831,30 @@ export default function AddGoldShop({
                 </div>
               ) : (
                 <>
+                  <div role="tablist" aria-label="Subscription plan type" className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-stone-100 p-1">
+                    {[
+                      { type: "trial", label: "Trial Plan" },
+                      { type: "live", label: "Live Plan" }
+                    ].map(({ type, label }) => {
+                      const hasPlans = plans.some((plan) =>
+                        (plan.plan_type === "trial" ? "trial" : "live") === type
+                      );
+                      const isSelected = selectedPlanType === type;
+                      return (
+                        <button
+                          key={type}
+                          type="button"
+                          role="tab"
+                          aria-selected={isSelected}
+                          disabled={!hasPlans}
+                          onClick={() => handlePlanTypeChange(type)}
+                          className={`rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${isSelected ? registrationMode ? "bg-emerald-700 text-white shadow-sm" : "bg-amber-700 text-white shadow-sm" : "text-stone-600 hover:bg-white"}`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <p className="mb-4 text-xs text-stone-500">{isTrialPlan ? "The selected Trial Plan uses its configured trial duration and amount." : "Price is read from the selected plan; payment remains pending until confirmed."}</p>
                   {!plans.length ? (
                     <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">No active subscription plans are available.</p>
@@ -826,7 +863,7 @@ export default function AddGoldShop({
                       <label className={labelClass}>
                         Subscription plan<span className="ml-1 text-rose-600">*</span>
                         <CustomSelect className={`${inputClass} ${fieldErrors.planId ? "border-rose-500" : ""}`} name="planId" value={selectedPlanId} onChange={handleChange} aria-invalid={Boolean(fieldErrors.planId)}>
-                          {plans.map((plan) => {
+                          {plansForSelectedType.map((plan) => {
                             const typeLabel = plan.plan_type === "trial"
                               ? `Trial Plan${Number(plan.trial_days) > 0 ? ` · ${plan.trial_days} days` : ""}`
                               : "Live Plan";
