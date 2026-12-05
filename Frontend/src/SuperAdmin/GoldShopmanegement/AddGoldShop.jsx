@@ -154,6 +154,11 @@ function estimatedEndDate(startDate, duration, trialDays = 0, durationDays = 0) 
   return end.toISOString().slice(0, 10);
 }
 
+function getPlanType(plan) {
+  const planType = String(plan?.plan_type || "").trim().toLowerCase();
+  return planType === "trial" || Number(plan?.trial_days) > 0 ? "trial" : "live";
+}
+
 function createInitialForm(shop) {
   return {
     shopName: shop?.shop_name || "",
@@ -345,11 +350,11 @@ export default function AddGoldShop({
     () => plans.find((plan) => String(plan.id) === selectedPlanId),
     [selectedPlanId, plans]
   );
-  const selectedPlanType = selectedPlan?.plan_type === "trial" ? "trial" : "live";
+  const selectedPlanType = selectedPlan ? getPlanType(selectedPlan) : "live";
   const plansForSelectedType = plans.filter((plan) =>
-    (plan.plan_type === "trial" ? "trial" : "live") === selectedPlanType
+    getPlanType(plan) === selectedPlanType
   );
-  const isTrialPlan = selectedPlan?.plan_type === "trial";
+  const isTrialPlan = selectedPlanType === "trial";
   const duration = isTrialPlan ? "days" : form.duration;
   const durationDays = Number(isTrialPlan ? selectedPlan?.trial_days : selectedPlan?.duration_days || 0);
   const price = selectedPlan
@@ -393,9 +398,9 @@ export default function AddGoldShop({
           && Number(selectedPlan?.days_price) > 0;
         const duration = name === "duration"
           ? value
-          : name === "planId" && selectedPlan?.plan_type === "trial"
+          : name === "planId" && getPlanType(selectedPlan) === "trial"
             ? "days"
-            : name === "planId" && currentPlan?.plan_type === "trial"
+            : name === "planId" && getPlanType(currentPlan) === "trial"
               ? "monthly"
               : name === "planId" && current.duration === "days" && !hasCustomDayDuration
                 ? "monthly"
@@ -430,7 +435,7 @@ export default function AddGoldShop({
 
   const handlePlanTypeChange = (planType) => {
     const plan = plans.find((candidate) =>
-      (candidate.plan_type === "trial" ? "trial" : "live") === planType
+      getPlanType(candidate) === planType
     );
     if (plan) {
       handleChange({ target: { name: "planId", value: String(plan.id) } });
@@ -837,7 +842,7 @@ export default function AddGoldShop({
                       { type: "live", label: "Live Plan" }
                     ].map(({ type, label }) => {
                       const hasPlans = plans.some((plan) =>
-                        (plan.plan_type === "trial" ? "trial" : "live") === type
+                        getPlanType(plan) === type
                       );
                       const isSelected = selectedPlanType === type;
                       return (
@@ -864,7 +869,7 @@ export default function AddGoldShop({
                         Subscription plan<span className="ml-1 text-rose-600">*</span>
                         <CustomSelect className={`${inputClass} ${fieldErrors.planId ? "border-rose-500" : ""}`} name="planId" value={selectedPlanId} onChange={handleChange} aria-invalid={Boolean(fieldErrors.planId)}>
                           {plansForSelectedType.map((plan) => {
-                            const typeLabel = plan.plan_type === "trial"
+                            const typeLabel = getPlanType(plan) === "trial"
                               ? `Trial Plan${Number(plan.trial_days) > 0 ? ` · ${plan.trial_days} days` : ""}`
                               : "Live Plan";
                             return <option key={plan.id} value={plan.id}>{plan.plan_name} — {typeLabel}</option>;
