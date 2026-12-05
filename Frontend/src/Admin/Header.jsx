@@ -65,13 +65,13 @@ const pageTitles = {
   "/admin/tack-orders": "Take Orders",
   "/admin/tackAllOrders": "All Take Orders",
   "/admin/loans/customermanagement": "Customer Management",
-  "/admin/loans/customers": "Customer Management",
+  "/admin/loans/customers": "Customer Details",
   "/admin/loans/allloans": "All Loans",
   "/admin/loans/stickerprint": "Sticker Print",
-  "/admin/loans/createloan": "All Loans",
-  "/admin/loans/edit": "All Loans",
-  "/admin/loans/details": "All Loans",
-  "/admin/loans/interestmanagement": "All Loans",
+  "/admin/loans/createloan": "Create Loan",
+  "/admin/loans/edit": "Edit Loan",
+  "/admin/loans/details": "Loan Details",
+  "/admin/loans/interestmanagement": "Interest Management",
   "/admin/loans/overdueloans": "Overdue Loans",
   "/admin/loans/loanreniwel": "Loan Renewal",
   "/admin/loans/goldrelease": "Gold Release",
@@ -154,15 +154,18 @@ const Header = ({
   }, [showSearch]);
 
   const getPageTitle = () => {
-    if (pageTitles[location.pathname]) return pageTitles[location.pathname];
-    if (location.pathname.startsWith("/admin/customer-view-products/")) return "Product Details";
-    if (location.pathname.startsWith("/admin/enquiries/edit/")) return pageTitles["/admin/enquiries/edit"];
-    if (/^\/admin\/products\/[^/]+$/.test(location.pathname)
-      && !["all", "add", "stock", "category"].includes(location.pathname.split("/").at(-1))) {
+    const currentPath = location.pathname.replace(/\/+$/, "") || "/";
+    if (pageTitles[currentPath]) return pageTitles[currentPath];
+    if (currentPath.startsWith("/admin/customer-view-products/")) return "Product Details";
+    if (currentPath.startsWith("/admin/enquiries/edit/")) return pageTitles["/admin/enquiries/edit"];
+    if (/^\/admin\/products\/[^/]+$/.test(currentPath)
+      && !["all", "add", "stock", "category"].includes(currentPath.split("/").at(-1))) {
       return pageTitles["/admin/products/all"];
     }
-    for (const [path, title] of Object.entries(pageTitles)) {
-      if (location.pathname.startsWith(path + "/")) return title;
+    const matchingPageTitles = Object.entries(pageTitles)
+      .sort(([firstPath], [secondPath]) => secondPath.length - firstPath.length);
+    for (const [path, title] of matchingPageTitles) {
+      if (currentPath.startsWith(path + "/")) return title;
     }
     return "Dashboard";
   };
