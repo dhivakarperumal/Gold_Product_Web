@@ -133,6 +133,7 @@ const Profile = () => {
   const [activeSection, setActiveSection] = useState("personal-information");
   const [showDeactivationDialog, setShowDeactivationDialog] = useState(false);
   const [deactivationPassword, setDeactivationPassword] = useState("");
+  const [showDeactivationPassword, setShowDeactivationPassword] = useState(false);
   const [deactivating, setDeactivating] = useState(false);
   const [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" });
   const [visiblePasswords, setVisiblePasswords] = useState({});
@@ -243,6 +244,7 @@ const Profile = () => {
   const closeDeactivationDialog = () => {
     setShowDeactivationDialog(false);
     setDeactivationPassword("");
+    setShowDeactivationPassword(false);
   };
 
   const saveProfile = async (event) => {
@@ -714,7 +716,12 @@ const Profile = () => {
         </div>
         <div className="space-y-4 p-6">
         <label className={labelClass}>Current Password
-          <input className={inputClass} type="password" value={deactivationPassword} onChange={(event) => setDeactivationPassword(event.target.value)} autoComplete="current-password" required />
+          <span className="relative block">
+            <input className={`${inputClass} pr-11`} type={showDeactivationPassword ? "text" : "password"} value={deactivationPassword} onChange={(event) => setDeactivationPassword(event.target.value)} autoComplete="current-password" placeholder="Enter your current password" required />
+            <button type="button" aria-label={showDeactivationPassword ? "Hide current password" : "Show current password"} onClick={() => setShowDeactivationPassword((visible) => !visible)} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800">
+              {showDeactivationPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </span>
         </label>
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
           <button type="button" disabled={deactivating} onClick={closeDeactivationDialog} className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-extrabold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60">Cancel</button>
