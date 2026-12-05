@@ -173,7 +173,6 @@ export default function AllSubscriptionPlan() {
           ["Half-Yearly", formatAmount(selected.half_yearly_price)],
           ["Yearly", formatAmount(selected.yearly_price)],
           ...(selected.duration_days ? [[`Custom term (${selected.duration_days} days)`, formatAmount(selected.days_price)]] : []),
-          ["Setup Fee", formatAmount(selected.setup_fee)],
           ...(Number(selected.free_trial_days) > 0 ? [["Free Trial", `${selected.free_trial_days} days`]] : [])
         ]),
     ["Branches", selected.max_branches ?? "Unlimited"],

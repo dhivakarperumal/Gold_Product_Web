@@ -33,7 +33,6 @@ const EMPTY = {
   yearlyPrice: "",
   durationDays: "",
   daysPrice: "",
-  setupFee: "",
   freeTrialDays: 0,
   maxBranches: "",
   maxStaff: "",
@@ -54,7 +53,7 @@ function numberField(label, name, value, onChange, min = 0, placeholder = "0", r
   return (
     <label className={labelClass}>
       {label}{required && <span className="text-rose-600"> *</span>}
-      <input type="number" min={min} step={name.includes("Price") || name === "setupFee" || name === "trialAmount" ? "0.01" : "1"} name={name} value={value} placeholder={placeholder} required={required} onChange={onChange} className={inputClass} />
+      <input type="number" min={min} step={name.includes("Price") || name === "trialAmount" ? "0.01" : "1"} name={name} value={value} placeholder={placeholder} required={required} onChange={onChange} className={inputClass} />
     </label>
   );
 }
@@ -73,7 +72,6 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
       yearlyPrice: initialPlan.yearly_price ?? "",
       durationDays: initialPlan.duration_days ?? "",
       daysPrice: initialPlan.days_price ?? "",
-      setupFee: initialPlan.setup_fee ?? 0,
       freeTrialDays: initialPlan.free_trial_days ?? 0,
       maxBranches: initialPlan.max_branches ?? "",
       maxStaff: initialPlan.max_staff ?? "",
@@ -134,7 +132,6 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
     yearlyPrice: Number(form.yearlyPrice || 0),
     durationDays: form.durationDays === "" ? null : Number(form.durationDays),
     daysPrice: form.daysPrice === "" ? null : Number(form.daysPrice),
-    setupFee: Number(form.setupFee || 0),
     freeTrialDays: Number(form.freeTrialDays || 0),
     maxBranches: form.maxBranches === "" ? null : Number(form.maxBranches),
     maxStaff: form.maxStaff === "" ? null : Number(form.maxStaff),
@@ -243,7 +240,6 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                       {numberField("Yearly Price (₹)", "yearlyPrice", form.yearlyPrice, handleChange, 0, "0", true)}
                       {numberField("Custom Term (Days)", "durationDays", form.durationDays, handleChange, 1, "e.g. 30", Boolean(form.daysPrice))}
                       {numberField("Custom Term Price (₹)", "daysPrice", form.daysPrice, handleChange, 0.01, "0.01", Boolean(form.durationDays))}
-                      {numberField("Setup Fee (₹)", "setupFee", form.setupFee, handleChange)}
                     </>
                   )}
                 </div>
