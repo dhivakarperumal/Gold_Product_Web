@@ -40,11 +40,19 @@ const dateTimeLabel = (value) => {
     : date.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 };
 
-function SubscriptionDetailCard({ title, subscription, emptyMessage }) {
+function SubscriptionDetailCard({ title, subscription, emptyMessage, variant = "history" }) {
+  const isActive = variant === "active";
+  const isUpcoming = variant === "upcoming";
+
   if (!subscription) {
-    return <article className="rounded-[22px] border border-slate-200/80 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.045)]">
-      <h3 className="text-sm font-black text-slate-900">{title}</h3>
-      <p className="mt-3 rounded-xl bg-slate-50 p-4 text-xs font-medium text-slate-500">{emptyMessage}</p>
+    return <article className="rounded-[24px] border border-dashed border-slate-300 bg-white p-5 shadow-sm">
+      <div className="flex items-center gap-3">
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><CreditCard size={17} /></span>
+        <div>
+          <h3 className="text-sm font-black text-slate-900">{title}</h3>
+          <p className="mt-1 text-xs font-medium text-slate-500">{emptyMessage}</p>
+        </div>
+      </div>
     </article>;
   }
 
@@ -67,16 +75,38 @@ function SubscriptionDetailCard({ title, subscription, emptyMessage }) {
     ["Subscription status", subscription.subscription_status || "—"]
   ];
 
-  return <article className="rounded-[22px] border border-emerald-100 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.045)]">
-    <div className="flex items-start gap-3 border-b border-slate-100 pb-4">
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-800"><CreditCard size={17} /></span>
-      <div className="min-w-0">
-        <h3 className="text-sm font-black text-slate-900">{title}</h3>
-        <p className="mt-1 truncate text-xs font-semibold text-slate-500">{subscription.plan_name || "Unavailable plan"}</p>
+  const cardStyle = isActive
+    ? "border-emerald-300 shadow-[0_18px_48px_rgba(6,95,70,0.13)] ring-4 ring-emerald-50"
+    : isUpcoming
+      ? "border-sky-100 shadow-[0_8px_24px_rgba(15,23,42,0.045)]"
+      : "border-slate-200 shadow-[0_8px_24px_rgba(15,23,42,0.035)]";
+  const iconStyle = isActive
+    ? "bg-white text-emerald-800 shadow-sm"
+    : isUpcoming
+      ? "bg-sky-50 text-sky-700"
+      : "bg-slate-100 text-slate-600";
+
+  return <article className={`overflow-hidden rounded-[24px] border bg-white ${cardStyle}`}>
+    {isActive && <div className="h-1.5 bg-gradient-to-r from-[#064e45] via-emerald-600 to-emerald-300" />}
+    <div className={`flex items-start gap-3 ${isActive ? "bg-gradient-to-r from-emerald-50 to-white p-5" : "px-5 pt-5 pb-4"}`}>
+      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${iconStyle}`}><CreditCard size={18} /></span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className={`text-[10px] font-extrabold uppercase tracking-[0.14em] ${isActive ? "text-emerald-800" : isUpcoming ? "text-sky-700" : "text-slate-500"}`}>
+              {isActive ? "Current subscription" : isUpcoming ? "Scheduled subscription" : "Subscription history"}
+            </p>
+            <h3 className="mt-1 text-sm font-black text-slate-900">{title}</h3>
+          </div>
+          {isActive && <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-white px-3 py-1.5 text-[10px] font-black uppercase tracking-wide text-emerald-800 shadow-sm">
+            <Check size={12} strokeWidth={3} /> Active now
+          </span>}
+        </div>
+        <p className={`mt-2 truncate font-extrabold text-slate-700 ${isActive ? "text-base" : "text-sm"}`}>{subscription.plan_name || "Unavailable plan"}</p>
       </div>
     </div>
-    <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {details.map(([label, value]) => <div key={label} className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5">
+    <dl className={`grid gap-2.5 px-4 pb-4 sm:px-5 sm:pb-5 ${isActive ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-2 lg:grid-cols-3"}`}>
+      {details.map(([label, value]) => <div key={label} className={`rounded-xl border px-3 py-2.5 ${isActive ? "border-emerald-100 bg-[#f7fcfa]" : "border-slate-100 bg-slate-50/70"}`}>
         <dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{label}</dt>
         <dd className="mt-1 break-words text-xs font-bold capitalize text-slate-800">{value}</dd>
       </div>)}
@@ -530,49 +560,85 @@ const Profile = () => {
     </section>}
 
     {activeSection === "subscriptions" && <section id="profile-panel-subscriptions" role="tabpanel" aria-labelledby="profile-tab-subscriptions" className="space-y-5">
-      <header className="rounded-[22px] border border-emerald-100 bg-gradient-to-r from-emerald-50/80 to-white p-5">
-        <h2 className="text-base font-black text-slate-900">Subscription Details</h2>
-        <p className="mt-1 text-xs leading-5 text-slate-500">Review your current plan, any plan scheduled next, and previous subscriptions.</p>
+      <header className="relative isolate overflow-hidden rounded-[26px] bg-gradient-to-br from-[#064e45] via-[#087968] to-[#008577] p-5 text-white shadow-[0_18px_42px_rgba(4,78,69,0.17)] sm:p-6">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-8 -top-20 h-56 w-56 rounded-full border border-white/10">
+          <div className="absolute inset-7 rounded-full border border-white/10" />
+        </div>
+        <div className="relative flex items-start gap-4">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/15 bg-white/10 shadow-inner"><CreditCard size={22} /></span>
+          <div>
+            <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-emerald-100">Billing overview</p>
+            <h2 className="mt-1 text-xl font-black tracking-tight sm:text-2xl">Your subscriptions</h2>
+            <p className="mt-1.5 max-w-2xl text-xs leading-5 text-emerald-50 sm:text-sm">See the plan you are using, what is scheduled next, and your subscription history.</p>
+          </div>
+        </div>
+        {!subscriptionHistoryLoading && !subscriptionHistoryError && (
+          <div className="relative mt-5 grid gap-2 sm:grid-cols-3">
+            {[
+              ["Current plan", subscriptionHistory.current?.plan_name || "No active plan"],
+              ["Scheduled", `${subscriptionHistory.upcoming.length} ${subscriptionHistory.upcoming.length === 1 ? "plan" : "plans"}`],
+              ["Past plans", `${subscriptionHistory.previous.length} ${subscriptionHistory.previous.length === 1 ? "plan" : "plans"}`]
+            ].map(([label, value]) => <div key={label} className="min-w-0 rounded-xl border border-white/15 bg-white/10 px-3.5 py-3 backdrop-blur-sm">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-100">{label}</p>
+              <p className="mt-1 truncate text-sm font-extrabold text-white">{value}</p>
+            </div>)}
+          </div>
+        )}
       </header>
       {subscriptionHistoryLoading ? (
-        <p className="rounded-[22px] border border-slate-200 bg-white p-5 text-xs font-semibold text-slate-500" role="status">Loading subscription history…</p>
+        <p className="rounded-[22px] border border-slate-200 bg-white p-5 text-xs font-semibold text-slate-500 shadow-sm" role="status">Loading subscription history…</p>
       ) : subscriptionHistoryError ? (
-        <div className="rounded-[22px] border border-rose-200 bg-white p-5" role="alert">
+        <div className="rounded-[22px] border border-rose-200 bg-white p-5 shadow-sm" role="alert">
           <p className="text-xs font-semibold text-rose-700">{subscriptionHistoryError}</p>
           <button type="button" onClick={retrySubscriptionHistory} className="mt-3 text-xs font-extrabold text-emerald-800 hover:underline">Try again</button>
         </div>
       ) : (
         <>
           <SubscriptionDetailCard
-            title="Active plan now"
+            title="Active plan"
             subscription={subscriptionHistory.current}
             emptyMessage="No active subscription is recorded right now."
+            variant="active"
           />
           <section className="space-y-3">
-            <div>
-              <h3 className="text-sm font-black text-slate-900">
-                {subscriptionHistory.current?.plan_type === "trial" ? "Plan after this trial" : "Upcoming plans"}
-              </h3>
-              {subscriptionHistory.upcoming[0] && (
-                <p className="mt-1 text-xs leading-5 text-slate-500">
+            <div className="flex flex-wrap items-end justify-between gap-2 border-b border-slate-200 pb-2">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">
+                  {subscriptionHistory.current?.plan_type === "trial" ? "Plan after this trial" : "Upcoming plans"}
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">The next plan in your subscription schedule.</p>
+              </div>
+              <span className="rounded-full bg-sky-50 px-2.5 py-1 text-[10px] font-extrabold text-sky-700">{subscriptionHistory.upcoming.length} scheduled</span>
+            </div>
+            {subscriptionHistory.upcoming[0] && (
+              <div className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-xs leading-5 ${String(subscriptionHistory.upcoming[0].payment_status || "").toLowerCase() === "paid" ? "border-sky-100 bg-sky-50/70 text-sky-800" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+                <Info size={15} className="mt-0.5 shrink-0" />
+                <p>
                   {String(subscriptionHistory.upcoming[0].payment_status || "").toLowerCase() === "paid"
                     ? `Scheduled to start ${dateLabel(subscriptionHistory.upcoming[0].start_date)}.`
                     : `Scheduled to start ${dateLabel(subscriptionHistory.upcoming[0].start_date)}; payment is ${subscriptionHistory.upcoming[0].payment_status || "pending"} and must be confirmed before it becomes active.`}
                 </p>
-              )}
-            </div>
+              </div>
+            )}
             {subscriptionHistory.upcoming.length ? subscriptionHistory.upcoming.map((subscription, index) => (
               <SubscriptionDetailCard
                 key={subscription.subscription_id}
                 title={index === 0 ? "Next scheduled plan" : "Later scheduled plan"}
                 subscription={subscription}
+                variant="upcoming"
               />
             )) : (
-              <p className="rounded-[22px] border border-slate-200 bg-white p-5 text-xs font-medium text-slate-500">No future subscription is scheduled.</p>
+              <p className="rounded-[22px] border border-dashed border-slate-300 bg-white p-5 text-xs font-medium text-slate-500">No future subscription is scheduled.</p>
             )}
           </section>
           <section className="space-y-3">
-            <h3 className="text-sm font-black text-slate-900">Previous subscriptions</h3>
+            <div className="flex flex-wrap items-end justify-between gap-2 border-b border-slate-200 pb-2">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">Previous subscriptions</h3>
+                <p className="mt-1 text-xs text-slate-500">Completed or expired plans on your account.</p>
+              </div>
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-extrabold text-slate-600">{subscriptionHistory.previous.length} recorded</span>
+            </div>
             {subscriptionHistory.previous.length ? subscriptionHistory.previous.map((subscription) => (
               <SubscriptionDetailCard
                 key={subscription.subscription_id}
