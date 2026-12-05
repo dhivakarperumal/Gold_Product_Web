@@ -4,7 +4,7 @@ import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, LayoutGrid, Lis
 import toast from "react-hot-toast";
 import api from "../../api";
 import DateRangeFilter from "../Components/DateRangeFilter";
-import { formatCurrency } from "../../utils/currency";
+import { formatCompactCurrency, formatCurrency } from "../../utils/currency";
 
 const TRANSACTION_TYPES = [
   ["FUND_ADDED", "Fund Added"],
@@ -140,7 +140,7 @@ function FundManagement() {
             }`}><Icon size={21} /></span>
             <div className="relative z-10 min-w-0 self-center">
               <p className="truncate text-[11px] font-semibold text-slate-200">{label}</p>
-              <p className="mt-1 truncate text-lg font-black leading-tight tracking-tight text-white">{loading && value == null ? "—" : money(value)}</p>
+              <p title={loading ? "—" : money(value)} className="mt-1 truncate text-lg font-black leading-tight tracking-tight text-white">{loading && value == null ? "—" : formatCompactCurrency(value)}</p>
               <p className="mt-2 flex items-center gap-1 text-[11px] font-extrabold text-emerald-300">
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
                 <span className="truncate">{detail}</span>

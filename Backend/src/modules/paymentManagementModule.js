@@ -583,7 +583,7 @@ async function getPaymentById(id) {
  * - Prevents duplicate activation.
  * - Uses a database transaction.
  */
-async function approvePayment(paymentId, input = {}, actorId = null) {
+async function approvePayment(paymentId, input = {}, actorId = null, actorUserId = null) {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
@@ -643,7 +643,7 @@ async function approvePayment(paymentId, input = {}, actorId = null) {
       UPDATE gold_shops
       SET status = 'active', updated_by = ?
       WHERE id = ? AND status = 'pending'
-    `, [actorId, payment.gold_shop_id]);
+    `, [actorUserId, payment.gold_shop_id]);
 
     // Log audit activity
     await logActivity(connection, payment.gold_shop_id, actorId, 'payment.approved', {

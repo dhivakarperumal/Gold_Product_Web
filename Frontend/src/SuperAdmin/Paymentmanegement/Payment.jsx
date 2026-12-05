@@ -826,16 +826,18 @@ export default function PaymentManagement({ shopType = "all" }) {
                           <Eye className="h-4 w-4" />
                         </button>}
 
-                        <button
-                          type="button"
-                          onClick={() => openRenewModal(p)}
-                          aria-label={`Renew subscription for ${p.shopName}`}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[10px] font-extrabold text-amber-800 shadow-sm transition hover:bg-amber-100"
-                          title="Renew Subscription"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" />
-                          <span>Renew</span>
-                        </button>
+                        {(shopType === "expired" || String(p.subscriptionStatus || "").toLowerCase() === "expired") && (
+                          <button
+                            type="button"
+                            onClick={() => openRenewModal(p)}
+                            aria-label={`Renew subscription for ${p.shopName}`}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[10px] font-extrabold text-amber-800 shadow-sm transition hover:bg-amber-100"
+                            title="Renew Subscription"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            <span>Renew</span>
+                          </button>
+                        )}
 
                         {p.hasPaymentRecord && p.paymentStatus === "pending" && (
                           <button

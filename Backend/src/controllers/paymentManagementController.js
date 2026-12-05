@@ -37,7 +37,8 @@ async function postApprovePayment(req, res) {
     const result = await paymentManagementModule.approvePayment(
       Number(id),
       req.body || {},
-      req.adminUser?.id
+      req.adminUser?.id,
+      req.adminUser?.user_id
     );
     res.json({ success: true, ...result });
   } catch (error) {
