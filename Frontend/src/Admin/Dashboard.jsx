@@ -12,6 +12,7 @@ import {
   FiUsers,
   FiBox,
   FiArrowRight,
+  FiPlus,
   FiMoreHorizontal,
   FiChevronRight,
   FiLayers,
@@ -844,7 +845,7 @@ const Dashboard = () => {
           </div>
           <span className="rounded-full border border-slate-100 bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-500 shadow-sm">One-click management</span>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8">
           {[
             { label: "Add Product", icon: <FiBox size={18} />, color: "from-[#004D40] to-[#008577]", path: "/admin/products/add" },
             { label: "New Bill", icon: <FiFileText size={18} />, color: "from-[#003B3B] to-[#008577]", path: "/admin/billings?new=1" },
@@ -852,6 +853,7 @@ const Dashboard = () => {
             { label: "All Loans", icon: <FaCoins size={18} />, color: "from-[#047857] to-[#34D399]", path: "/admin/loans/allloans" },
             { label: "Customers", icon: <FiUsers size={18} />, color: "from-[#B7791F] to-[#F5C45E]", path: "/admin/loans/customermanagement" },
             { label: "Stock Details", icon: <FiBox size={18} />, color: "from-[#B45309] to-[#F59E0B]", path: "/admin/products/stock" },
+            { label: "Add Fund", icon: <FiPlus size={18} />, color: "from-[#0F766E] to-[#14B8A6]", path: "/admin/funds" },
             { label: "Daily Gold Rate", icon: <FaGem size={18} />, color: "from-[#003B3B] to-[#008577]", path: "/admin/settings/daily-gold-rate" }
           ].map((action) => (
             <button
