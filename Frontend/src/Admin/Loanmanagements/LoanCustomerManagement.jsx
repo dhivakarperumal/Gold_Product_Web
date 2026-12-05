@@ -452,7 +452,7 @@ export default function LoanCustomerManagement() {
   };
 
   const reportSaveError = (message) => {
-    toast.error(message, { duration: 6000, position: "top-center" });
+    toast.error(message, { duration: 6000, position: "top-left" });
   };
 
   const handleSave = async (event) => {
