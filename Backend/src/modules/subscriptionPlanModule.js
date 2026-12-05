@@ -51,6 +51,8 @@ async function initializeSubscriptionPlanModule() {
   await ensurePlanColumn('plan_code', "plan_code VARCHAR(50) NULL");
   await ensurePlanColumn('description', "description TEXT NULL");
   await ensurePlanColumn('half_yearly_price', "half_yearly_price DECIMAL(10,2) NULL");
+  await ensurePlanColumn('duration_days', "duration_days INT UNSIGNED NULL");
+  await ensurePlanColumn('days_price', "days_price DECIMAL(10,2) NULL");
   await ensurePlanColumn('setup_fee', "setup_fee DECIMAL(10,2) NOT NULL DEFAULT 0");
   await ensurePlanColumn('free_trial_days', "free_trial_days INT UNSIGNED NOT NULL DEFAULT 0");
   await ensurePlanColumn('max_users', "max_users INT UNSIGNED NULL");
@@ -67,9 +69,9 @@ async function initializeSubscriptionPlanModule() {
   );
   if (halfYearlyColumns.length) {
     const durationType = String(halfYearlyColumns[0].Type || '');
-    if (!durationType.includes('half_yearly')) {
+    if (!durationType.includes('half_yearly') || !durationType.includes('days')) {
       await pool.query(
-        "ALTER TABLE subscriptions MODIFY COLUMN duration ENUM('monthly','quarterly','half_yearly','yearly') NOT NULL"
+        "ALTER TABLE subscriptions MODIFY COLUMN duration ENUM('monthly','quarterly','half_yearly','yearly','days') NOT NULL"
       );
     }
   }
@@ -160,6 +162,21 @@ function normalizePlan(input) {
     prices[snake] = value;
   }
 
+  const rawDurationDays = input.durationDays ?? input.duration_days;
+  const rawDaysPrice = input.daysPrice ?? input.days_price;
+  const durationDays = rawDurationDays == null || rawDurationDays === '' ? null : Number(rawDurationDays);
+  const daysPrice = rawDaysPrice == null || rawDaysPrice === '' ? null : Number(rawDaysPrice);
+  if ((durationDays === null) !== (daysPrice === null)) {
+    throw new SubscriptionPlanError(400, 'Custom duration in days and its price must both be provided');
+  }
+  if (durationDays !== null
+    && (!Number.isSafeInteger(durationDays) || durationDays < 1 || durationDays > 1000000)) {
+    throw new SubscriptionPlanError(400, 'Custom duration days must be a whole number between 1 and 1000000');
+  }
+  if (daysPrice !== null && (!Number.isFinite(daysPrice) || daysPrice <= 0 || daysPrice > 99999999.99)) {
+    throw new SubscriptionPlanError(400, 'Custom duration price must be a valid positive amount');
+  }
+
   const integerFields = {
     freeTrialDays: 'free_trial_days', maxBranches: 'max_branches', maxStaff: 'max_staff',
     maxUsers: 'max_users', maxProducts: 'max_products', maxMonthlyInvoices: 'max_monthly_invoices',
@@ -187,6 +204,8 @@ function normalizePlan(input) {
     plan_code: planCode || null,
     description,
     ...prices,
+    duration_days: durationDays,
+    days_price: daysPrice,
     ...limits,
     free_trial_days: limits.free_trial_days ?? 0,
     grace_period_days: limits.grace_period_days ?? 0,
@@ -222,6 +241,8 @@ function formatPlan(row) {
     quarterly_price: Number(row.quarterly_price || 0),
     half_yearly_price: Number(row.half_yearly_price || 0),
     yearly_price: Number(row.yearly_price || 0),
+    duration_days: row.duration_days == null ? null : Number(row.duration_days),
+    days_price: row.days_price == null ? null : Number(row.days_price),
     setup_fee: Number(row.setup_fee || 0),
     is_featured: Boolean(row.is_featured),
     features: parseJson(row.features)
@@ -320,13 +341,13 @@ async function createSubscriptionPlan(input, actorId) {
     const [result] = await connection.execute(
       `INSERT INTO subscription_plans
        (plan_uuid, plan_name, plan_code, description, monthly_price, quarterly_price,
-        half_yearly_price, yearly_price, setup_fee, free_trial_days, max_branches,
+        half_yearly_price, yearly_price, duration_days, days_price, setup_fee, free_trial_days, max_branches,
         max_staff, max_users, max_products, max_monthly_invoices, features,
         grace_period_days, is_featured, display_order, status, created_by, updated_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [crypto.randomUUID(), plan.plan_name, plan.plan_code, plan.description,
         plan.monthly_price, plan.quarterly_price, plan.half_yearly_price, plan.yearly_price,
-        plan.setup_fee, plan.free_trial_days, plan.max_branches, plan.max_staff, plan.max_users,
+        plan.duration_days, plan.days_price, plan.setup_fee, plan.free_trial_days, plan.max_branches, plan.max_staff, plan.max_users,
         plan.max_products, plan.max_monthly_invoices, JSON.stringify(plan.features),
         plan.grace_period_days, plan.is_featured, plan.display_order, plan.status, actorId, actorId]
     );
@@ -356,12 +377,13 @@ async function updateSubscriptionPlan(id, input, actorId) {
     if (duplicate.length) throw new SubscriptionPlanError(409, 'Plan name or plan code already exists');
     await connection.execute(
       `UPDATE subscription_plans SET plan_name=?, plan_code=?, description=?,
-       monthly_price=?, quarterly_price=?, half_yearly_price=?, yearly_price=?,
+       monthly_price=?, quarterly_price=?, half_yearly_price=?, yearly_price=?, duration_days=?, days_price=?,
        setup_fee=?, free_trial_days=?, max_branches=?, max_staff=?, max_users=?,
        max_products=?, max_monthly_invoices=?, features=?, grace_period_days=?,
        is_featured=?, display_order=?, status=?, updated_by=? WHERE id=?`,
       [plan.plan_name, plan.plan_code, plan.description, plan.monthly_price,
-        plan.quarterly_price, plan.half_yearly_price, plan.yearly_price, plan.setup_fee,
+        plan.quarterly_price, plan.half_yearly_price, plan.yearly_price, plan.duration_days,
+        plan.days_price, plan.setup_fee,
         plan.free_trial_days, plan.max_branches, plan.max_staff, plan.max_users,
         plan.max_products, plan.max_monthly_invoices, JSON.stringify(plan.features),
         plan.grace_period_days, plan.is_featured, plan.display_order, plan.status, actorId, id]
@@ -405,13 +427,13 @@ async function duplicateSubscriptionPlan(id, actorId) {
     const [result] = await connection.execute(
       `INSERT INTO subscription_plans
        (plan_uuid, plan_name, plan_code, description, monthly_price, quarterly_price,
-        half_yearly_price, yearly_price, setup_fee, free_trial_days, max_branches,
+        half_yearly_price, yearly_price, duration_days, days_price, setup_fee, free_trial_days, max_branches,
         max_staff, max_users, max_products, max_monthly_invoices, features,
         grace_period_days, is_featured, display_order, status, created_by, updated_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'inactive', ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'inactive', ?, ?)`,
       [crypto.randomUUID(), duplicateName, duplicateCode, source.description,
         source.monthly_price, source.quarterly_price, source.half_yearly_price, source.yearly_price,
-        source.setup_fee, source.free_trial_days, source.max_branches, source.max_staff,
+        source.duration_days, source.days_price, source.setup_fee, source.free_trial_days, source.max_branches, source.max_staff,
         source.max_users, source.max_products, source.max_monthly_invoices,
         JSON.stringify(source.features), source.grace_period_days, source.is_featured,
         source.display_order + 1, actorId, actorId]

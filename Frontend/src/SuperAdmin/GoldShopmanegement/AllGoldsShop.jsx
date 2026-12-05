@@ -222,7 +222,7 @@ function ShopDetails({ shop, loading, onConfirmPayment }) {
           <div className="grid gap-3 rounded-xl border border-stone-200 bg-white p-4 sm:grid-cols-3">
             <div><p className="text-xs text-stone-500">Plan</p><p className="mt-1 font-semibold">{shop.plan_name}</p></div>
             <div><p className="text-xs text-stone-500">Account type</p><p className="mt-1 font-semibold capitalize">{accountPlanTypeLabel(shop)}</p></div>
-            <div><p className="text-xs text-stone-500">Duration / amount</p><p className="mt-1 font-semibold capitalize">{shop.duration} · {formatAmount(shop.subscription_amount)}</p></div>
+            <div><p className="text-xs text-stone-500">Duration / amount</p><p className="mt-1 font-semibold capitalize">{shop.duration === "days" ? `${shop.duration_days || "Custom"} days` : shop.duration} · {formatAmount(shop.subscription_amount)}</p></div>
             <div><p className="text-xs text-stone-500">Period</p><p className="mt-1 font-semibold">{formatDate(shop.account_start_date)} – {formatDate(shop.account_end_date)}</p></div>
             <div><p className="text-xs text-stone-500">Subscription status</p><div className="mt-1"><StatusBadge value={shop.subscription_status} /></div></div>
             <div><p className="text-xs text-stone-500">Payment status</p><div className="mt-1"><StatusBadge value={shop.payment_status} /></div></div>
@@ -239,7 +239,7 @@ function ShopDetails({ shop, loading, onConfirmPayment }) {
               {(shop.subscriptions || []).map((item) => (
                 <tr key={item.id}>
                   <td className="p-3 font-semibold">{item.plan_name}</td>
-                  <td className="p-3 capitalize">{item.duration}</td>
+                  <td className="p-3 capitalize">{item.duration === "days" ? `${item.duration_days || "Custom"} days` : item.duration}</td>
                   <td className="p-3">{formatAmount(item.amount)}</td>
                   <td className="p-3">{formatDate(item.start_date)} – {formatDate(item.end_date)}</td>
                   <td className="p-3"><StatusBadge value={item.payment_status} /></td>
@@ -630,7 +630,10 @@ export default function AllGoldsShop() {
   };
 
   const selectedPlan = plans.find((plan) => String(plan.id) === String(subscriptionForm.planId));
-  const subscriptionPrice = selectedPlan ? Number(selectedPlan[`${subscriptionForm.duration}_price`]) : 0;
+  const subscriptionPrice = selectedPlan
+    ? Number(selectedPlan[subscriptionForm.duration === "days" ? "days_price" : `${subscriptionForm.duration}_price`])
+    : 0;
+  const hasDayDuration = Number(selectedPlan?.duration_days) > 0 && Number(selectedPlan?.days_price) > 0;
   const hasFilters = Boolean(search.trim()) || statusFilter !== "all" || planFilter !== "all";
   const firstVisibleShop = shops.length ? (page - 1) * PAGE_SIZE + 1 : 0;
   const lastVisibleShop = shops.length ? firstVisibleShop + shops.length - 1 : 0;
@@ -977,7 +980,7 @@ export default function AllGoldsShop() {
               <h3 className="mb-3 text-sm font-bold text-slate-800">Subscription details</h3>
               <dl className="grid gap-3 text-sm sm:grid-cols-2">
                 <div><dt className="text-xs font-semibold text-slate-500">Plan</dt><dd className="mt-1 font-semibold text-slate-800">{paymentVerification.shop.plan_name || "—"}</dd></div>
-                <div><dt className="text-xs font-semibold text-slate-500">Duration</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{paymentVerification.shop.duration || "—"}</dd></div>
+                <div><dt className="text-xs font-semibold text-slate-500">Duration</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{paymentVerification.shop.duration === "days" ? `${paymentVerification.shop.duration_days || "Custom"} days` : paymentVerification.shop.duration || "—"}</dd></div>
                 <div><dt className="text-xs font-semibold text-slate-500">Start date</dt><dd className="mt-1 font-semibold text-slate-800">{formatDate(paymentVerification.shop.account_start_date || paymentVerification.shop.start_date)}</dd></div>
                 <div><dt className="text-xs font-semibold text-slate-500">End date</dt><dd className="mt-1 font-semibold text-slate-800">{formatDate(paymentVerification.shop.account_end_date || paymentVerification.shop.end_date)}</dd></div>
               </dl>
@@ -1146,14 +1149,21 @@ export default function AllGoldsShop() {
             <p className="text-sm text-stone-600">A new subscription starts as pending. The server calculates the amount and expiry. After verifying receipt, you can optionally enter a transaction/reference ID when confirming payment.</p>
             <label className="block text-xs font-semibold uppercase tracking-wide text-stone-600">
               Plan
-              <CustomSelect className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case" value={subscriptionForm.planId} onChange={(event) => setSubscriptionForm((current) => ({ ...current, planId: event.target.value }))} required>
+              <CustomSelect className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case" value={subscriptionForm.planId} onChange={(event) => setSubscriptionForm((current) => {
+                const plan = plans.find((item) => String(item.id) === event.target.value);
+                const duration = current.duration === "days"
+                  && !(Number(plan?.duration_days) > 0 && Number(plan?.days_price) > 0)
+                  ? "monthly"
+                  : current.duration;
+                return { ...current, planId: event.target.value, duration };
+              })} required>
                 {plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.plan_name}</option>)}
               </CustomSelect>
             </label>
             <label className="block text-xs font-semibold uppercase tracking-wide text-stone-600">
               Duration
               <CustomSelect className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case" value={subscriptionForm.duration} onChange={(event) => setSubscriptionForm((current) => ({ ...current, duration: event.target.value }))}>
-                <option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="half_yearly">Half-Yearly</option><option value="yearly">Yearly</option>
+                <option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="half_yearly">Half-Yearly</option><option value="yearly">Yearly</option>{hasDayDuration && <option value="days">{selectedPlan.duration_days} days</option>}
               </CustomSelect>
             </label>
             <label className="block text-xs font-semibold uppercase tracking-wide text-stone-600">

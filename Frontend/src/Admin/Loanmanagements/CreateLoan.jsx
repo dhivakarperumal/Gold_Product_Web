@@ -28,19 +28,6 @@ const COMPOUND_FREQUENCIES = [
   ["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"],
   ["quarterly", "Quarterly"], ["half_yearly", "Half-Yearly"], ["yearly", "Yearly"]
 ];
-const GOLD_PURITY_OPTIONS = [
-  ["24K / 999", "24K (999)"],
-  ["22K / 916", "22K (916)"],
-  ["20K / 833", "20K (833)"],
-  ["18K / 750", "18K (750)"],
-  ["14K / 585", "14K (585)"]
-];
-const METAL_OPTIONS = {
-  Gold: GOLD_PURITY_OPTIONS,
-  Silver: [["999", "999 Fine"]],
-  Platinum: [["950", "950"], ["900", "900"]],
-  Diamond: [["D-F / VVS", "D-F / VVS"], ["G-H / VS", "G-H / VS"], ["I-J / SI", "I-J / SI"]]
-};
 const JEWELLERY_TYPE_OPTIONS = [
   ["Bangles", "Bangles"],
   ["Chains", "Chains"],
@@ -525,6 +512,9 @@ export default function CreateLoan() {
   }, [customers, customerQuery]);
 
   const activeGoldRate = getRateForPurity(activeRateSet, form.gold_purity, form.metal_type);
+  const activePurityOptions = (activeRateSet?.rates || [])
+    .filter((rate) => rate.metal_type.toLowerCase() === form.metal_type.toLowerCase())
+    .map((rate) => [rate.purity, rate.purity]);
   const savedPurityUnchanged = (loanRecord?.metal_type || "Gold") === form.metal_type
     && loanRecord?.gold_purity === form.gold_purity;
   const appliedGoldRate = loanRecord && savedPurityUnchanged
@@ -1253,10 +1243,10 @@ export default function CreateLoan() {
                 : `Select the ${form.metal_type.toLowerCase()} purity or quality matching its active rate.`}
               options={[
                 ["", `Select ${form.metal_type.toLowerCase()} purity / quality`],
-                ...(!(METAL_OPTIONS[form.metal_type] || []).some(([value]) => value === form.gold_purity) && form.gold_purity
+                ...(!activePurityOptions.some(([value]) => value === form.gold_purity) && form.gold_purity
                   ? [[form.gold_purity, `${form.gold_purity} (saved)`]]
                   : []),
-                ...(METAL_OPTIONS[form.metal_type] || [])
+                ...activePurityOptions
               ]}
             />
             <FormField label={`Gross Weight (${weightUnit})`} name="gross_weight" form={form} onChange={handleChange} type="number" min="0.001" step="0.001" required />

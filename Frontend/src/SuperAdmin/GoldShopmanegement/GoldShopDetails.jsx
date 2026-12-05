@@ -310,7 +310,7 @@ export default function GoldShopDetails() {
                           {shop.subscriptions.map((item) => (
                             <tr key={item.id} className="transition hover:bg-amber-50/30">
                               <td className="p-4 font-bold text-stone-800">{item.plan_name}</td>
-                              <td className="p-4 capitalize text-stone-600">{item.duration?.replaceAll("_", " ") || "—"}</td>
+                              <td className="p-4 capitalize text-stone-600">{item.duration === "days" ? `${item.duration_days || "Custom"} days` : item.duration?.replaceAll("_", " ") || "—"}</td>
                               <td className="p-4 font-semibold text-stone-800">{formatAmount(item.amount)}</td>
                               <td className="p-4 text-stone-600">{formatDate(item.start_date)} – {formatDate(item.end_date)}</td>
                               <td className="p-4"><StatusBadge value={item.payment_status} /></td>

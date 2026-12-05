@@ -44,7 +44,10 @@ export default function SubscriptionCheckoutModal({
     [token]
   );
   const selectedPlan = plans.find((plan) => String(plan.id) === String(planId));
-  const price = selectedPlan ? Number(selectedPlan[`${duration}_price`]) : 0;
+  const price = selectedPlan
+    ? Number(selectedPlan[duration === "days" ? "days_price" : `${duration}_price`])
+    : 0;
+  const hasDayDuration = Number(selectedPlan?.duration_days) > 0 && Number(selectedPlan?.days_price) > 0;
   const formattedTrialEndDate = activeTrialEndDate
     ? new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" })
       .format(new Date(`${activeTrialEndDate}T00:00:00`))
@@ -76,6 +79,50 @@ export default function SubscriptionCheckoutModal({
     setSubmitting(true);
     let cancelIncompleteSetup;
     try {
+      if (duration === "days") {
+        const { data } = await api.post("/subscriptions/orders", {
+          planId: Number(planId),
+          duration
+        }, requestConfig);
+        if (!data?.order?.orderId || !data.order.keyId) {
+          throw new TypeError("Razorpay order response is invalid");
+        }
+        await loadRazorpayCheckout();
+        const checkout = new window.Razorpay({
+          key: data.order.keyId,
+          order_id: data.order.orderId,
+          amount: data.order.amount,
+          currency: data.order.currency,
+          name: "Sri Golds",
+          description: `${data.order.planName} subscription`,
+          prefill: data.order.prefill,
+          theme: { color: "#00796B" },
+          handler: async (paymentResponse) => {
+            try {
+              const { data: verification } = await api.post(
+                "/subscriptions/verify",
+                paymentResponse,
+                requestConfig
+              );
+              toast.success("Subscription payment completed.");
+              await onPaymentComplete?.({ ...verification.payment, oneTimePayment: true });
+            } catch (error) {
+              console.error("Failed to verify subscription payment:", error);
+              toast.error(error.response?.data?.message || "Could not verify the subscription payment.");
+            } finally {
+              setSubmitting(false);
+            }
+          },
+          modal: { ondismiss: () => setSubmitting(false) }
+        });
+        checkout.on("payment.failed", (paymentError) => {
+          toast.error(paymentError.error?.description || "Razorpay payment failed. You can try again.");
+          setSubmitting(false);
+        });
+        checkout.open();
+        return;
+      }
+
       const { data } = await api.post("/subscriptions/recurring", {
         planId: Number(planId),
         duration
@@ -172,7 +219,14 @@ export default function SubscriptionCheckoutModal({
             <>
               <label className="block text-xs font-semibold text-slate-600">
                 Plan
-                <CustomSelect required value={planId} onChange={(event) => setPlanId(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800">
+                <CustomSelect required value={planId} onChange={(event) => {
+                  const nextPlanId = event.target.value;
+                  const nextPlan = plans.find((plan) => String(plan.id) === nextPlanId);
+                  setPlanId(nextPlanId);
+                  if (duration === "days" && !(Number(nextPlan?.duration_days) > 0 && Number(nextPlan?.days_price) > 0)) {
+                    setDuration("monthly");
+                  }
+                }} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800">
                   {plans.map((plan) => (
                     <option key={plan.id} value={plan.id}>{plan.plan_name}</option>
                   ))}
@@ -185,18 +239,21 @@ export default function SubscriptionCheckoutModal({
                   <option value="quarterly">Quarterly</option>
                   <option value="half_yearly">Half-yearly</option>
                   <option value="yearly">Yearly</option>
+                  {hasDayDuration && <option value="days">{selectedPlan.duration_days} days</option>}
                 </CustomSelect>
               </label>
               <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
-                <p className="text-xs font-semibold text-emerald-800">Recurring charge</p>
+                <p className="text-xs font-semibold text-emerald-800">{duration === "days" ? "One-time charge" : "Recurring charge"}</p>
                 <p className="mt-1 text-2xl font-black text-emerald-950">{formatAmount(price)}</p>
               </div>
               <p className="text-xs leading-relaxed text-slate-500">
-                {formattedTrialEndDate
-                  ? `Your current free trial ends ${formattedTrialEndDate}. The first recurring charge starts after your trial.`
-                  : selectedPlan.free_trial_days > 0
-                    ? `This plan includes ${selectedPlan.free_trial_days} free trial days for eligible new subscriptions.`
-                    : "The first recurring charge starts when your subscription is authorized."} After that, this plan auto-renews for the selected billing period until you cancel.
+                {duration === "days"
+                  ? `This is a one-time ${selectedPlan.duration_days}-day term and will not auto-renew.${formattedTrialEndDate ? ` Your current free trial ends ${formattedTrialEndDate}; the term starts after it.` : ""}`
+                  : `${formattedTrialEndDate
+                    ? `Your current free trial ends ${formattedTrialEndDate}. The first recurring charge starts after your trial.`
+                    : selectedPlan.free_trial_days > 0
+                      ? `This plan includes ${selectedPlan.free_trial_days} free trial days for eligible new subscriptions.`
+                      : "The first recurring charge starts when your subscription is authorized."} After that, this plan auto-renews for the selected billing period until you cancel.`}
               </p>
             </>
           )}
@@ -204,7 +261,7 @@ export default function SubscriptionCheckoutModal({
             <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700">Cancel</button>
             <button type="submit" disabled={loadingPlans || !plans.length || !selectedPlan || submitting} className="inline-flex items-center gap-2 rounded-xl bg-[#00796B] px-4 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
               {submitting && <LoaderCircle size={16} className="animate-spin" />}
-              {submitting ? "Processing…" : "Continue to secure billing"}
+              {submitting ? "Processing…" : duration === "days" ? "Continue to checkout" : "Continue to secure billing"}
             </button>
           </div>
         </form>

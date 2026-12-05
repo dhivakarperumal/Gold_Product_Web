@@ -20,13 +20,6 @@ import useGoldRates from "../../PrivateRouter/useGoldRates";
 import { formatCurrency } from "../../utils/currency";
 
 const GOLD_SHOP = "Sri Gold";
-const GOLD_PURITY_LABELS = {
-  "999": "24K / 999",
-  "916": "22K / 916",
-  "833": "20K / 833",
-  "750": "18K / 750",
-  "585": "14K / 585"
-};
 
 function getPurityOptions(metalType, rateSet) {
   const type = String(metalType || "").toLowerCase();
@@ -35,8 +28,7 @@ function getPurityOptions(metalType, rateSet) {
   ) || [];
   const formattedPurities = activeRates
     .map((rate) => String(rate.purity || "").trim())
-    .filter(Boolean)
-    .map((purity) => GOLD_PURITY_LABELS[purity] || purity);
+    .filter(Boolean);
   return [...new Set(formattedPurities)];
 }
 
@@ -157,6 +149,7 @@ const AddProducts = () => {
   const [categories, setCategories] = useState([]);
   const [metals, setMetals] = useState([]);
   const [formData, setFormData] = useState(EMPTY_PRODUCT);
+  const [hallmarkStatus, setHallmarkStatus] = useState("No");
   const [originalPurity, setOriginalPurity] = useState(null);
   const [originalMetalType, setOriginalMetalType] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -188,6 +181,7 @@ const AddProducts = () => {
           const product = productResponse.data;
           setOriginalPurity(product.purity || "");
           setOriginalMetalType(product.metal_type || "");
+          setHallmarkStatus(String(product.huid || "").trim() ? "Yes" : "No");
           setFormData({
             ...EMPTY_PRODUCT,
             ...product,
@@ -316,6 +310,13 @@ const AddProducts = () => {
   const handleChange = (event) => {
     const { name, value, type, checked } = event.target;
     const nextValue = type === "checkbox" ? checked : value;
+    if (name === "hallmark_status") {
+      setHallmarkStatus(value);
+      if (value === "No") {
+        setFormData((current) => ({ ...current, huid: "" }));
+      }
+      return;
+    }
     setFormData((current) => {
       if (name === "category") {
         const category = categories.find((item) => item.name === value);
@@ -550,7 +551,10 @@ const AddProducts = () => {
               <Field label="Stone Weight (g)" name="stone_weight" type="number" min="0" step="0.001" value={formData.stone_weight} onChange={handleChange} placeholder="0" />
               <Field label="Stone Charges (₹)" name="stone_charges" type="number" min="0" step="0.01" value={formData.stone_charges} onChange={handleChange} placeholder="0" />
               <SelectField label="Stone Type" name="stone_type" value={formData.stone_type} onChange={handleChange} options={["None", "Diamond", "Ruby", "Other"]} />
-              <Field label="Hallmark / HUID" name="huid" value={formData.huid} onChange={handleChange} placeholder="Verified HUID" />
+              <SelectField label="Hallmark / HUID" name="hallmark_status" value={hallmarkStatus} onChange={handleChange} options={["No", "Yes"]} />
+              {hallmarkStatus === "Yes" && (
+                <Field label="HUID Number" name="huid" value={formData.huid} onChange={handleChange} placeholder="Enter verified HUID" required />
+              )}
             </div>
             {activeRateSet && (
               <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900">

@@ -63,18 +63,17 @@ function calculateProductPricing(product, ratePerGram) {
 
 function rateForProduct(rates, purity, metalType) {
   const normalize = (value) => String(value || '').trim().toLowerCase();
+  const karatPurities = { '24k': '999', '22k': '916', '20k': '833', '18k': '750', '14k': '585' };
   const metal = normalize(metalType);
   const text = normalize(purity);
-  const digits = text.match(/\d{3}/)?.[0] || ({
-    '24k': '999',
-    '22k': '916',
-    '20k': '833',
-    '18k': '750',
-    '14k': '585'
-  })[text.match(/\d{2}k/)?.[0]];
+  const digits = text.match(/\d{3}/)?.[0] || karatPurities[text.match(/\d{2}k/)?.[0]];
   const normalizedPurity = digits || text;
-  const matchesPurity = (rate) => normalize(rate.purity) === text
-    || (digits && (normalize(rate.purity).match(/\d{3}/)?.[0] || normalize(rate.purity)) === normalizedPurity);
+  const matchesPurity = (rate) => {
+    const ratePurity = normalize(rate.purity);
+    const rateDigits = ratePurity.match(/\d{3}/)?.[0] || karatPurities[ratePurity];
+    return ratePurity === text
+      || (digits && (rateDigits || ratePurity) === normalizedPurity);
+  };
   const exactRate = rates.find((rate) => normalize(rate.metal_type) === metal && matchesPurity(rate));
   if (exactRate) return exactRate;
 

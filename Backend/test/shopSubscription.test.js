@@ -27,3 +27,16 @@ test('starts the paid term immediately when no active trial remains', () => {
     }
   );
 });
+
+test('calculates a custom day term after any remaining trial', () => {
+  assert.deepEqual(
+    calculatePaidSubscriptionPeriod('2026-11-25', '2026-11-26', 'days', 15),
+    {
+      startDate: '2026-11-27',
+      endDate: '2026-12-12',
+      trialDays: 2,
+      trialStartDate: '2026-11-25',
+      trialEndDate: '2026-11-26'
+    }
+  );
+});

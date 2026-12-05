@@ -66,6 +66,7 @@ function validRequest(extra = {}) {
 test('daily rate create and edit use authenticated users.user_id for audit values', async () => {
   const actors = [];
   await withControllerMocks({
+    getConfiguredRateSpecs: async () => goldRateModule.RATE_SPECS,
     createRateBatch: async (batch, actorUserId) => {
       actors.push(actorUserId);
       return { id: 1 };

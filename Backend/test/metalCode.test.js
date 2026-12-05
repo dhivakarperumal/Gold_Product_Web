@@ -35,6 +35,10 @@ test('metal creation stores and returns the generated metal code', async (contex
   const created = await createMetal({
     name: 'Gold',
     purity: '22K',
+    purityOptions: [
+      { purity: '22K', price: 6500 },
+      { purity: '24K', price: 7100 }
+    ],
     description: '',
     image: null,
     status: 'Active',
@@ -43,5 +47,9 @@ test('metal creation stores and returns the generated metal code', async (contex
   });
 
   assert.equal(insertedValues[0][0], 'SR-MET-001');
+  assert.deepEqual(JSON.parse(insertedValues[0][3]), [
+    { purity: '22K', price: 6500 },
+    { purity: '24K', price: 7100 }
+  ]);
   assert.equal(created.metal_code, 'SR-MET-001');
 });
