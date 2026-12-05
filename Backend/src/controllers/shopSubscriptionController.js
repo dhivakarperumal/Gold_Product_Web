@@ -16,7 +16,7 @@ const {
 } = require('../services/razorpayClient');
 const crypto = require('node:crypto');
 
-const ORDER_DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly', 'days']);
+const ORDER_DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly', 'days', 'lifetime']);
 const RECURRING_DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly']);
 
 function handleSubscriptionError(error, res, next) {

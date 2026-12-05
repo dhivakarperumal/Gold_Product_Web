@@ -25,7 +25,7 @@ const {
 } = require('../middleware/goldShopDocumentUpload');
 
 const SHOP_STATUSES = new Set(['active', 'inactive', 'pending', 'suspended']);
-const DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly', 'days']);
+const DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly', 'days', 'lifetime']);
 const PAYMENT_METHODS = new Map([
   ['upi', 'UPI'],
   ['cash', 'Cash']
@@ -121,14 +121,14 @@ function validateSubscription(body) {
   if (!DATE_PATTERN.test(startDate) || !isValidDate(startDate)) {
     return { error: 'Enter a valid subscription start date' };
   }
-  if (endDate && (!DATE_PATTERN.test(endDate) || !isValidDate(endDate))) {
+  if (duration !== 'lifetime' && endDate && (!DATE_PATTERN.test(endDate) || !isValidDate(endDate))) {
     return { error: 'Enter a valid subscription end date' };
   }
-  if (endDate && endDate <= startDate) {
+  if (duration !== 'lifetime' && endDate && endDate <= startDate) {
     return { error: 'Subscription end date must be after its start date' };
   }
   const subscription = { plan_id: planId, duration, start_date: startDate };
-  if (endDate) subscription.end_date = endDate;
+  if (duration !== 'lifetime' && endDate) subscription.end_date = endDate;
   return { subscription };
 }
 

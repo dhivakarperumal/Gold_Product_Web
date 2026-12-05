@@ -48,6 +48,7 @@ test('calculates subscription expiry with month-end clamping', () => {
   assert.equal(calculateEndDate('2023-11-30', 'quarterly'), '2024-02-29');
   assert.equal(calculateEndDate('2024-02-29', 'yearly'), '2025-02-28');
   assert.equal(calculateEndDate('2024-02-29', 'days', 15), '2024-03-15');
+  assert.equal(calculateEndDate('2024-02-29', 'lifetime'), null);
 });
 
 test('rejects invalid subscription dates without throwing', () => {
@@ -56,6 +57,14 @@ test('rejects invalid subscription dates without throwing', () => {
   assert.equal(isValidDate('9999-99-99'), false);
   assert.equal(validateSubscription({ planId: 1, duration: 'monthly', startDate: '9999-99-99' }).error,
     'Enter a valid subscription start date');
+  const lifetime = validateSubscription({
+    planId: 1,
+    duration: 'lifetime',
+    startDate: '2024-02-29',
+    endDate: 'not-used'
+  });
+  assert.equal(lifetime.error, undefined);
+  assert.equal(lifetime.subscription.end_date, undefined);
 });
 
 test('calculates the trial period and account status from assigned trial days', () => {
@@ -192,6 +201,25 @@ test('keeps shops and admin accounts active during their unpaid trial dates', as
   }
 });
 
+test('excludes lifetime subscriptions from automatic expiry and account deactivation', async () => {
+  const originalExecute = pool.execute;
+  const queries = [];
+  pool.execute = async (sql) => {
+    queries.push(String(sql).replace(/\s+/g, ' '));
+    return [[], []];
+  };
+
+  try {
+    await expireSubscriptions();
+    const expiryUpdate = queries.find((sql) => sql.includes("SET subscription_status = 'expired'"));
+    assert.match(expiryUpdate, /is_lifetime = 0/);
+    assert.ok(queries.some((sql) => sql.includes("(sub.is_lifetime = 1 AND sub.payment_status = 'paid')")));
+    assert.ok(queries.some((sql) => sql.includes("(active_sub.is_lifetime = 1 AND active_sub.payment_status = 'paid')")));
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
 test('uses the database plan price for the selected duration', () => {
   assert.equal(getPlanPrice({
     plan_name: 'Standard',
@@ -207,6 +235,42 @@ test('uses the database plan price for the selected duration', () => {
   }, 'days'), 75);
   assert.throws(() => getPlanPrice({ plan_name: 'Day Plan', days_price: 75 }, 'days'), /duration is not configured/);
   assert.throws(() => getPlanPrice({ plan_name: 'Basic', monthly_price: 0 }, 'monthly'), /not configured/);
+  assert.equal(getPlanPrice({
+    plan_name: 'Lifetime Plan',
+    plan_type: 'lifetime',
+    lifetime_price: '25000.00'
+  }, 'lifetime'), 25000);
+  assert.throws(() => getPlanPrice({
+    plan_name: 'Lifetime Plan',
+    plan_type: 'lifetime',
+    lifetime_price: '25000.00'
+  }, 'monthly'), /lifetime duration/);
+});
+
+test('active Lifetime Plans never expire by date and block suspended or inactive access', () => {
+  const lifetime = {
+    plan_name: 'Lifetime Plan',
+    plan_type: 'lifetime',
+    duration: 'lifetime',
+    is_lifetime: 1,
+    start_date: '2020-01-01',
+    end_date: null,
+    payment_status: 'paid',
+    subscription_status: 'active',
+    database_date: '2026-11-25'
+  };
+  const active = getSubscriptionAccountPlan(lifetime);
+  assert.equal(active.account_plan_type, 'live');
+  assert.equal(active.account_end_date, null);
+
+  assert.equal(getSubscriptionAccountPlan({
+    ...lifetime,
+    subscription_status: 'suspended'
+  }).account_plan_type, 'suspended');
+  assert.equal(getSubscriptionAccountPlan({
+    ...lifetime,
+    subscription_status: 'inactive'
+  }).account_plan_type, 'inactive');
 });
 
 test('uses the configured trial duration and amount for trial plans', () => {
@@ -646,10 +710,58 @@ test('stores a trial plan as its configured day-term subscription', async (conte
   assert.equal(subscriptionInsertValues[4], 99);
   assert.equal(subscriptionInsertValues[5], '2024-01-31');
   assert.equal(subscriptionInsertValues[6], '2024-02-14');
-  assert.equal(subscriptionInsertValues[7], 14);
-  assert.equal(subscriptionInsertValues[8], '2024-01-31');
-  assert.equal(subscriptionInsertValues[9], '2024-02-13');
-  assert.equal(subscriptionInsertValues[10], 'active');
+  assert.equal(subscriptionInsertValues[7], 0);
+  assert.equal(subscriptionInsertValues[8], 0);
+  assert.equal(subscriptionInsertValues[9], 14);
+  assert.equal(subscriptionInsertValues[10], '2024-01-31');
+  assert.equal(subscriptionInsertValues[11], '2024-02-13');
+  assert.equal(subscriptionInsertValues[12], 'active');
+});
+
+test('stores a Super Admin Lifetime subscription with a NULL expiry and no auto-renewal', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const originalExecute = pool.execute;
+  let subscriptionInsertValues;
+  pool.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    execute: async (sql, values = []) => {
+      if (sql.includes('SELECT id FROM gold_shops')) return [[{ id: 7 }], []];
+      if (sql.includes('FROM subscription_plans WHERE id')) {
+        return [[{
+          id: 2,
+          plan_name: 'Lifetime Plan',
+          plan_type: 'lifetime',
+          lifetime_price: '25000.00',
+          free_trial_days: 0
+        }], []];
+      }
+      if (sql.includes('INSERT INTO subscriptions')) {
+        subscriptionInsertValues = values;
+        return [{ insertId: 20 }, []];
+      }
+      return [{ affectedRows: 1, insertId: 21 }, []];
+    }
+  });
+  pool.execute = async () => [[], []];
+  context.after(() => {
+    pool.getConnection = originalGetConnection;
+    pool.execute = originalExecute;
+  });
+
+  await goldShopModule.addSubscription(7, {
+    plan_id: 2,
+    duration: 'lifetime',
+    start_date: '2024-01-31'
+  }, 4);
+
+  assert.equal(subscriptionInsertValues[2], 'lifetime');
+  assert.equal(subscriptionInsertValues[4], 25000);
+  assert.equal(subscriptionInsertValues[6], null);
+  assert.equal(subscriptionInsertValues[7], 1);
+  assert.equal(subscriptionInsertValues[8], 0);
 });
 
 test('allows an optional transaction reference and requires a supported method for manual payment confirmation', () => {
@@ -701,7 +813,7 @@ test('records payment verification metadata transactionally', async () => {
     execute: async (sql, values = []) => {
       connectionQueries.push({ sql: String(sql), values });
       if (sql.includes('SELECT id FROM gold_shops')) return [[{ id: 7 }], []];
-      if (sql.includes('SELECT id, payment_status, end_date')) {
+      if (sql.includes('AS is_unexpired')) {
         return [[{ id: 20, payment_status: 'pending', is_unexpired: 1 }], []];
       }
       if (sql.includes('SELECT id, subscription_id, payment_status, amount FROM payments')) {
@@ -735,7 +847,7 @@ test('records payment verification metadata transactionally', async () => {
     assert.deepEqual(paymentUpdate.values, [
       'UPI-VERIFIED-1', 'UPI', 3, 3, 'Matched against bank statement', 55
     ]);
-    assert.ok(connectionQueries.some(({ sql }) => sql.includes("UPDATE subscriptions SET payment_status = 'paid'")));
+    assert.ok(connectionQueries.some(({ sql }) => sql.includes("SET payment_status = 'paid'")));
     assert.ok(committed);
     assert.equal(rolledBack, false);
     assert.equal(shop.id, 7);
@@ -758,7 +870,7 @@ test('rejects repeated or duplicate payment verification without updating the su
     execute: async (sql) => {
       const query = String(sql);
       if (query.includes('SELECT id FROM gold_shops')) return [[{ id: 7 }], []];
-      if (query.includes('SELECT id, payment_status, end_date')) {
+      if (query.includes('AS is_unexpired')) {
         return [[{ id: 20, payment_status: 'paid', is_unexpired: 1 }], []];
       }
       if (query.includes('SELECT id, subscription_id, payment_status, amount FROM payments')) {
@@ -799,7 +911,7 @@ test('rolls back payment verification when the transaction reference is already 
       const query = String(sql);
       connectionQueries.push(query);
       if (query.includes('SELECT id FROM gold_shops')) return [[{ id: 7 }], []];
-      if (query.includes('SELECT id, payment_status, end_date')) {
+      if (query.includes('AS is_unexpired')) {
         return [[{ id: 20, payment_status: 'pending', is_unexpired: 1 }], []];
       }
       if (query.includes('SELECT id, subscription_id, payment_status, amount FROM payments')) {

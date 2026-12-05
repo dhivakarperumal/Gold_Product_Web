@@ -217,6 +217,7 @@ export default function PaymentManagement({ shopType = "all" }) {
   const [renewing, setRenewing] = useState(false);
   const selectedRenewPlan = plans.find((plan) => String(plan.id) === String(renewForm.planId));
   const isTrialRenewal = selectedRenewPlan?.plan_type === "trial";
+  const isLifetimeRenewal = selectedRenewPlan?.plan_type === "lifetime";
   const trialDays = Number(selectedRenewPlan?.trial_days);
   const hasTrialDays = Number.isSafeInteger(trialDays) && trialDays > 0;
   const trialEndDate = isTrialRenewal && hasTrialDays
@@ -227,7 +228,8 @@ export default function PaymentManagement({ shopType = "all" }) {
       ? Number(selectedRenewPlan.trial_amount)
       : Number(selectedRenewPlan[`${renewForm.duration}_price`])
     : NaN;
-  const hasRenewalAmount = Number.isFinite(renewalAmount) && renewalAmount >= 0;
+  const hasRenewalAmount = Number.isFinite(renewalAmount)
+    && (isTrialRenewal ? renewalAmount >= 0 : renewalAmount > 0);
 
   // Fetch Overview Cards
   const loadOverview = useCallback(async () => {
@@ -366,10 +368,12 @@ export default function PaymentManagement({ shopType = "all" }) {
     const selectedPlan = matchingPlan || plans[0];
     const duration = selectedPlan?.plan_type === "trial"
       ? "days"
-      : payment.subscriptionDuration === "days"
+      : selectedPlan?.plan_type === "lifetime"
+        ? "lifetime"
+        : payment.subscriptionDuration === "days"
         && !(Number(selectedPlan?.duration_days) > 0 && Number(selectedPlan?.days_price) > 0)
         ? "monthly"
-        : payment.subscriptionDuration || "monthly";
+        : payment.subscriptionDuration === "lifetime" ? "monthly" : payment.subscriptionDuration || "monthly";
     setRenewTarget(payment);
     setRenewForm({
       planId: String(selectedPlan?.id || ""),
@@ -386,6 +390,10 @@ export default function PaymentManagement({ shopType = "all" }) {
     }
     if (isTrialRenewal && (!hasTrialDays || !hasRenewalAmount || !trialEndDate)) {
       toast.error("The selected trial plan is missing a valid duration, amount, or start date.");
+      return;
+    }
+    if (!hasRenewalAmount) {
+      toast.error("The selected plan must have a valid price before renewal.");
       return;
     }
     setRenewing(true);
@@ -1038,7 +1046,7 @@ export default function PaymentManagement({ shopType = "all" }) {
                       <PaymentDetailField label="Subscription status" value={fullDetail.subscription.status} accent />
                       <PaymentDetailField
                         label="Subscription period"
-                        value={`${formatDate(fullDetail.subscription.startDate)} to ${formatDate(fullDetail.subscription.endDate)}`}
+                        value={`${formatDate(fullDetail.subscription.startDate)} to ${fullDetail.subscription.duration === "lifetime" ? "Lifetime / No Expiry" : formatDate(fullDetail.subscription.endDate)}`}
                       />
                     </PaymentDetailSection>
                   </div>
@@ -1183,7 +1191,11 @@ export default function PaymentManagement({ shopType = "all" }) {
                     const plan = plans.find((item) => String(item.id) === e.target.value);
                     const duration = plan?.plan_type === "trial"
                       ? "days"
-                      : current.duration === "days"
+                      : plan?.plan_type === "lifetime"
+                        ? "lifetime"
+                        : current.duration === "lifetime"
+                          ? "monthly"
+                          : current.duration === "days"
                         && !(Number(plan?.duration_days) > 0 && Number(plan?.days_price) > 0)
                         ? "monthly"
                         : current.duration;
@@ -1198,10 +1210,14 @@ export default function PaymentManagement({ shopType = "all" }) {
               </label>
 
               <label className="block font-semibold text-slate-700">
-                {isTrialRenewal ? "Trial duration" : "Billing period"}
+                {isLifetimeRenewal ? "Lifetime duration" : isTrialRenewal ? "Trial duration" : "Billing period"}
                 {isTrialRenewal ? (
                   <div className="mt-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-800">
                     {hasTrialDays ? `${trialDays} days` : "Trial duration not configured"}
+                  </div>
+                ) : isLifetimeRenewal ? (
+                  <div className="mt-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2.5 text-sm font-semibold text-violet-900">
+                    Lifetime · One-time payment · No expiry · Auto-renewal disabled
                   </div>
                 ) : (
                   <CustomSelect
@@ -1247,7 +1263,7 @@ export default function PaymentManagement({ shopType = "all" }) {
 
               <div className="rounded-xl border border-amber-100 bg-amber-50 p-4">
                 <p className="text-[10px] font-extrabold uppercase tracking-wide text-amber-700">
-                  {isTrialRenewal ? "Trial amount to pay" : "Amount to pay"}
+                  {isLifetimeRenewal ? "One-time lifetime payment" : isTrialRenewal ? "Trial amount to pay" : "Amount to pay"}
                 </p>
                 <p className="mt-1 text-2xl font-black text-amber-950">
                   {hasRenewalAmount ? formatCurrency(renewalAmount) : "Amount not configured"}
@@ -1260,7 +1276,7 @@ export default function PaymentManagement({ shopType = "all" }) {
                 </button>
                 <button
                   type="submit"
-                  disabled={renewing || !plans.length || (isTrialRenewal && (!hasTrialDays || !hasRenewalAmount || !trialEndDate))}
+                  disabled={renewing || !plans.length || !hasRenewalAmount || (isTrialRenewal && (!hasTrialDays || !trialEndDate))}
                   className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 font-bold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50"
                 >
                   {renewing && <RefreshCw className="h-4 w-4 animate-spin" />}

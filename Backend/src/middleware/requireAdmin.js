@@ -34,10 +34,15 @@ async function requireAdmin(req, res, next) {
     }
     if (user.role === 'admin') {
       const accountPlan = await getAccountPlanForOwner(user.user_id);
-      if (['expired', 'pending'].includes(accountPlan?.account_plan_type)) {
+      if (['expired', 'pending', 'suspended', 'inactive'].includes(accountPlan?.account_plan_type)) {
+        const isUnavailable = ['suspended', 'inactive'].includes(accountPlan.account_plan_type);
         return res.status(403).json({
-          code: accountPlan.account_plan_type === 'expired' ? 'TRIAL_EXPIRED' : 'SUBSCRIPTION_REQUIRED',
-          message: accountPlan.account_plan_type === 'expired'
+          code: isUnavailable
+            ? 'SUBSCRIPTION_INACTIVE'
+            : accountPlan.account_plan_type === 'expired' ? 'TRIAL_EXPIRED' : 'SUBSCRIPTION_REQUIRED',
+          message: isUnavailable
+            ? 'This subscription is suspended or inactive. Contact the Super Admin for assistance.'
+            : accountPlan.account_plan_type === 'expired'
             ? 'Your free trial has ended. Subscribe to continue using this shop account.'
             : 'A paid subscription is required to use this shop account.'
         });

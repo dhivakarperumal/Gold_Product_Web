@@ -312,7 +312,7 @@ export default function GoldShopDetails() {
                               <td className="p-4 font-bold text-stone-800">{item.plan_name}</td>
                               <td className="p-4 capitalize text-stone-600">{item.duration === "days" ? `${item.duration_days || "Custom"} days` : item.duration?.replaceAll("_", " ") || "—"}</td>
                               <td className="p-4 font-semibold text-stone-800">{formatAmount(item.amount)}</td>
-                              <td className="p-4 text-stone-600">{formatDate(item.start_date)} – {formatDate(item.end_date)}</td>
+                              <td className="p-4 text-stone-600">{formatDate(item.start_date)} – {Number(item.is_lifetime) === 1 || item.duration === "lifetime" ? "Lifetime / No Expiry" : formatDate(item.end_date)}</td>
                               <td className="p-4"><StatusBadge value={item.payment_status} /></td>
                               <td className="p-4"><StatusBadge value={item.subscription_status} /></td>
                             </tr>

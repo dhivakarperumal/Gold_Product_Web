@@ -53,6 +53,11 @@ const formatDate = (value) => {
     ? "—"
     : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 };
+const isLifetimeSubscription = (subscription) => Number(subscription?.is_lifetime) === 1
+  || String(subscription?.duration || "").toLowerCase() === "lifetime";
+const subscriptionExpiryLabel = (subscription) => isLifetimeSubscription(subscription)
+  ? "Lifetime / No Expiry"
+  : formatDate(subscription?.account_end_date ?? subscription?.end_date);
 
 const calculateTrialEndDate = (startDate, trialDays) => {
   if (!startDate || !Number.isSafeInteger(trialDays) || trialDays < 1) return "";
@@ -73,9 +78,9 @@ const getInitials = (value) =>
 const hasCurrentSubscription = (shop) => shop.subscription_is_current === true
   || Number(shop.subscription_is_current) === 1;
 const approvalStatus = (shop) => shop.approval_status || (shop.approved_at ? "approved" : "pending");
-const accountPlanTypeLabel = (shop) => shop.account_plan_type === "expired"
-  ? "Trial expired"
-  : shop.account_plan_type || "—";
+const accountPlanTypeLabel = (shop) => isLifetimeSubscription(shop)
+  ? shop.account_plan_type === "live" ? "Lifetime" : shop.account_plan_type || "Lifetime"
+  : shop.account_plan_type === "expired" ? "Trial expired" : shop.account_plan_type || "—";
 
 const formatAmount = formatCurrency;
 
@@ -231,7 +236,7 @@ function ShopDetails({ shop, loading, onConfirmPayment }) {
             <div><p className="text-xs text-stone-500">Plan</p><p className="mt-1 font-semibold">{shop.plan_name}</p></div>
             <div><p className="text-xs text-stone-500">Account type</p><p className="mt-1 font-semibold capitalize">{accountPlanTypeLabel(shop)}</p></div>
             <div><p className="text-xs text-stone-500">Duration / amount</p><p className="mt-1 font-semibold capitalize">{shop.duration === "days" ? `${shop.duration_days || "Custom"} days` : shop.duration} · {formatAmount(shop.subscription_amount)}</p></div>
-            <div><p className="text-xs text-stone-500">Period</p><p className="mt-1 font-semibold">{formatDate(shop.account_start_date)} – {formatDate(shop.account_end_date)}</p></div>
+            <div><p className="text-xs text-stone-500">Period</p><p className="mt-1 font-semibold">{formatDate(shop.account_start_date)} – {subscriptionExpiryLabel(shop)}</p></div>
             <div><p className="text-xs text-stone-500">Subscription status</p><div className="mt-1"><StatusBadge value={shop.subscription_status} /></div></div>
             <div><p className="text-xs text-stone-500">Payment status</p><div className="mt-1"><StatusBadge value={shop.payment_status} /></div></div>
           </div>
@@ -249,7 +254,7 @@ function ShopDetails({ shop, loading, onConfirmPayment }) {
                   <td className="p-3 font-semibold">{item.plan_name}</td>
                   <td className="p-3 capitalize">{item.duration === "days" ? `${item.duration_days || "Custom"} days` : item.duration}</td>
                   <td className="p-3">{formatAmount(item.amount)}</td>
-                  <td className="p-3">{formatDate(item.start_date)} – {formatDate(item.end_date)}</td>
+                  <td className="p-3">{formatDate(item.start_date)} – {subscriptionExpiryLabel(item)}</td>
                   <td className="p-3"><StatusBadge value={item.payment_status} /></td>
                   <td className="p-3"><StatusBadge value={item.subscription_status} /></td>
                 </tr>
@@ -363,7 +368,9 @@ export default function AllGoldsShop() {
           return {
             ...current,
             planId,
-            duration: plan?.plan_type === "trial" ? "days" : current.duration
+            duration: plan?.plan_type === "trial"
+              ? "days"
+              : plan?.plan_type === "lifetime" ? "lifetime" : current.duration
           };
         });
       })
@@ -681,6 +688,10 @@ export default function AllGoldsShop() {
       toast.error("The selected trial plan is missing a valid duration, amount, or start date.");
       return;
     }
+    if (isLifetimePlan && !hasSubscriptionPrice) {
+      toast.error("The selected Lifetime Plan must have a positive one-time price.");
+      return;
+    }
     setSubmitting(true);
     try {
       const { data } = await api.post(`/super-admin/gold-shops/${selectedShop.id}/subscription`, {
@@ -701,6 +712,7 @@ export default function AllGoldsShop() {
 
   const selectedPlan = plans.find((plan) => String(plan.id) === String(subscriptionForm.planId));
   const isTrialPlan = selectedPlan?.plan_type === "trial";
+  const isLifetimePlan = selectedPlan?.plan_type === "lifetime";
   const trialDays = Number(selectedPlan?.trial_days);
   const hasTrialDays = Number.isSafeInteger(trialDays) && trialDays > 0;
   const trialEndDate = isTrialPlan && hasTrialDays
@@ -711,7 +723,8 @@ export default function AllGoldsShop() {
       ? Number(selectedPlan.trial_amount)
       : Number(selectedPlan[subscriptionForm.duration === "days" ? "days_price" : `${subscriptionForm.duration}_price`] || 0)
     : 0;
-  const hasSubscriptionPrice = Number.isFinite(subscriptionPrice) && subscriptionPrice >= 0;
+  const hasSubscriptionPrice = Number.isFinite(subscriptionPrice)
+    && (isTrialPlan ? subscriptionPrice >= 0 : subscriptionPrice > 0);
   const hasDayDuration = Number(selectedPlan?.duration_days) > 0 && Number(selectedPlan?.days_price) > 0;
   const hasFilters = Boolean(search.trim()) || statusFilter !== "all" || planFilter !== "all";
   const firstVisibleShop = shops.length ? (page - 1) * PAGE_SIZE + 1 : 0;
@@ -882,7 +895,7 @@ export default function AllGoldsShop() {
                   <div className="rounded-xl border border-slate-100 bg-white/80 p-3"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Account type</dt><dd className="mt-1 truncate font-semibold capitalize text-slate-700">{accountPlanTypeLabel(shop)}</dd></div>
                   <div className="rounded-xl border border-slate-100 bg-white/80 p-3"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Payment</dt><dd className="mt-1"><StatusBadge value={shop.payment_status || "unpaid"} /></dd></div>
                   <div className="rounded-xl border border-slate-100 bg-white/80 p-3"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Start</dt><dd className="mt-1 font-semibold text-slate-700">{formatDate(shop.account_start_date)}</dd></div>
-                  <div className="rounded-xl border border-slate-100 bg-white/80 p-3"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Expiry</dt><dd className="mt-1 font-semibold text-slate-700">{formatDate(shop.account_end_date)}</dd></div>
+                  <div className="rounded-xl border border-slate-100 bg-white/80 p-3"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Expiry</dt><dd className="mt-1 font-semibold text-slate-700">{subscriptionExpiryLabel(shop)}</dd></div>
                 </dl>
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                   {isPendingApproval && (
@@ -963,7 +976,7 @@ export default function AllGoldsShop() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-4"><p className="whitespace-nowrap font-semibold text-slate-700">{shop.plan_name || "No plan"}</p><p className="mt-1 whitespace-nowrap text-xs text-slate-500">Start: {formatDate(shop.account_start_date)}</p><p className="whitespace-nowrap text-xs text-slate-500">Expiry: {formatDate(shop.account_end_date)}</p></td>
+                      <td className="px-4 py-4"><p className="whitespace-nowrap font-semibold text-slate-700">{shop.plan_name || "No plan"}</p><p className="mt-1 whitespace-nowrap text-xs text-slate-500">Start: {formatDate(shop.account_start_date)}</p><p className="whitespace-nowrap text-xs text-slate-500">Expiry: {subscriptionExpiryLabel(shop)}</p></td>
                       <td className="px-4 py-4">
                         {canVerifyPayment ? (
                           <button
@@ -1068,7 +1081,7 @@ export default function AllGoldsShop() {
                 <div><dt className="text-xs font-semibold text-slate-500">Plan</dt><dd className="mt-1 font-semibold text-slate-800">{paymentVerification.shop.plan_name || "—"}</dd></div>
                 <div><dt className="text-xs font-semibold text-slate-500">Duration</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{paymentVerification.shop.duration === "days" ? `${paymentVerification.shop.duration_days || "Custom"} days` : paymentVerification.shop.duration || "—"}</dd></div>
                 <div><dt className="text-xs font-semibold text-slate-500">Start date</dt><dd className="mt-1 font-semibold text-slate-800">{formatDate(paymentVerification.shop.account_start_date || paymentVerification.shop.start_date)}</dd></div>
-                <div><dt className="text-xs font-semibold text-slate-500">End date</dt><dd className="mt-1 font-semibold text-slate-800">{formatDate(paymentVerification.shop.account_end_date || paymentVerification.shop.end_date)}</dd></div>
+                <div><dt className="text-xs font-semibold text-slate-500">End date</dt><dd className="mt-1 font-semibold text-slate-800">{subscriptionExpiryLabel(paymentVerification.shop)}</dd></div>
               </dl>
             </section>
             <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -1154,7 +1167,7 @@ export default function AllGoldsShop() {
                   <div><dt className="text-xs font-semibold text-slate-500">Account type</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{accountPlanTypeLabel(pendingApproval)}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-500">Duration / amount</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{pendingApproval.duration || "—"} · {formatAmount(pendingApproval.subscription_amount)}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-500">Start date</dt><dd className="mt-1 font-semibold text-slate-800">{formatDate(pendingApproval.account_start_date)}</dd></div>
-                  <div><dt className="text-xs font-semibold text-slate-500">Expiry</dt><dd className="mt-1 font-semibold text-slate-800">{formatDate(pendingApproval.account_end_date)}</dd></div>
+                  <div><dt className="text-xs font-semibold text-slate-500">Expiry</dt><dd className="mt-1 font-semibold text-slate-800">{subscriptionExpiryLabel(pendingApproval)}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-500">Subscription status</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{pendingApproval.subscription_status || "—"}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-500">Payment status</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{pendingApproval.payment_status || "—"}</dd></div>
                 </dl>
@@ -1311,7 +1324,7 @@ export default function AllGoldsShop() {
           footer={(
             <>
               <button type="button" onClick={() => setModal(null)} className="rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-semibold">Cancel</button>
-              <button type="submit" form="shop-subscription-form" disabled={submitting || !plans.length || (isTrialPlan && (!hasTrialDays || !trialEndDate || !hasSubscriptionPrice))} className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
+              <button type="submit" form="shop-subscription-form" disabled={submitting || !plans.length || (isTrialPlan && (!hasTrialDays || !trialEndDate || !hasSubscriptionPrice)) || (isLifetimePlan && !hasSubscriptionPrice)} className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
                 {submitting && <LoaderCircle size={16} className="animate-spin" />} {subscriptionIntent === "buy" ? "Buy Plan" : "Save Subscription"}
               </button>
             </>
@@ -1329,7 +1342,11 @@ export default function AllGoldsShop() {
                 const plan = plans.find((item) => String(item.id) === event.target.value);
                 const duration = plan?.plan_type === "trial"
                   ? "days"
-                  : current.duration === "days"
+                  : plan?.plan_type === "lifetime"
+                    ? "lifetime"
+                    : current.duration === "lifetime"
+                      ? "monthly"
+                      : current.duration === "days"
                     && !(Number(plan?.duration_days) > 0 && Number(plan?.days_price) > 0)
                     ? "monthly"
                     : current.duration;
@@ -1339,10 +1356,14 @@ export default function AllGoldsShop() {
               </CustomSelect>
             </label>
             <label className="block text-xs font-semibold uppercase tracking-wide text-stone-600">
-              {isTrialPlan ? "Trial duration" : "Duration"}
+              {isLifetimePlan ? "Lifetime duration" : isTrialPlan ? "Trial duration" : "Duration"}
               {isTrialPlan ? (
                 <div className="mt-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-sm normal-case text-stone-800">
                   {hasTrialDays ? `${trialDays} days` : "Trial duration not configured"}
+                </div>
+              ) : isLifetimePlan ? (
+                <div className="mt-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-sm font-semibold normal-case text-violet-900">
+                  Lifetime · One-time payment · No expiry · Auto-renewal disabled
                 </div>
               ) : (
                 <CustomSelect className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case" value={subscriptionForm.duration} onChange={(event) => setSubscriptionForm((current) => ({ ...current, duration: event.target.value }))}>
@@ -1368,7 +1389,7 @@ export default function AllGoldsShop() {
             )}
             <div className="rounded-xl bg-amber-50 p-3">
               <p className="text-xs font-semibold uppercase tracking-wide text-stone-600">
-                {isTrialPlan ? "Trial amount to pay" : "Price from plan"}
+                {isLifetimePlan ? "One-time lifetime price" : isTrialPlan ? "Trial amount to pay" : "Price from plan"}
               </p>
               <p className="mt-1 text-lg font-bold text-amber-900">
                 {hasSubscriptionPrice ? formatAmount(subscriptionPrice) : "Amount not configured"}

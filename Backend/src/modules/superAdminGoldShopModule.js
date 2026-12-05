@@ -19,7 +19,8 @@ const PRICE_COLUMNS = {
   quarterly: 'quarterly_price',
   half_yearly: 'half_yearly_price',
   yearly: 'yearly_price',
-  days: 'days_price'
+  days: 'days_price',
+  lifetime: 'lifetime_price'
 };
 let expiryCheckPromise = null;
 let subscriptionExpiryTimer = null;
@@ -46,6 +47,7 @@ class GoldShopError extends Error {
 function calculateEndDate(startDate, duration, durationDays = null) {
   const parts = dateParts(startDate);
   if (!parts) throw new GoldShopError(400, 'Subscription start date is invalid');
+  if (duration === 'lifetime') return null;
   const [year, month, day] = parts;
   const start = new Date(Date.UTC(year, month - 1, day));
   if (duration === 'days') {
@@ -80,6 +82,13 @@ function getPlanPrice(plan, duration) {
       throw new GoldShopError(409, `The ${plan.plan_name} trial amount is not configured`);
     }
     return trialAmount;
+  }
+
+  if (plan.plan_type === 'lifetime' && duration !== 'lifetime') {
+    throw new GoldShopError(400, 'Lifetime plans must use the lifetime duration');
+  }
+  if (duration === 'lifetime' && plan.plan_type !== 'lifetime') {
+    throw new GoldShopError(400, 'Only Lifetime plans can use the lifetime duration');
   }
 
   const column = PRICE_COLUMNS[duration];
@@ -349,16 +358,18 @@ async function initializeSuperAdminGoldShopModule() {
       id INT UNSIGNED NOT NULL AUTO_INCREMENT,
       gold_shop_id INT UNSIGNED NOT NULL,
       plan_id INT UNSIGNED NOT NULL,
-      duration ENUM('monthly', 'quarterly', 'half_yearly', 'yearly', 'days') NOT NULL,
+      duration ENUM('monthly', 'quarterly', 'half_yearly', 'yearly', 'days', 'lifetime') NOT NULL,
       duration_days INT UNSIGNED NULL,
       amount DECIMAL(10, 2) NOT NULL,
       start_date DATE NOT NULL,
-      end_date DATE NOT NULL,
+      end_date DATE NULL,
+      is_lifetime TINYINT(1) NOT NULL DEFAULT 0,
+      auto_renewal TINYINT(1) NOT NULL DEFAULT 0,
       trial_days INT UNSIGNED NOT NULL DEFAULT 0,
       trial_start_date DATE NULL,
       trial_end_date DATE NULL,
       payment_status ENUM('paid', 'pending', 'unpaid') NOT NULL DEFAULT 'pending',
-      subscription_status ENUM('active', 'pending', 'expired', 'suspended') NOT NULL DEFAULT 'pending',
+      subscription_status ENUM('active', 'pending', 'expired', 'suspended', 'inactive') NOT NULL DEFAULT 'pending',
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       created_by INT UNSIGNED NULL,
@@ -376,19 +387,50 @@ async function initializeSuperAdminGoldShopModule() {
   const [subscriptionColumns] = await pool.execute(
     `SELECT COLUMN_NAME FROM information_schema.COLUMNS
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'subscriptions'
-       AND COLUMN_NAME IN ('trial_days', 'trial_start_date', 'trial_end_date', 'duration_days')`
+       AND COLUMN_NAME IN ('trial_days', 'trial_start_date', 'trial_end_date', 'duration_days', 'is_lifetime', 'auto_renewal')`
   );
   const existingSubscriptionColumns = new Set(subscriptionColumns.map((column) => column.COLUMN_NAME));
   for (const [column, definition] of [
     ['trial_days', 'INT UNSIGNED NOT NULL DEFAULT 0'],
     ['trial_start_date', 'DATE NULL'],
     ['trial_end_date', 'DATE NULL'],
-    ['duration_days', 'INT UNSIGNED NULL']
+    ['duration_days', 'INT UNSIGNED NULL'],
+    ['is_lifetime', 'TINYINT(1) NOT NULL DEFAULT 0'],
+    ['auto_renewal', 'TINYINT(1) NOT NULL DEFAULT 0']
   ]) {
     if (!existingSubscriptionColumns.has(column)) {
       await pool.query(`ALTER TABLE subscriptions ADD COLUMN ${column} ${definition}`);
     }
   }
+  const [subscriptionDurationColumns] = await pool.execute(
+    "SHOW COLUMNS FROM subscriptions LIKE 'duration'"
+  );
+  if (subscriptionDurationColumns.length
+    && !String(subscriptionDurationColumns[0].Type || '').includes('lifetime')) {
+    await pool.query(
+      "ALTER TABLE subscriptions MODIFY COLUMN duration ENUM('monthly','quarterly','half_yearly','yearly','days','lifetime') NOT NULL"
+    );
+  }
+  const [subscriptionEndDateColumns] = await pool.execute(
+    "SHOW COLUMNS FROM subscriptions LIKE 'end_date'"
+  );
+  if (subscriptionEndDateColumns.length && subscriptionEndDateColumns[0].Null !== 'YES') {
+    await pool.query('ALTER TABLE subscriptions MODIFY COLUMN end_date DATE NULL');
+  }
+  const [subscriptionStatusColumns] = await pool.execute(
+    "SHOW COLUMNS FROM subscriptions LIKE 'subscription_status'"
+  );
+  if (subscriptionStatusColumns.length
+    && !String(subscriptionStatusColumns[0].Type || '').includes('inactive')) {
+    await pool.query(
+      "ALTER TABLE subscriptions MODIFY COLUMN subscription_status ENUM('active','pending','expired','suspended','inactive') NOT NULL DEFAULT 'pending'"
+    );
+  }
+  await pool.execute(
+    `UPDATE subscriptions
+     SET is_lifetime = 1, auto_renewal = 0, end_date = NULL
+     WHERE duration = 'lifetime'`
+  );
   await pool.query(`
     CREATE TABLE IF NOT EXISTS payments (
       id INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -469,7 +511,7 @@ async function initializeSuperAdminGoldShopModule() {
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
       gold_shop_id INT UNSIGNED NOT NULL,
       plan_id INT UNSIGNED NOT NULL,
-      duration ENUM('monthly', 'quarterly', 'half_yearly', 'yearly', 'days') NOT NULL,
+      duration ENUM('monthly', 'quarterly', 'half_yearly', 'yearly', 'days', 'lifetime') NOT NULL,
       duration_days INT UNSIGNED NULL,
       amount DECIMAL(10, 2) NOT NULL,
       razorpay_order_id VARCHAR(64) NOT NULL,
@@ -490,9 +532,9 @@ async function initializeSuperAdminGoldShopModule() {
   const [orderDurationColumns] = await pool.execute(
     "SHOW COLUMNS FROM gold_shop_subscription_orders LIKE 'duration'"
   );
-  if (orderDurationColumns.length && !String(orderDurationColumns[0].Type || '').includes('days')) {
+  if (orderDurationColumns.length && !String(orderDurationColumns[0].Type || '').includes('lifetime')) {
     await pool.query(
-      "ALTER TABLE gold_shop_subscription_orders MODIFY COLUMN duration ENUM('monthly','quarterly','half_yearly','yearly','days') NOT NULL"
+      "ALTER TABLE gold_shop_subscription_orders MODIFY COLUMN duration ENUM('monthly','quarterly','half_yearly','yearly','days','lifetime') NOT NULL"
     );
   }
   const [orderColumns] = await pool.execute(
@@ -620,6 +662,7 @@ async function expireSubscriptions() {
            sub.subscription_status = 'active'
        WHERE sp.plan_type = 'trial' AND sub.duration = 'days'
          AND sub.duration_days > 0 AND sub.trial_days = 0
+         AND sub.is_lifetime = 0
          AND sub.subscription_status IN ('active', 'pending')
          AND sub.end_date > CURRENT_DATE()`
     );
@@ -627,13 +670,15 @@ async function expireSubscriptions() {
       `INSERT INTO gold_shop_activity_logs (gold_shop_id, actor_id, action, details)
        SELECT gold_shop_id, NULL, 'subscription.expired', JSON_OBJECT('subscription_id', id)
        FROM subscriptions
-       WHERE subscription_status IN ('active', 'pending', 'suspended')
+        WHERE is_lifetime = 0
+          AND subscription_status IN ('active', 'pending', 'suspended')
          AND end_date <= CURRENT_DATE()`
     );
     await pool.execute(
       `UPDATE subscriptions
        SET subscription_status = 'expired'
-       WHERE subscription_status IN ('active', 'pending', 'suspended')
+      WHERE is_lifetime = 0
+        AND subscription_status IN ('active', 'pending', 'suspended')
          AND end_date <= CURRENT_DATE()`
     );
     await pool.execute(
@@ -645,8 +690,9 @@ async function expireSubscriptions() {
            SELECT 1 FROM subscriptions sub
          WHERE sub.gold_shop_id = s.id AND sub.subscription_status = 'active'
            AND (
-             (sub.payment_status = 'paid' AND sub.end_date > CURRENT_DATE())
-             OR (sub.trial_days > 0 AND sub.payment_status IN ('pending', 'unpaid')
+               (sub.is_lifetime = 1 AND sub.payment_status = 'paid')
+               OR (sub.is_lifetime = 0 AND sub.payment_status = 'paid' AND sub.end_date > CURRENT_DATE())
+               OR (sub.is_lifetime = 0 AND sub.trial_days > 0 AND sub.payment_status IN ('pending', 'unpaid')
                AND sub.trial_start_date <= CURRENT_DATE() AND sub.trial_end_date >= CURRENT_DATE())
            )
          )`
@@ -659,8 +705,9 @@ async function expireSubscriptions() {
            SELECT 1 FROM subscriptions sub
          WHERE sub.gold_shop_id = s.id AND sub.subscription_status = 'active'
            AND (
-             (sub.payment_status = 'paid' AND sub.end_date > CURRENT_DATE())
-             OR (sub.trial_days > 0 AND sub.payment_status IN ('pending', 'unpaid')
+               (sub.is_lifetime = 1 AND sub.payment_status = 'paid')
+               OR (sub.is_lifetime = 0 AND sub.payment_status = 'paid' AND sub.end_date > CURRENT_DATE())
+               OR (sub.is_lifetime = 0 AND sub.trial_days > 0 AND sub.payment_status IN ('pending', 'unpaid')
                AND sub.trial_start_date <= CURRENT_DATE() AND sub.trial_end_date >= CURRENT_DATE())
            )
          )`
@@ -678,8 +725,9 @@ async function expireSubscriptions() {
                SELECT 1 FROM subscriptions sub
                WHERE sub.gold_shop_id = gs.id AND sub.subscription_status = 'active'
                  AND (
-                   (sub.payment_status = 'paid' AND sub.end_date > CURRENT_DATE())
-                   OR (sub.trial_days > 0 AND sub.payment_status IN ('pending', 'unpaid')
+                   (sub.is_lifetime = 1 AND sub.payment_status = 'paid')
+                   OR (sub.is_lifetime = 0 AND sub.payment_status = 'paid' AND sub.end_date > CURRENT_DATE())
+                   OR (sub.is_lifetime = 0 AND sub.trial_days > 0 AND sub.payment_status IN ('pending', 'unpaid')
                      AND sub.trial_start_date <= CURRENT_DATE() AND sub.trial_end_date >= CURRENT_DATE())
                  )
              )
@@ -691,8 +739,9 @@ async function expireSubscriptions() {
            WHERE active_shop.owner_user_id = u.user_id AND active_shop.deleted_at IS NULL
              AND active_shop.status = 'active' AND active_sub.subscription_status = 'active'
              AND (
-               (active_sub.payment_status = 'paid' AND active_sub.end_date > CURRENT_DATE())
-               OR (active_sub.trial_days > 0 AND active_sub.payment_status IN ('pending', 'unpaid')
+               (active_sub.is_lifetime = 1 AND active_sub.payment_status = 'paid')
+               OR (active_sub.is_lifetime = 0 AND active_sub.payment_status = 'paid' AND active_sub.end_date > CURRENT_DATE())
+               OR (active_sub.is_lifetime = 0 AND active_sub.trial_days > 0 AND active_sub.payment_status IN ('pending', 'unpaid')
                  AND active_sub.trial_start_date <= CURRENT_DATE() AND active_sub.trial_end_date >= CURRENT_DATE())
              )
          )`
@@ -761,13 +810,13 @@ async function listGoldShops({ search, status, planId, page, pageSize }) {
     `SELECT gs.id, gs.shop_uuid, gs.shop_code, gs.shop_name, gs.owner_name, gs.mobile,
             gs.email, gs.city, gs.district, gs.state, gs.status, gs.approval_status, gs.max_branches, gs.max_staff,
             gs.approved_at, gs.created_at, sub.id AS subscription_id, sub.duration, sub.duration_days, sub.amount,
-            sub.start_date, sub.end_date, sub.end_date AS subscription_expiry,
+            sub.start_date, sub.end_date, sub.end_date AS subscription_expiry, sub.is_lifetime, sub.auto_renewal,
             sub.trial_days, sub.trial_start_date, sub.trial_end_date,
             DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS database_date,
             sub.payment_status, sub.subscription_status, sub.plan_id, sp.plan_name, sp.plan_type,
             current_payment.id AS current_payment_id,
             current_payment.payment_status AS current_payment_status,
-            (sub.start_date <= CURRENT_DATE() AND sub.end_date > CURRENT_DATE()) AS subscription_is_current
+            (sub.start_date <= CURRENT_DATE() AND (sub.is_lifetime = 1 OR sub.end_date > CURRENT_DATE())) AS subscription_is_current
      FROM gold_shops gs
      ${latestSubscriptionJoin()}
      LEFT JOIN payments current_payment
@@ -822,7 +871,7 @@ async function getSubscriptionPlans() {
   const [plans] = await pool.execute(
     `SELECT id, plan_name, plan_type, trial_days, trial_amount,
             monthly_price, quarterly_price, half_yearly_price, yearly_price,
-            duration_days, days_price, free_trial_days,
+            duration_days, days_price, lifetime_price, free_trial_days,
             max_branches, max_staff, features, status
      FROM subscription_plans WHERE status = 'active' ORDER BY id`
   );
@@ -837,6 +886,7 @@ async function getSubscriptionPlans() {
     yearly_price: Number(plan.yearly_price),
     duration_days: plan.duration_days == null ? null : Number(plan.duration_days),
     days_price: plan.days_price == null ? null : Number(plan.days_price),
+    lifetime_price: plan.lifetime_price == null ? null : Number(plan.lifetime_price),
     features: typeof plan.features === 'string' ? JSON.parse(plan.features) : (plan.features || [])
   }));
 }
@@ -850,10 +900,11 @@ async function getGoldShopDetails(id) {
             sub.id AS current_subscription_id, sub.plan_id, sp.plan_name, sub.duration, sub.duration_days,
             sp.plan_type,
             sub.amount AS subscription_amount, sub.start_date, sub.end_date,
+            sub.is_lifetime, sub.auto_renewal,
             sub.trial_days, sub.trial_start_date, sub.trial_end_date,
             DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS database_date,
             sub.payment_status, sub.subscription_status,
-            (sub.start_date <= CURRENT_DATE() AND sub.end_date > CURRENT_DATE()) AS subscription_is_current
+            (sub.start_date <= CURRENT_DATE() AND (sub.is_lifetime = 1 OR sub.end_date > CURRENT_DATE())) AS subscription_is_current
      FROM gold_shops gs
      ${latestSubscriptionJoin()}
      LEFT JOIN users owner ON owner.user_id = gs.owner_user_id
@@ -865,6 +916,7 @@ async function getGoldShopDetails(id) {
   if (!shops[0]) return null;
   const [subscriptions] = await pool.execute(
     `SELECT sub.id, sub.plan_id, sp.plan_name, sp.plan_type, sub.duration, sub.duration_days, sub.amount,
+            sub.is_lifetime, sub.auto_renewal,
             sub.start_date, sub.end_date, sub.payment_status, sub.subscription_status,
             sub.created_at, creator.username AS created_by_name
      FROM subscriptions sub
@@ -1034,7 +1086,7 @@ async function insertSubscription(connection, shopId, input, actorId, applyPlanT
   const [plans] = await connection.execute(
     `SELECT id, plan_name, plan_type, trial_days, trial_amount,
             monthly_price, quarterly_price, half_yearly_price, yearly_price,
-            duration_days, days_price, free_trial_days
+            duration_days, days_price, lifetime_price, free_trial_days
      FROM subscription_plans WHERE id = ? AND status = 'active' FOR UPDATE`,
     [input.plan_id]
   );
@@ -1042,30 +1094,33 @@ async function insertSubscription(connection, shopId, input, actorId, applyPlanT
   if (!plan) throw new GoldShopError(400, 'Select an active subscription plan');
   const amount = getPlanPrice(plan, input.duration);
   const isTrialPlan = plan.plan_type === 'trial';
+  const isLifetime = plan.plan_type === 'lifetime';
   const durationDays = input.duration === 'days'
     ? Number(isTrialPlan ? plan.trial_days : plan.duration_days)
     : null;
   const trialDays = isTrialPlan
     ? Number(plan.trial_days)
-    : applyPlanTrial ? Number(plan.free_trial_days || 0) : 0;
+    : applyPlanTrial && !isLifetime ? Number(plan.free_trial_days || 0) : 0;
   const trialEndDate = trialDays ? calculateTrialEndDate(input.start_date, trialDays) : null;
   const subscriptionStartDate = isTrialPlan
     ? input.start_date
-    : calculatePaidStartDate(input.start_date, trialDays);
-  const endDate = isTrialPlan
+    : isLifetime ? input.start_date : calculatePaidStartDate(input.start_date, trialDays);
+  const endDate = isLifetime
+    ? null
+    : isTrialPlan
     ? calculateEndDate(subscriptionStartDate, input.duration, durationDays)
     : input.end_date || calculateEndDate(subscriptionStartDate, input.duration, durationDays);
-  if (!dateParts(endDate) || endDate <= subscriptionStartDate) {
+  if (!isLifetime && (!dateParts(endDate) || endDate <= subscriptionStartDate)) {
     throw new GoldShopError(400, 'Subscription end date must be after its start date');
   }
   const [subscriptionResult] = await connection.execute(
     `INSERT INTO subscriptions
        (gold_shop_id, plan_id, duration, duration_days, amount, start_date, end_date,
-        trial_days, trial_start_date, trial_end_date,
+        is_lifetime, auto_renewal, trial_days, trial_start_date, trial_end_date,
         payment_status, subscription_status, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
     [shopId, plan.id, input.duration, durationDays, amount, subscriptionStartDate, endDate,
-      trialDays, trialDays ? input.start_date : null, trialEndDate,
+      isLifetime ? 1 : 0, 0, trialDays, trialDays ? input.start_date : null, trialEndDate,
       trialDays ? 'active' : 'pending', actorId, actorId]
   );
   await connection.execute(
@@ -1149,8 +1204,9 @@ async function updateGoldShopStatus(id, status, actorId, actorUserId = actorId) 
       return null;
     }
     const [subscriptions] = await connection.execute(
-      `SELECT id, payment_status, subscription_status,
-              start_date <= CURRENT_DATE() AND end_date > CURRENT_DATE() AS is_current
+      `SELECT id, payment_status, subscription_status, is_lifetime,
+              start_date <= CURRENT_DATE()
+                AND (is_lifetime = 1 OR end_date > CURRENT_DATE()) AS is_current
        FROM subscriptions WHERE gold_shop_id = ? ORDER BY id DESC LIMIT 1 FOR UPDATE`,
       [id]
     );
@@ -1167,6 +1223,11 @@ async function updateGoldShopStatus(id, status, actorId, actorUserId = actorId) 
     if (subscription && status === 'suspended') {
       await connection.execute(
         "UPDATE subscriptions SET subscription_status = 'suspended', updated_by = ? WHERE id = ?",
+        [actorId, subscription.id]
+      );
+    } else if (subscription && status === 'inactive') {
+      await connection.execute(
+        "UPDATE subscriptions SET subscription_status = 'inactive', updated_by = ? WHERE id = ?",
         [actorId, subscription.id]
       );
     } else if (subscription && status === 'active') {
@@ -1400,7 +1461,8 @@ async function confirmGoldShopPayment(shopId, paymentId, input, actorId) {
     }
 
     const [subscriptions] = await connection.execute(
-      `SELECT id, payment_status, end_date > CURRENT_DATE() AS is_unexpired
+      `SELECT id, payment_status,
+              (is_lifetime = 1 OR end_date > CURRENT_DATE()) AS is_unexpired
        FROM subscriptions WHERE gold_shop_id = ? ORDER BY id DESC LIMIT 1 FOR UPDATE`,
       [shopId]
     );
@@ -1434,7 +1496,12 @@ async function confirmGoldShopPayment(shopId, paymentId, input, actorId) {
         input.verificationRemarks || null, payment.id]
     );
     await connection.execute(
-      "UPDATE subscriptions SET payment_status = 'paid', updated_by = ? WHERE id = ?",
+      `UPDATE subscriptions
+       SET payment_status = 'paid',
+           subscription_status = IF(is_lifetime = 1, 'active', subscription_status),
+           auto_renewal = IF(is_lifetime = 1, 0, auto_renewal),
+           updated_by = ?
+       WHERE id = ?`,
       [actorId, subscription.id]
     );
     await logActivity(connection, shopId, actorId, 'subscription.payment_confirmed', {

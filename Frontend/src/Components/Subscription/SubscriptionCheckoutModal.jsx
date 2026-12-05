@@ -60,7 +60,9 @@ export default function SubscriptionCheckoutModal({
         if (!Array.isArray(data?.plans)) throw new TypeError("Subscription plans response is invalid");
         setPlans(data.plans);
         const preferredPlan = data.plans.find((plan) => String(plan.id) === String(initialPlanId));
-        setPlanId(String(preferredPlan?.id || data.plans[0]?.id || ""));
+        const firstPlan = preferredPlan || data.plans[0];
+        setPlanId(String(firstPlan?.id || ""));
+        setDuration(firstPlan?.plan_type === "lifetime" ? "lifetime" : "monthly");
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
@@ -155,7 +157,9 @@ export default function SubscriptionCheckoutModal({
                   const nextPlanId = event.target.value;
                   const nextPlan = plans.find((plan) => String(plan.id) === nextPlanId);
                   setPlanId(nextPlanId);
-                  if (duration === "days" && !(Number(nextPlan?.duration_days) > 0 && Number(nextPlan?.days_price) > 0)) {
+                  if (nextPlan?.plan_type === "lifetime") {
+                    setDuration("lifetime");
+                  } else if (duration === "lifetime" || (duration === "days" && !(Number(nextPlan?.duration_days) > 0 && Number(nextPlan?.days_price) > 0))) {
                     setDuration("monthly");
                   }
                 }} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800">
@@ -164,22 +168,31 @@ export default function SubscriptionCheckoutModal({
                   ))}
                 </CustomSelect>
               </label>
-              <label className="block text-xs font-semibold text-slate-600">
-                Billing period
-                <CustomSelect required value={duration} onChange={(event) => setDuration(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm capitalize text-slate-800">
-                  <option value="monthly">Monthly</option>
-                  <option value="quarterly">Quarterly</option>
-                  <option value="half_yearly">Half-yearly</option>
-                  <option value="yearly">Yearly</option>
-                  {hasDayDuration && <option value="days">{selectedPlan.duration_days} days</option>}
-                </CustomSelect>
-              </label>
+              {selectedPlan?.plan_type === "lifetime" ? (
+                <div className="rounded-xl border border-violet-100 bg-violet-50 px-4 py-3">
+                  <p className="text-xs font-bold uppercase tracking-wide text-violet-800">Lifetime Plan</p>
+                  <p className="mt-1 text-sm font-semibold text-violet-950">One-time payment · Lifetime / No Expiry · Auto renewal disabled</p>
+                </div>
+              ) : (
+                <label className="block text-xs font-semibold text-slate-600">
+                  Billing period
+                  <CustomSelect required value={duration} onChange={(event) => setDuration(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm capitalize text-slate-800">
+                    <option value="monthly">Monthly</option>
+                    <option value="quarterly">Quarterly</option>
+                    <option value="half_yearly">Half-yearly</option>
+                    <option value="yearly">Yearly</option>
+                    {hasDayDuration && <option value="days">{selectedPlan.duration_days} days</option>}
+                  </CustomSelect>
+                </label>
+              )}
               <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
-                <p className="text-xs font-semibold text-emerald-800">One-time charge</p>
+                <p className="text-xs font-semibold text-emerald-800">{selectedPlan?.plan_type === "lifetime" ? "One-time lifetime price" : "One-time charge"}</p>
                 <p className="mt-1 text-2xl font-black text-emerald-950">{formatAmount(price)}</p>
               </div>
               <p className="text-xs leading-relaxed text-slate-500">
-                This is a one-time payment for the selected billing period and will not auto-renew. You will need to pay again when the term ends.
+                {selectedPlan?.plan_type === "lifetime"
+                  ? "Pay once to keep access for the lifetime of the account. This plan has no expiry date and never auto-renews."
+                  : "This is a one-time payment for the selected billing period and will not auto-renew. You will need to pay again when the term ends."}
                 {selectedPlan.free_trial_days > 0 && " Eligible new-customer free-trial offers are not available with one-time checkout."}
                 {formattedTrialEndDate && ` Your current free trial ends ${formattedTrialEndDate}; the paid term starts after it.`}
               </p>

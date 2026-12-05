@@ -162,12 +162,19 @@ export default function AllSubscriptionPlan() {
   };
 
   const selectedPlanDetails = selected ? [
-    ["Plan Type", selected.plan_type === "trial" ? "Trial Plan" : "Live Plan"],
+    ["Plan Type", selected.plan_type === "lifetime" ? "Lifetime Plan" : selected.plan_type === "trial" ? "Trial Plan" : "Live Plan"],
     ["Plan Code", selected.plan_code],
     ["Description", selected.description],
-    ...(selected.plan_type === "trial"
-      ? [["Trial Days", `${selected.trial_days || 0} days`], ["Trial Amount", formatAmount(selected.trial_amount)]]
-      : [
+    ...(selected.plan_type === "lifetime"
+      ? [
+          ["One-Time Payment", formatAmount(selected.lifetime_price)],
+          ["Payment Type", "One-Time Payment"],
+          ["Expiry", "Lifetime / No Expiry"],
+          ["Auto Renewal", "Disabled"]
+        ]
+      : selected.plan_type === "trial"
+        ? [["Trial Days", `${selected.trial_days || 0} days`], ["Trial Amount", formatAmount(selected.trial_amount)]]
+        : [
           ["Monthly", formatAmount(selected.monthly_price)],
           ["Quarterly", formatAmount(selected.quarterly_price)],
           ["Half-Yearly", formatAmount(selected.half_yearly_price)],
@@ -292,8 +299,8 @@ export default function AllSubscriptionPlan() {
                   <div className="min-w-0">
                     <p className="inline-flex max-w-full truncate rounded-md bg-amber-50 px-2 py-1 font-mono text-[10px] font-black tracking-wide text-amber-800">{plan.plan_code}</p>
                     <h3 className="mt-2 truncate font-bold text-slate-900">{plan.plan_name}</h3>
-                    <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide ${plan.plan_type === "trial" ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>
-                      {plan.plan_type === "trial" ? "Trial Plan" : "Live Plan"}
+                    <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide ${plan.plan_type === "lifetime" ? "bg-violet-50 text-violet-800" : plan.plan_type === "trial" ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>
+                      {plan.plan_type === "lifetime" ? "Lifetime" : plan.plan_type === "trial" ? "Trial Plan" : "Live Plan"}
                     </span>
                     {plan.is_featured && <span className="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-amber-800">Featured plan</span>}
                   </div>
@@ -303,8 +310,8 @@ export default function AllSubscriptionPlan() {
                   </span>
                 </div>
                 <dl className="mt-4 grid grid-cols-2 gap-2 text-xs">
-                  <div className="rounded-xl border border-slate-100 bg-white/80 p-3"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{plan.plan_type === "trial" ? `${plan.trial_days || 0}-day trial amount` : "Monthly price"}</dt><dd className="mt-1 font-extrabold text-slate-800">{formatAmount(plan.plan_type === "trial" ? plan.trial_amount : plan.monthly_price)}</dd></div>
-                  {plan.plan_type !== "trial" && plan.duration_days && <div className="rounded-xl border border-slate-100 bg-white/80 p-3"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{plan.duration_days}-day term</dt><dd className="mt-1 font-extrabold text-slate-800">{formatAmount(plan.days_price)}</dd></div>}
+                  <div className="rounded-xl border border-slate-100 bg-white/80 p-3"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{plan.plan_type === "lifetime" ? "One-time payment" : plan.plan_type === "trial" ? `${plan.trial_days || 0}-day trial amount` : "Monthly price"}</dt><dd className="mt-1 font-extrabold text-slate-800">{formatAmount(plan.plan_type === "lifetime" ? plan.lifetime_price : plan.plan_type === "trial" ? plan.trial_amount : plan.monthly_price)}</dd></div>
+                  {plan.plan_type === "live" && plan.duration_days && <div className="rounded-xl border border-slate-100 bg-white/80 p-3"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{plan.duration_days}-day term</dt><dd className="mt-1 font-extrabold text-slate-800">{formatAmount(plan.days_price)}</dd></div>}
                   <div className="rounded-xl border border-slate-100 bg-white/80 p-3"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Active shops</dt><dd className="mt-1 font-extrabold text-emerald-800">{Number(plan.active_subscriptions || 0).toLocaleString("en-IN")}</dd></div>
                 </dl>
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
@@ -312,7 +319,7 @@ export default function AllSubscriptionPlan() {
                   <div className="flex items-center gap-1">
                     <button type="button" onClick={() => viewPlan(plan)} title="View" aria-label={`View ${plan.plan_name}`} className="rounded-lg p-2 text-slate-600 transition hover:bg-slate-100"><Eye size={16} /></button>
                     <button type="button" onClick={() => openEdit(plan)} title="Edit" aria-label={`Edit ${plan.plan_name}`} className="rounded-lg p-2 text-blue-700 transition hover:bg-blue-50"><Pencil size={16} /></button>
-                    <button type="button" onClick={() => duplicatePlan(plan)} title="Duplicate" aria-label={`Duplicate ${plan.plan_name}`} className="rounded-lg p-2 text-violet-700 transition hover:bg-violet-50"><Copy size={16} /></button>
+                    {plan.plan_type !== "lifetime" && <button type="button" onClick={() => duplicatePlan(plan)} title="Duplicate" aria-label={`Duplicate ${plan.plan_name}`} className="rounded-lg p-2 text-violet-700 transition hover:bg-violet-50"><Copy size={16} /></button>}
                     <button type="button" onClick={() => toggleStatus(plan)} title={plan.status === "active" ? "Deactivate" : "Activate"} className="rounded-lg px-2 py-1.5 text-[10px] font-bold text-amber-800 transition hover:bg-amber-50">{plan.status === "active" ? "Deactivate" : "Activate"}</button>
                     <button type="button" onClick={() => deletePlan(plan)} title="Delete" aria-label={`Delete ${plan.plan_name}`} className="rounded-lg p-2 text-rose-700 transition hover:bg-rose-50"><Trash2 size={16} /></button>
                   </div>
@@ -355,9 +362,9 @@ export default function AllSubscriptionPlan() {
                         </div>
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-4 py-4"><span className={`inline-flex rounded-full px-2.5 py-1.5 text-[10px] font-extrabold ring-1 ring-inset ${plan.plan_type === "trial" ? "bg-amber-50 text-amber-800 ring-amber-100" : "bg-emerald-50 text-emerald-800 ring-emerald-100"}`}>{plan.plan_type === "trial" ? "Trial Plan" : "Live Plan"}</span></td>
+                    <td className="whitespace-nowrap px-4 py-4"><span className={`inline-flex rounded-full px-2.5 py-1.5 text-[10px] font-extrabold ring-1 ring-inset ${plan.plan_type === "lifetime" ? "bg-violet-50 text-violet-800 ring-violet-100" : plan.plan_type === "trial" ? "bg-amber-50 text-amber-800 ring-amber-100" : "bg-emerald-50 text-emerald-800 ring-emerald-100"}`}>{plan.plan_type === "lifetime" ? "Lifetime" : plan.plan_type === "trial" ? "Trial Plan" : "Live Plan"}</span></td>
                     <td className="whitespace-nowrap px-4 py-4"><span className="inline-flex rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 font-mono text-[10px] font-bold tracking-wide text-slate-600">{plan.plan_code}</span></td>
-                    <td className="whitespace-nowrap px-4 py-4"><span className="inline-flex rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-extrabold text-emerald-900 ring-1 ring-inset ring-emerald-100">{formatAmount(plan.plan_type === "trial" ? plan.trial_amount : plan.monthly_price)}</span></td>
+                    <td className="whitespace-nowrap px-4 py-4"><span className="inline-flex rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-extrabold text-emerald-900 ring-1 ring-inset ring-emerald-100">{formatAmount(plan.plan_type === "lifetime" ? plan.lifetime_price : plan.plan_type === "trial" ? plan.trial_amount : plan.monthly_price)}</span><span className="ml-1 text-[10px] text-slate-500">{plan.plan_type === "lifetime" ? "one-time" : plan.plan_type === "trial" ? "trial" : "/ month"}</span></td>
                     <td className="whitespace-nowrap px-4 py-4">
                       <span className={`inline-flex min-w-10 items-center justify-center rounded-lg px-2.5 py-1.5 text-xs font-extrabold ring-1 ring-inset ${Number(plan.active_subscriptions || 0) > 0 ? "bg-sky-50 text-sky-800 ring-sky-100" : "bg-slate-100 text-slate-500 ring-slate-200"}`}>{Number(plan.active_subscriptions || 0).toLocaleString("en-IN")}</span>
                     </td>
@@ -371,7 +378,7 @@ export default function AllSubscriptionPlan() {
                       <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-50 p-1">
                         <button type="button" onClick={() => viewPlan(plan)} title="View" aria-label={`View ${plan.plan_name}`} className="flex h-8 w-8 items-center justify-center rounded-lg border border-transparent bg-white text-slate-600 shadow-sm transition hover:-translate-y-0.5 hover:border-slate-200 hover:text-slate-900"><Eye size={15} /></button>
                         <button type="button" onClick={() => openEdit(plan)} title="Edit" aria-label={`Edit ${plan.plan_name}`} className="flex h-8 w-8 items-center justify-center rounded-lg border border-transparent bg-white text-blue-700 shadow-sm transition hover:-translate-y-0.5 hover:border-blue-100 hover:bg-blue-50"><Pencil size={15} /></button>
-                        <button type="button" onClick={() => duplicatePlan(plan)} title="Duplicate" aria-label={`Duplicate ${plan.plan_name}`} className="flex h-8 w-8 items-center justify-center rounded-lg border border-transparent bg-white text-violet-700 shadow-sm transition hover:-translate-y-0.5 hover:border-violet-100 hover:bg-violet-50"><Copy size={15} /></button>
+                        {plan.plan_type !== "lifetime" && <button type="button" onClick={() => duplicatePlan(plan)} title="Duplicate" aria-label={`Duplicate ${plan.plan_name}`} className="flex h-8 w-8 items-center justify-center rounded-lg border border-transparent bg-white text-violet-700 shadow-sm transition hover:-translate-y-0.5 hover:border-violet-100 hover:bg-violet-50"><Copy size={15} /></button>}
                         <button type="button" onClick={() => toggleStatus(plan)} title={plan.status === "active" ? "Deactivate" : "Activate"} className="rounded-lg border border-amber-100 bg-amber-50 px-2.5 py-1.5 text-[10px] font-extrabold text-amber-800 transition hover:border-amber-200 hover:bg-amber-100">{plan.status === "active" ? "Deactivate" : "Activate"}</button>
                         <button type="button" onClick={() => deletePlan(plan)} title="Delete" aria-label={`Delete ${plan.plan_name}`} className="flex h-8 w-8 items-center justify-center rounded-lg border border-transparent bg-white text-rose-700 shadow-sm transition hover:-translate-y-0.5 hover:border-rose-100 hover:bg-rose-50"><Trash2 size={15} /></button>
                       </div>

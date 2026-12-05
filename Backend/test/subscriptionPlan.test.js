@@ -1,8 +1,10 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { pool } = require('../src/config/db');
 const {
   normalizePlan,
-  SubscriptionPlanError
+  SubscriptionPlanError,
+  updateSubscriptionPlan
 } = require('../src/modules/subscriptionPlanModule');
 
 test('normalizes plan values and preserves independent prices', () => {
@@ -81,6 +83,73 @@ test('normalizes trial plans without requiring live billing prices', () => {
   assert.equal(plan.monthly_price, 0);
   assert.equal(plan.duration_days, null);
   assert.equal(plan.free_trial_days, 0);
+});
+
+test('normalizes a one-time Lifetime Plan price without recurring billing prices', () => {
+  const plan = normalizePlan({
+    planName: 'Lifetime Plan',
+    planType: 'lifetime',
+    lifetimePrice: 25000,
+    freeTrialDays: 30
+  });
+
+  assert.equal(plan.plan_type, 'lifetime');
+  assert.equal(plan.lifetime_price, 25000);
+  assert.equal(plan.monthly_price, 0);
+  assert.equal(plan.free_trial_days, 0);
+
+  assert.throws(
+    () => normalizePlan({ planName: 'Lifetime Plan', planType: 'lifetime' }),
+    /positive amount/
+  );
+});
+
+test('updates the configured Lifetime Plan one-time price', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const originalExecute = pool.execute;
+  const queries = [];
+  const oldPlan = {
+    id: 8,
+    plan_name: 'Lifetime Plan',
+    plan_code: 'LIFETIME-01',
+    plan_type: 'lifetime',
+    lifetime_price: '25000.00',
+    status: 'active'
+  };
+  pool.getConnection = async () => ({
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(query, values = []) {
+      queries.push({ sql: String(query), values });
+      if (String(query).includes('SELECT * FROM subscription_plans WHERE id=? FOR UPDATE')) {
+        return [[oldPlan], []];
+      }
+      if (String(query).includes("plan_type = 'lifetime'")) return [[], []];
+      return [{ affectedRows: 1 }, []];
+    }
+  });
+  pool.execute = async (query) => {
+    if (String(query).includes('SELECT sp.*')) return [[{ ...oldPlan, lifetime_price: '30000.00' }], []];
+    return [[], []];
+  };
+  context.after(() => {
+    pool.getConnection = originalGetConnection;
+    pool.execute = originalExecute;
+  });
+
+  const updated = await updateSubscriptionPlan(8, {
+    planName: 'Lifetime Plan',
+    planCode: 'LIFETIME-01',
+    planType: 'lifetime',
+    lifetimePrice: 30000,
+    status: 'active'
+  }, 4);
+
+  const update = queries.find(({ sql }) => sql.startsWith('UPDATE subscription_plans SET plan_name'));
+  assert.equal(update.values[10], 30000);
+  assert.equal(updated.lifetime_price, 30000);
 });
 
 test('requires a valid duration and amount for trial plans', () => {

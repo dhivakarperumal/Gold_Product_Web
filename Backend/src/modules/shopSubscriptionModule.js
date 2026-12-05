@@ -43,6 +43,15 @@ function addCalendarDay(dateValue) {
 }
 
 function calculatePaidSubscriptionPeriod(today, activeTrialEndDate, duration, durationDays = null) {
+  if (duration === 'lifetime') {
+    return {
+      startDate: today,
+      endDate: null,
+      trialDays: 0,
+      trialStartDate: null,
+      trialEndDate: null
+    };
+  }
   const trialEndDate = activeTrialEndDate && activeTrialEndDate >= today
     ? activeTrialEndDate
     : null;
@@ -206,7 +215,7 @@ async function getAccountPlanForOwner(userId) {
             sub.trial_days,
             DATE_FORMAT(sub.trial_start_date, '%Y-%m-%d') AS trial_start_date,
             DATE_FORMAT(sub.trial_end_date, '%Y-%m-%d') AS trial_end_date,
-            sub.payment_status, sub.subscription_status,
+            sub.payment_status, sub.subscription_status, sub.is_lifetime, sub.auto_renewal,
             recurring.status AS recurring_subscription_status,
             recurring.cancel_at_cycle_end AS recurring_cancel_at_cycle_end,
             DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS database_date
@@ -237,7 +246,7 @@ async function getSubscriptionHistoryForOwner(userId) {
             sub.trial_days,
             DATE_FORMAT(sub.trial_start_date, '%Y-%m-%d') AS trial_start_date,
             DATE_FORMAT(sub.trial_end_date, '%Y-%m-%d') AS trial_end_date,
-            sub.payment_status, sub.subscription_status,
+            sub.payment_status, sub.subscription_status, sub.is_lifetime, sub.auto_renewal,
             DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS database_date
      FROM gold_shops gs
      LEFT JOIN subscriptions sub ON sub.gold_shop_id = gs.id
@@ -258,7 +267,9 @@ async function getSubscriptionHistoryForOwner(userId) {
   const current = subscriptions.find((subscription) =>
     String(subscription.subscription_status || '').toLowerCase() === 'active'
     && subscription.start_date <= today
-    && subscription.end_date > today
+    && (Number(subscription.is_lifetime) === 1
+      ? String(subscription.payment_status || '').toLowerCase() === 'paid'
+      : subscription.end_date > today)
   ) || null;
   const upcoming = subscriptions
     .filter((subscription) =>
@@ -280,9 +291,10 @@ async function getSubscriptionHistoryForOwner(userId) {
 async function listAvailableSubscriptionPlans() {
   const [plans] = await pool.execute(
     `SELECT id, plan_name, plan_type, monthly_price, quarterly_price, half_yearly_price,
-            yearly_price, duration_days, days_price, free_trial_days
+            yearly_price, duration_days, days_price, lifetime_price, free_trial_days
      FROM subscription_plans
-     WHERE status = 'active' AND plan_type = 'live'
+     WHERE status = 'active'
+       AND (plan_type = 'live' OR (plan_type = 'lifetime' AND lifetime_price > 0))
      ORDER BY display_order, plan_name`
   );
   return plans.map((plan) => ({
@@ -293,6 +305,7 @@ async function listAvailableSubscriptionPlans() {
     yearly_price: Number(plan.yearly_price),
     duration_days: plan.duration_days == null ? null : Number(plan.duration_days),
     days_price: plan.days_price == null ? null : Number(plan.days_price),
+    lifetime_price: plan.lifetime_price == null ? null : Number(plan.lifetime_price),
     free_trial_days: Number(plan.free_trial_days || 0)
   }));
 }
@@ -317,14 +330,14 @@ async function createSubscriptionOrder(user, planId, duration) {
     const shop = await getShopForOwner(connection, user);
     const [plans] = await connection.execute(
       `SELECT id, plan_name, plan_type, monthly_price, quarterly_price, half_yearly_price,
-              yearly_price, duration_days, days_price
+              yearly_price, duration_days, days_price, lifetime_price
        FROM subscription_plans WHERE id = ? AND status = 'active' FOR UPDATE`,
       [planId]
     );
     const plan = plans[0];
     if (!plan) throw new ShopSubscriptionError(400, 'Select an active subscription plan.');
-    if (plan.plan_type !== 'live') {
-      throw new ShopSubscriptionError(400, 'Only Live plans are available for subscription checkout.');
+    if (!['live', 'lifetime'].includes(plan.plan_type)) {
+      throw new ShopSubscriptionError(400, 'This plan is not available for subscription checkout.');
     }
 
     const amount = getPlanPrice(plan, duration);
@@ -761,12 +774,13 @@ async function completeSubscriptionOrder(orderId, payment, ownerUserId = null) {
     const [subscriptionResult] = await connection.execute(
       `INSERT INTO subscriptions
          (gold_shop_id, plan_id, duration, duration_days, amount, start_date, end_date,
-          trial_days, trial_start_date, trial_end_date, payment_status,
+          is_lifetime, auto_renewal, trial_days, trial_start_date, trial_end_date, payment_status,
           subscription_status, created_by, updated_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid', 'active', ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid', 'active', ?, ?)`,
       [order.gold_shop_id, order.plan_id, order.duration,
         order.duration_days == null ? null : Number(order.duration_days), order.amount,
-        period.startDate, period.endDate, period.trialDays,
+        period.startDate, period.endDate, order.duration === 'lifetime' ? 1 : 0,
+        0, period.trialDays,
         period.trialStartDate, period.trialEndDate, order.created_by, order.created_by]
     );
     await connection.execute(

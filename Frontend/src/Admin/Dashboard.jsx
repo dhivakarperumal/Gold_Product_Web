@@ -581,6 +581,11 @@ const Dashboard = () => {
                   <span className="capitalize">{accountPlan.account_plan_type || "—"}</span>
                   {accountPlan.plan_name ? ` · ${accountPlan.plan_name}` : ""}
                 </h2>
+                {(accountPlan.is_lifetime || accountPlan.duration === "lifetime") && (
+                  <span className="mt-1 inline-flex rounded-full bg-violet-100 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-violet-800">
+                    Lifetime · One-time payment
+                  </span>
+                )}
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -593,7 +598,11 @@ const Dashboard = () => {
                   Subscribe
                 </button>
               )}
-              {(recurringSetupExists || ["cancelled", "completed"].includes(recurringStatus)) && (
+              {(accountPlan.is_lifetime || accountPlan.duration === "lifetime") && (
+                <span className="text-xs font-semibold text-violet-800">Auto-renewal disabled</span>
+              )}
+              {!(accountPlan.is_lifetime || accountPlan.duration === "lifetime")
+                && (recurringSetupExists || ["cancelled", "completed"].includes(recurringStatus)) && (
                 <div className="flex flex-col items-start gap-1">
                   <span className="text-xs font-semibold text-emerald-800">
                     {renewalCancellationScheduled
@@ -623,7 +632,11 @@ const Dashboard = () => {
                 </div>
                 <div className="rounded-xl border border-slate-100 bg-white/85 px-3.5 py-2.5 shadow-sm">
                   <dt className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Ends</dt>
-                  <dd className="mt-1 font-bold text-slate-800">{formatAccountDate(accountPlan.account_end_date)}</dd>
+                  <dd className="mt-1 font-bold text-slate-800">
+                    {accountPlan.is_lifetime || accountPlan.duration === "lifetime"
+                      ? "Lifetime / No Expiry"
+                      : formatAccountDate(accountPlan.account_end_date)}
+                  </dd>
                 </div>
               </dl>
             </div>

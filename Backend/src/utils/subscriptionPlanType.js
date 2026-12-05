@@ -23,6 +23,10 @@ function getSubscriptionAccountPlan(subscription) {
   if (!subscription?.plan_name) return null;
 
   const isTrialPlan = String(subscription.plan_type || '').toLowerCase() === 'trial';
+  const isLifetime = Boolean(Number(subscription.is_lifetime))
+    || String(subscription.plan_type || '').toLowerCase() === 'lifetime'
+    || String(subscription.duration || '').toLowerCase() === 'lifetime';
+  const subscriptionStatus = String(subscription.subscription_status || '').toLowerCase();
   const storedTrialDays = Number(subscription.trial_days || 0);
   const trialDays = storedTrialDays > 0
     ? storedTrialDays
@@ -41,9 +45,15 @@ function getSubscriptionAccountPlan(subscription) {
   const trialExpired = hasTrialDates && (isTrialPlan || !isPaid) && today > trialEnd;
   const paymentPending = !isPaid && !trialActive && !trialExpired;
   const showTrialPeriod = trialActive || trialExpired;
-  const accountPlanType = isTrialPlan
-    ? trialActive ? 'trial' : trialExpired ? 'expired' : 'pending'
-    : trialActive ? 'trial' : trialExpired ? 'expired' : paymentPending ? 'pending' : 'live';
+  const accountPlanType = isLifetime
+    ? subscriptionStatus === 'suspended' || subscriptionStatus === 'inactive'
+      ? subscriptionStatus
+      : subscriptionStatus === 'expired'
+        ? 'expired'
+        : isPaid && subscriptionStatus === 'active' ? 'live' : 'pending'
+    : isTrialPlan
+      ? trialActive ? 'trial' : trialExpired ? 'expired' : 'pending'
+      : trialActive ? 'trial' : trialExpired ? 'expired' : paymentPending ? 'pending' : 'live';
 
   return {
     ...Object.fromEntries(Object.entries(subscription).filter(([key]) => key !== 'database_date')),

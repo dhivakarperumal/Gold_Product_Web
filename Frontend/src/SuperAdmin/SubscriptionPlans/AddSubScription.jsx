@@ -31,6 +31,7 @@ const EMPTY = {
   quarterlyPrice: "",
   halfYearlyPrice: "",
   yearlyPrice: "",
+  lifetimePrice: "",
   durationDays: "",
   daysPrice: "",
   freeTrialDays: 0,
@@ -70,6 +71,7 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
       quarterlyPrice: initialPlan.quarterly_price ?? "",
       halfYearlyPrice: initialPlan.half_yearly_price ?? "",
       yearlyPrice: initialPlan.yearly_price ?? "",
+      lifetimePrice: initialPlan.lifetime_price ?? "",
       durationDays: initialPlan.duration_days ?? "",
       daysPrice: initialPlan.days_price ?? "",
       freeTrialDays: initialPlan.free_trial_days ?? 0,
@@ -92,6 +94,14 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
 
   const handleChange = (event) => {
     const { name, value, type, checked } = event.target;
+    if (name === "planType") {
+      setForm((current) => ({
+        ...current,
+        planType: value,
+        planName: value === "lifetime" && !current.planName ? "Lifetime Plan" : current.planName
+      }));
+      return;
+    }
     if (name === "monthlyPrice") {
       const monthlyPrice = value === "" ? null : Number(value);
       const calculatedPrices = monthlyPrice === null ? {
@@ -130,6 +140,7 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
     quarterlyPrice: Number(form.quarterlyPrice || 0),
     halfYearlyPrice: Number(form.halfYearlyPrice || 0),
     yearlyPrice: Number(form.yearlyPrice || 0),
+    lifetimePrice: form.lifetimePrice === "" ? null : Number(form.lifetimePrice),
     durationDays: form.durationDays === "" ? null : Number(form.durationDays),
     daysPrice: form.daysPrice === "" ? null : Number(form.daysPrice),
     freeTrialDays: Number(form.freeTrialDays || 0),
@@ -208,6 +219,7 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                     <CustomSelect aria-label="Plan type" name="planType" value={form.planType} onChange={handleChange} className={inputClass}>
                       <option value="live">Live Plan</option>
                       <option value="trial">Trial Plan</option>
+                      <option value="lifetime">Lifetime Plan</option>
                     </CustomSelect>
                   </div>
                   <label className={`${labelClass} sm:col-span-2`}>Description<textarea maxLength={5000} name="description" value={form.description} onChange={handleChange} rows="3" placeholder="Describe this subscription plan..." className={`${inputClass} min-h-24 resize-y`} /></label>
@@ -222,7 +234,9 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                     <p className="mt-0.5 text-[10px] text-slate-500">
                       {form.planType === "trial"
                         ? "Set the trial duration and amount for this plan."
-                        : "Enter a monthly price to calculate the other periods, or set each price manually. A custom day term is optional."}
+                        : form.planType === "lifetime"
+                          ? "Set the one-time price. Lifetime subscriptions never expire and do not renew."
+                          : "Enter a monthly price to calculate the other periods, or set each price manually. A custom day term is optional."}
                     </p>
                   </div>
                 </div>
@@ -231,6 +245,13 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                     <>
                       {numberField("Trial Days", "trialDays", form.trialDays, handleChange, 1, "e.g. 14", true)}
                       {numberField("Trial Amount (₹)", "trialAmount", form.trialAmount, handleChange, 0, "0", true)}
+                    </>
+                  ) : form.planType === "lifetime" ? (
+                    <>
+                      {numberField("One-Time Lifetime Price (₹)", "lifetimePrice", form.lifetimePrice, handleChange, 0.01, "e.g. 25000", true)}
+                      <p className="col-span-2 self-center text-xs leading-5 text-slate-500 lg:col-span-2">
+                        Payment is collected once. Access has no expiry date and auto-renewal is disabled.
+                      </p>
                     </>
                   ) : (
                     <>
