@@ -612,6 +612,18 @@ async function expireSubscriptions() {
   if (expiryCheckPromise) return expiryCheckPromise;
   expiryCheckPromise = (async () => {
     await pool.execute(
+      `UPDATE subscriptions sub
+       JOIN subscription_plans sp ON sp.id = sub.plan_id
+       SET sub.trial_days = sub.duration_days,
+           sub.trial_start_date = COALESCE(sub.trial_start_date, sub.start_date),
+           sub.trial_end_date = COALESCE(sub.trial_end_date, DATE_SUB(sub.end_date, INTERVAL 1 DAY)),
+           sub.subscription_status = 'active'
+       WHERE sp.plan_type = 'trial' AND sub.duration = 'days'
+         AND sub.duration_days > 0 AND sub.trial_days = 0
+         AND sub.subscription_status IN ('active', 'pending')
+         AND sub.end_date > CURRENT_DATE()`
+    );
+    await pool.execute(
       `INSERT INTO gold_shop_activity_logs (gold_shop_id, actor_id, action, details)
        SELECT gold_shop_id, NULL, 'subscription.expired', JSON_OBJECT('subscription_id', id)
        FROM subscriptions
@@ -752,7 +764,7 @@ async function listGoldShops({ search, status, planId, page, pageSize }) {
             sub.start_date, sub.end_date, sub.end_date AS subscription_expiry,
             sub.trial_days, sub.trial_start_date, sub.trial_end_date,
             DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS database_date,
-            sub.payment_status, sub.subscription_status, sub.plan_id, sp.plan_name,
+            sub.payment_status, sub.subscription_status, sub.plan_id, sp.plan_name, sp.plan_type,
             current_payment.id AS current_payment_id,
             current_payment.payment_status AS current_payment_status,
             (sub.start_date <= CURRENT_DATE() AND sub.end_date > CURRENT_DATE()) AS subscription_is_current
@@ -836,6 +848,7 @@ async function getGoldShopDetails(id) {
             owner.username AS owner_username, owner.email AS owner_email,
             creator.username AS created_by_name, updater.username AS updated_by_name,
             sub.id AS current_subscription_id, sub.plan_id, sp.plan_name, sub.duration, sub.duration_days,
+            sp.plan_type,
             sub.amount AS subscription_amount, sub.start_date, sub.end_date,
             sub.trial_days, sub.trial_start_date, sub.trial_end_date,
             DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS database_date,
@@ -851,7 +864,7 @@ async function getGoldShopDetails(id) {
   );
   if (!shops[0]) return null;
   const [subscriptions] = await pool.execute(
-    `SELECT sub.id, sub.plan_id, sp.plan_name, sub.duration, sub.duration_days, sub.amount,
+    `SELECT sub.id, sub.plan_id, sp.plan_name, sp.plan_type, sub.duration, sub.duration_days, sub.amount,
             sub.start_date, sub.end_date, sub.payment_status, sub.subscription_status,
             sub.created_at, creator.username AS created_by_name
      FROM subscriptions sub
@@ -1032,12 +1045,18 @@ async function insertSubscription(connection, shopId, input, actorId, applyPlanT
   const durationDays = input.duration === 'days'
     ? Number(isTrialPlan ? plan.trial_days : plan.duration_days)
     : null;
-  const trialDays = applyPlanTrial && !isTrialPlan ? Number(plan.free_trial_days || 0) : 0;
+  const trialDays = isTrialPlan
+    ? Number(plan.trial_days)
+    : applyPlanTrial ? Number(plan.free_trial_days || 0) : 0;
   const trialEndDate = trialDays ? calculateTrialEndDate(input.start_date, trialDays) : null;
-  const paidStartDate = calculatePaidStartDate(input.start_date, trialDays);
-  const endDate = input.end_date || calculateEndDate(paidStartDate, input.duration, durationDays);
-  if (!dateParts(endDate) || endDate <= paidStartDate) {
-    throw new GoldShopError(400, 'Subscription end date must be after its paid start date');
+  const subscriptionStartDate = isTrialPlan
+    ? input.start_date
+    : calculatePaidStartDate(input.start_date, trialDays);
+  const endDate = isTrialPlan
+    ? calculateEndDate(subscriptionStartDate, input.duration, durationDays)
+    : input.end_date || calculateEndDate(subscriptionStartDate, input.duration, durationDays);
+  if (!dateParts(endDate) || endDate <= subscriptionStartDate) {
+    throw new GoldShopError(400, 'Subscription end date must be after its start date');
   }
   const [subscriptionResult] = await connection.execute(
     `INSERT INTO subscriptions
@@ -1045,7 +1064,7 @@ async function insertSubscription(connection, shopId, input, actorId, applyPlanT
         trial_days, trial_start_date, trial_end_date,
         payment_status, subscription_status, created_by, updated_by)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
-    [shopId, plan.id, input.duration, durationDays, amount, paidStartDate, endDate,
+    [shopId, plan.id, input.duration, durationDays, amount, subscriptionStartDate, endDate,
       trialDays, trialDays ? input.start_date : null, trialEndDate,
       trialDays ? 'active' : 'pending', actorId, actorId]
   );
@@ -1060,7 +1079,7 @@ async function insertSubscription(connection, shopId, input, actorId, applyPlanT
     duration: input.duration,
     duration_days: durationDays,
     amount,
-    start_date: paidStartDate,
+    start_date: subscriptionStartDate,
     end_date: endDate,
     trial_days: trialDays,
     trial_end_date: trialEndDate

@@ -109,6 +109,33 @@ test('calculates the trial period and account status from assigned trial days', 
   }).account_plan_type, 'live');
 });
 
+test('allows configured Trial plans to sign in only during their plan days', () => {
+  const trialPlan = {
+    plan_name: 'Trial',
+    plan_type: 'trial',
+    duration: 'days',
+    duration_days: 14,
+    trial_days: 0,
+    start_date: '2026-11-25',
+    end_date: '2026-12-09',
+    payment_status: 'pending'
+  };
+  const activePlan = getSubscriptionAccountPlan({
+    ...trialPlan,
+    database_date: '2026-12-05'
+  });
+  assert.equal(activePlan.account_plan_type, 'trial');
+  assert.equal(activePlan.trial_days_remaining, 4);
+  assert.equal(activePlan.trial_start_date, '2026-11-25');
+  assert.equal(activePlan.trial_end_date, '2026-12-08');
+
+  assert.equal(getSubscriptionAccountPlan({
+    ...trialPlan,
+    payment_status: 'paid',
+    database_date: '2026-12-09'
+  }).account_plan_type, 'expired');
+});
+
 test('includes account plan type with each listed gold shop', async () => {
   const originalExecute = pool.execute;
   pool.execute = async (sql) => {
@@ -150,6 +177,8 @@ test('keeps shops and admin accounts active during their unpaid trial dates', as
 
   try {
     await expireSubscriptions();
+    assert.ok(queries.some((sql) => sql.includes('UPDATE subscriptions sub')
+      && sql.includes("sp.plan_type = 'trial'")));
     const deactivationQueries = queries.filter((sql) => sql.includes('SET s.status = \'inactive\'')
       || sql.includes('SET u.status = \'inactive\''));
     assert.equal(deactivationQueries.length, 2);
@@ -617,6 +646,10 @@ test('stores a trial plan as its configured day-term subscription', async (conte
   assert.equal(subscriptionInsertValues[4], 99);
   assert.equal(subscriptionInsertValues[5], '2024-01-31');
   assert.equal(subscriptionInsertValues[6], '2024-02-14');
+  assert.equal(subscriptionInsertValues[7], 14);
+  assert.equal(subscriptionInsertValues[8], '2024-01-31');
+  assert.equal(subscriptionInsertValues[9], '2024-02-13');
+  assert.equal(subscriptionInsertValues[10], 'active');
 });
 
 test('allows an optional transaction reference and requires a supported method for manual payment confirmation', () => {

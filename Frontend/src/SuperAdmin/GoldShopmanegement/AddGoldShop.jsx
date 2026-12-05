@@ -891,8 +891,8 @@ export default function AddGoldShop({
                       <div className={`rounded-xl p-3 ${registrationMode ? "bg-emerald-50" : "bg-amber-50"}`}><p className={labelClass}>{isTrialPlan ? "Trial amount" : "Subscription price"}</p><p className={`mt-1 text-xl font-bold ${registrationMode ? "text-emerald-900" : "text-amber-900"}`}>{Number.isFinite(price) ? formatCurrency(price) : "Not configured"}</p></div>
                       <label className={labelClass}>
                         End date<span className="ml-1 text-rose-600">*</span>
-                        <input className={`${inputClass} cursor-pointer ${fieldErrors.endDate ? "border-rose-500" : ""}`} type="date" name="endDate" value={endDate} min={minimumEndDate || undefined} onChange={handleChange} onBlur={handleFieldBlur} aria-invalid={Boolean(fieldErrors.endDate)} />
-                        <span className={`mt-0.5 block h-6 overflow-hidden text-[11px] leading-3 font-medium normal-case tracking-normal ${fieldErrors.endDate ? "text-rose-700" : "text-stone-400"}`}>{fieldErrors.endDate || (suggestedEndDate ? `Suggested: ${formatDate(suggestedEndDate)}` : "Choose an end date after the subscription start.")}</span>
+                        <input className={`${inputClass} ${isTrialPlan ? "cursor-not-allowed bg-stone-50" : "cursor-pointer"} ${fieldErrors.endDate ? "border-rose-500" : ""}`} type="date" name="endDate" value={endDate} min={minimumEndDate || undefined} readOnly={isTrialPlan} onChange={handleChange} onBlur={handleFieldBlur} aria-invalid={Boolean(fieldErrors.endDate)} />
+                        <span className={`mt-0.5 block h-6 overflow-hidden text-[11px] leading-3 font-medium normal-case tracking-normal ${fieldErrors.endDate ? "text-rose-700" : "text-stone-400"}`}>{fieldErrors.endDate || (suggestedEndDate ? isTrialPlan ? `Set by ${durationDays}-day Trial Plan: ${formatDate(suggestedEndDate)}` : `Suggested: ${formatDate(suggestedEndDate)}` : "Choose an end date after the subscription start.")}</span>
                       </label>
                       <label className={labelClass}>
                         Start date<span className="ml-1 text-rose-600">*</span>
