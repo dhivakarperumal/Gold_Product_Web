@@ -66,6 +66,20 @@ const formatAccountDate = (value) => {
     : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 };
 
+const daysUntilDate = (value) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || "").slice(0, 10));
+  if (!match) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  const expiry = Date.UTC(year, month - 1, day);
+  const expiryDate = new Date(expiry);
+  if (expiryDate.getUTCFullYear() !== year || expiryDate.getUTCMonth() !== month - 1 || expiryDate.getUTCDate() !== day) {
+    return null;
+  }
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return (expiry - today) / 86400000;
+};
+
 const DEFAULT_DASHBOARD_DATA = {
   stats: [
     {
@@ -228,16 +242,22 @@ const Dashboard = () => {
   const totalLoansCount = data.totalLoansCount ?? 0;
   const accountPlan = data.accountPlan;
   const trialDaysRemaining = Number(accountPlan?.trial_days_remaining);
+  const liveDaysRemaining = daysUntilDate(accountPlan?.account_end_date || accountPlan?.end_date);
   const recurringStatus = String(accountPlan?.recurring_subscription_status || "").toLowerCase();
   const recurringSetupExists = ["created", "authenticated", "active", "cancel_pending"].includes(recurringStatus);
   const renewalCancellationScheduled = recurringStatus === "cancel_pending"
     || Number(accountPlan?.recurring_cancel_at_cycle_end) === 1;
-  const canSubscribe = Boolean(accountPlan)
-    && Boolean(accountPlan.trial_active)
-    && Number.isFinite(trialDaysRemaining)
+  const canSubscribeForActiveTrial = Boolean(accountPlan?.trial_active)
     && trialDaysRemaining > 0
-    && trialDaysRemaining <= 3
-    && String(accountPlan.payment_status || "").toLowerCase() !== "paid"
+    && String(accountPlan.payment_status || "").toLowerCase() !== "paid";
+  const canSubscribeForExpiringLivePlan = String(accountPlan?.plan_type || "").toLowerCase() === "live"
+    && String(accountPlan?.account_plan_type || "").toLowerCase() === "live"
+    && String(accountPlan?.subscription_status || "").toLowerCase() === "active"
+    && Number.isInteger(liveDaysRemaining)
+    && liveDaysRemaining >= 0
+    && liveDaysRemaining <= 3;
+  const canSubscribe = Boolean(accountPlan)
+    && (canSubscribeForActiveTrial || canSubscribeForExpiringLivePlan)
     && !recurringSetupExists;
   const showTrialWarning = Boolean(accountPlan?.trial_active)
     && String(accountPlan.payment_status || "").toLowerCase() !== "paid"
