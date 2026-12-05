@@ -59,7 +59,8 @@ export default function SubscriptionCheckoutModal({
       .then(({ data }) => {
         if (!Array.isArray(data?.plans)) throw new TypeError("Subscription plans response is invalid");
         setPlans(data.plans);
-        setPlanId(String(initialPlanId || data.plans[0]?.id || ""));
+        const preferredPlan = data.plans.find((plan) => String(plan.id) === String(initialPlanId));
+        setPlanId(String(preferredPlan?.id || data.plans[0]?.id || ""));
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
