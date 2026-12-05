@@ -193,7 +193,7 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                     <p className="mt-0.5 text-[10px] text-slate-500">Name and identify this subscription plan.</p>
                   </div>
                 </div>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
                   <label className={labelClass}>Plan Name <span className="text-rose-600">*</span><input required maxLength={80} name="planName" value={form.planName} onChange={handleChange} placeholder="Enterprise" className={inputClass} /></label>
                   <label className={labelClass}>Plan Code <span className="text-slate-400">(auto if blank)</span><input disabled maxLength={50} name="planCode" value={form.planCode} placeholder="Generated automatically" className={`${inputClass} cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500`} /></label>
                   <div className={labelClass}>
@@ -210,7 +210,7 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                       <option value="trial">Trial Plan</option>
                     </CustomSelect>
                   </div>
-                  <label className={`${labelClass} sm:col-span-2 lg:col-span-3`}>Description<textarea maxLength={5000} name="description" value={form.description} onChange={handleChange} rows="3" placeholder="Describe this subscription plan..." className={`${inputClass} min-h-24 resize-y`} /></label>
+                  <label className={`${labelClass} sm:col-span-2`}>Description<textarea maxLength={5000} name="description" value={form.description} onChange={handleChange} rows="3" placeholder="Describe this subscription plan..." className={`${inputClass} min-h-24 resize-y`} /></label>
                 </div>
               </section>
 
