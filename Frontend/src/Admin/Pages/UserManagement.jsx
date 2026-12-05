@@ -555,12 +555,13 @@ export default function UserManagement() {
 
         {viewMode === "table" ? (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] text-left text-sm">
+            <table className="w-full min-w-[800px] text-left text-sm">
               <thead className="bg-gradient-to-r from-[#003B3B] to-[#008577] text-[10px] font-bold uppercase tracking-wide text-white">
                 <tr>
                   <th className="rounded-tl-xl px-4 py-4">S No</th>
                   <th className="px-4 py-4">Customer</th>
                   <th className="px-4 py-4">Contact</th>
+                  <th className="px-4 py-4">Customer Type</th>
                   <th className="px-4 py-4">Latest Activity</th>
                   <th className="rounded-tr-xl px-4 py-4 text-right">Open</th>
                 </tr>
@@ -574,6 +575,15 @@ export default function UserManagement() {
                       {customer.email && <p className="mt-0.5 text-xs text-slate-500">{customer.email}</p>}
                     </td>
                     <td className="px-5 py-4 text-slate-600">{customer.phone || "—"}</td>
+                    <td className="px-5 py-4">
+                      <div className="flex flex-wrap gap-1.5">
+                        {CATEGORIES.filter((category) => customer.sources[category.key]).map((category) => (
+                          <span key={category.key} className="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-[#087768]">
+                            {category.label.replace(/s$/, "")}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
                     <td className="px-5 py-4 text-slate-600">{formatDate(customer.date)}</td>
                     <td className="px-5 py-4 text-right">
                       <CustomerLinks customer={customer} />
@@ -582,7 +592,7 @@ export default function UserManagement() {
                 ))}
                 {!loading && filteredCustomers.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="px-5 py-12 text-center">
+                    <td colSpan={6} className="px-5 py-12 text-center">
                       <EmptyState category={currentCategory.label} search={search} />
                     </td>
                   </tr>
