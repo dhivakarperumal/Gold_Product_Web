@@ -95,7 +95,7 @@ function getShopTypeCondition(shopType) {
           SELECT MAX(latest_id.id) FROM subscriptions latest_id
           WHERE latest_id.gold_shop_id = gs.id
         )
-        AND (latest.subscription_status = 'expired' OR latest.end_date <= CURRENT_DATE())
+        AND latest.end_date < CURRENT_DATE()
     )`;
   }
   return '';
@@ -138,7 +138,7 @@ async function getPaymentOverview(shopType = 'all') {
   };
 }
 
-async function listTrialShops(params = {}) {
+async function listPlanShops(params = {}, shopType) {
   const {
     search = '',
     planId,
@@ -149,7 +149,7 @@ async function listTrialShops(params = {}) {
   const safePage = Math.max(1, Number(page));
   const offset = (safePage - 1) * Math.max(1, Number(limit));
   const safeLimit = Math.max(1, Math.min(100, Number(limit)));
-  const whereClauses = ['gs.deleted_at IS NULL', getShopTypeCondition('trial')];
+  const whereClauses = ['gs.deleted_at IS NULL', getShopTypeCondition(shopType)];
   const queryParams = [];
 
   if (search.trim()) {
@@ -281,7 +281,9 @@ async function listTrialShops(params = {}) {
  * 2. Payment List with Search, Filters, Sorting, and Pagination
  */
 async function listPayments(params = {}) {
-  if (params.shopType === 'trial') return listTrialShops(params);
+  if (params.shopType === 'trial' || params.shopType === 'expired' || params.shopType === 'today-expired') {
+    return listPlanShops(params, params.shopType);
+  }
 
   const {
     search = '',
@@ -806,7 +808,7 @@ module.exports = {
   initializePaymentManagementModule,
   getPaymentOverview,
   listPayments,
-  listTrialShops,
+  listPlanShops,
   getPaymentById,
   approvePayment,
   rejectPayment,

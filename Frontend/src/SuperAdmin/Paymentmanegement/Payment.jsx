@@ -156,6 +156,7 @@ export default function PaymentManagement({ shopType = "all" }) {
     expired: "Expired Shops",
     "today-expired": "Today Expired Shops"
   }[shopType];
+  const isPlanShopView = shopType === "trial" || shopType === "expired" || shopType === "today-expired";
 
   // Data states
   const [overview, setOverview] = useState({
@@ -270,9 +271,9 @@ export default function PaymentManagement({ shopType = "all" }) {
   }, [page, search, statusFilter, planFilter, methodFilter, dateFilter, shopType, sortBy, sortOrder]);
 
   useEffect(() => {
-    if (shopType !== "trial") loadOverview();
+    if (!isPlanShopView) loadOverview();
     loadPlans();
-  }, [loadOverview, loadPlans, shopType]);
+  }, [isPlanShopView, loadOverview, loadPlans, shopType]);
 
   useEffect(() => {
     loadPayments();
@@ -380,7 +381,7 @@ export default function PaymentManagement({ shopType = "all" }) {
       });
       toast.success(res.data.message || "Subscription renewal payment created");
       setRenewTarget(null);
-      if (shopType !== "trial") loadOverview();
+      if (!isPlanShopView) loadOverview();
       loadPayments();
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to renew subscription");
@@ -467,12 +468,20 @@ export default function PaymentManagement({ shopType = "all" }) {
             <div>
               <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-emerald-100/80">Super Admin | Finance</p>
               <h1 className="mt-1 text-xl font-black tracking-tight text-white sm:text-2xl">
-                {shopType === "trial" ? "Plans Ending Soon" : "Payment Management"}
+                {shopType === "trial"
+                  ? "Plans Ending Soon"
+                  : shopType === "expired"
+                    ? "Fully Expired Shops"
+                    : shopType === "today-expired" ? "Plans Expiring Today" : "Payment Management"}
               </h1>
               <p className="mt-1 max-w-2xl text-xs font-medium leading-5 text-emerald-50/80 sm:text-sm">
                 {shopType === "trial"
                   ? "Plans with more than 0 and up to 6 days remaining"
-                  : `Review, approve, reject, and manage subscription payments for ${shopTypeLabel.toLowerCase()}`}
+                  : shopType === "expired"
+                    ? "Only plans whose end date is before today"
+                    : shopType === "today-expired"
+                      ? "Only plans whose end date is today"
+                    : `Review, approve, reject, and manage subscription payments for ${shopTypeLabel.toLowerCase()}`}
               </p>
             </div>
           </div>
@@ -480,9 +489,9 @@ export default function PaymentManagement({ shopType = "all" }) {
           <button
             type="button"
             onClick={() => {
-              if (shopType !== "trial") loadOverview();
+              if (!isPlanShopView) loadOverview();
               loadPayments();
-              toast.success(shopType === "trial" ? "Trial shops refreshed" : "Payments refreshed");
+              toast.success(isPlanShopView ? "Shops refreshed" : "Payments refreshed");
             }}
             className="self-start inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-white/20 active:scale-95 sm:self-auto"
           >
@@ -493,7 +502,7 @@ export default function PaymentManagement({ shopType = "all" }) {
       </div>
 
       {/* ── 1. PAYMENT OVERVIEW CARDS ────────────────────────────────────────── */}
-      {shopType !== "trial" && <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+      {!isPlanShopView && <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
         <PaymentOverviewCard
           label="Total Payments"
           value={formatCompactNumber(overview.totalPayments)}
@@ -545,15 +554,15 @@ export default function PaymentManagement({ shopType = "all" }) {
       <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-3 flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500">
           <Filter className="h-3.5 w-3.5 text-emerald-700" />
-          <span>{shopType === "trial" ? "Find a shop" : "Find a transaction"}</span>
+          <span>{isPlanShopView ? "Find a shop" : "Find a transaction"}</span>
         </div>
-        <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${shopType === "trial" ? "xl:grid-cols-2" : "xl:grid-cols-5"}`}>
+        <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${isPlanShopView ? "xl:grid-cols-2" : "xl:grid-cols-5"}`}>
           {/* Search by Shop Name / Txn ID */}
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
             <input
               type="text"
-              placeholder={shopType === "trial" ? "Search shop, owner, shop code..." : "Search shop, owner, txn ID..."}
+              placeholder={isPlanShopView ? "Search shop, owner, shop code..." : "Search shop, owner, txn ID..."}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -564,7 +573,7 @@ export default function PaymentManagement({ shopType = "all" }) {
           </div>
 
           {/* Filter by Payment Status */}
-          {shopType !== "trial" && <div>
+          {!isPlanShopView && <div>
             <CustomSelect
               value={statusFilter}
               onChange={(e) => {
@@ -604,7 +613,7 @@ export default function PaymentManagement({ shopType = "all" }) {
           </div>
 
           {/* Filter by Payment Method */}
-          {shopType !== "trial" && <div>
+          {!isPlanShopView && <div>
             <CustomSelect
               value={methodFilter}
               onChange={(e) => {
@@ -625,7 +634,7 @@ export default function PaymentManagement({ shopType = "all" }) {
           </div>}
 
           {/* Filter by Payment Date */}
-          {shopType !== "trial" && <div className="flex items-center gap-2">
+          {!isPlanShopView && <div className="flex items-center gap-2">
             <div className="relative flex-1">
               <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
               <input
@@ -662,17 +671,27 @@ export default function PaymentManagement({ shopType = "all" }) {
             </span>
             <div>
               <h2 className="text-sm font-black tracking-tight text-slate-900 sm:text-base">
-                {shopType === "trial" ? "Shops with plans ending in 1 to 6 days" : "Payment transactions"}
+                {shopType === "trial"
+                  ? "Shops with plans ending in 1 to 6 days"
+                  : shopType === "expired"
+                    ? "Fully expired shops"
+                    : shopType === "today-expired" ? "Shops whose plans end today" : "Payment transactions"}
               </h2>
               <p className="mt-0.5 text-[11px] font-medium text-slate-500">
-                {shopType === "trial" ? "Plans ending soon, including shops without a payment record" : "Review payment details and manage transaction actions"}
+                {shopType === "trial"
+                  ? "Plans ending soon, including shops without a payment record"
+                  : shopType === "expired"
+                    ? "Only subscriptions that ended before today"
+                    : shopType === "today-expired"
+                      ? "Only subscriptions ending today"
+                    : "Review payment details and manage transaction actions"}
               </p>
             </div>
           </div>
           {pagination && (
             <span className="inline-flex items-center gap-1.5 self-start rounded-full border border-emerald-100 bg-emerald-50 px-3.5 py-1.5 text-[11px] font-extrabold text-emerald-800 sm:self-auto">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              {pagination.total || 0} {shopType === "trial" ? "shops" : "records"}
+              {pagination.total || 0} {isPlanShopView ? "shops" : "records"}
             </span>
           )}
         </div>
@@ -713,10 +732,14 @@ export default function PaymentManagement({ shopType = "all" }) {
                       <Wallet className="h-7 w-7 stroke-[1.5]" />
                     </span>
                     <p className="text-sm font-extrabold text-slate-700">
-                      {shopType === "trial" ? "No shops with plans ending in 1 to 6 days" : "No payment records found"}
+                      {shopType === "trial"
+                        ? "No shops with plans ending in 1 to 6 days"
+                        : shopType === "expired"
+                          ? "No fully expired shops"
+                          : shopType === "today-expired" ? "No shops whose plans end today" : "No payment records found"}
                     </p>
                     <p className="mt-1 text-xs font-medium text-slate-400">
-                      {shopType === "trial" ? "Try changing your search or plan filter" : "Try modifying your search or filters"}
+                      {isPlanShopView ? "Try changing your search or plan filter" : "Try modifying your search or filters"}
                     </p>
                   </td>
                 </tr>
@@ -744,7 +767,7 @@ export default function PaymentManagement({ shopType = "all" }) {
                     <td className="border-y border-slate-100 bg-white px-4 py-4 transition-colors group-hover:bg-emerald-50/60">
                       <div className="flex max-w-[205px] items-center gap-1.5">
                         <span className={`min-w-0 truncate rounded-lg border px-2.5 py-1.5 font-mono text-[10px] font-bold ${p.transactionId === "PENDING" ? "border-amber-100 bg-amber-50 text-amber-800" : "border-slate-100 bg-slate-50 text-slate-700"}`}>
-                          {p.transactionId || (shopType === "trial" ? "No payment record" : "—")}
+                          {p.transactionId || (isPlanShopView ? "No payment record" : "—")}
                         </span>
                         {p.hasPaymentRecord && p.transactionId !== "PENDING" && (
                           <button
@@ -805,7 +828,9 @@ export default function PaymentManagement({ shopType = "all" }) {
                     </td>
 
                     <td className="border-y border-slate-100 bg-white px-4 py-4 text-center transition-colors group-hover:bg-emerald-50/60">
-                      {renderStatusBadge(shopType === "trial" && !p.hasPaymentRecord ? "plan ending" : p.paymentStatus)}
+                      {renderStatusBadge(isPlanShopView && !p.hasPaymentRecord
+                        ? (shopType === "expired" ? "expired" : shopType === "today-expired" ? "ending today" : "plan ending")
+                        : p.paymentStatus)}
                     </td>
 
                     <td className="whitespace-nowrap rounded-r-xl border-y border-r border-slate-100 bg-white px-4 py-4 text-center transition-colors group-hover:bg-emerald-50/60">
@@ -870,7 +895,7 @@ export default function PaymentManagement({ shopType = "all" }) {
         {pagination && pagination.totalPages > 1 && (
           <div className="flex flex-col gap-3 border-t border-slate-100 bg-white px-4 py-4 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <span className="font-medium">
-              Showing page {pagination.page || 1} of {pagination.totalPages || 1} ({pagination.total || 0} total {shopType === "trial" ? "shops" : "payments"})
+              Showing page {pagination.page || 1} of {pagination.totalPages || 1} ({pagination.total || 0} total {isPlanShopView ? "shops" : "payments"})
             </span>
             <div className="flex items-center gap-2">
               <button

@@ -90,17 +90,18 @@ test('soon-ending plan list includes shops with no payment record', async (conte
   assert.equal(result.items[0].daysRemaining, 3);
 });
 
-test('expired shop filtering applies to payment counts and rows using the latest subscription', async (context) => {
+test('expired shop filtering only includes shops whose latest plan ended before today', async (context) => {
   const queries = await capturePaymentQueries(context, { shopType: 'expired' });
 
   assert.equal(queries.length, 2);
   for (const { sql } of queries) {
-    assert.match(sql, /latest\.subscription_status = 'expired'/);
-    assert.match(sql, /latest\.end_date <= CURRENT_DATE\(\)/);
+    assert.match(sql, /latest\.end_date < CURRENT_DATE\(\)/);
   }
+  assert.match(queries[0].sql, /COUNT\(DISTINCT gs\.id\)/);
+  assert.match(queries[1].sql, /LEFT JOIN payments/);
 });
 
-test('today-expired shop filtering only includes latest subscriptions ending today', async (context) => {
+test('today-expired shop list includes shops whose latest plan ends today', async (context) => {
   const queries = await capturePaymentQueries(context, { shopType: 'today-expired' });
 
   assert.equal(queries.length, 2);
@@ -108,6 +109,8 @@ test('today-expired shop filtering only includes latest subscriptions ending tod
     assert.match(sql, /latest\.end_date = CURRENT_DATE\(\)/);
     assert.doesNotMatch(sql, /latest\.end_date <= CURRENT_DATE\(\)/);
   }
+  assert.match(queries[0].sql, /COUNT\(DISTINCT gs\.id\)/);
+  assert.match(queries[1].sql, /LEFT JOIN payments/);
 });
 
 test('all shops leaves payment queries unfiltered by subscription type', async (context) => {
@@ -123,8 +126,7 @@ test('all shops leaves payment queries unfiltered by subscription type', async (
 test('payment overview uses the same shop type filter as the payment list', async (context) => {
   const query = await captureOverviewQuery(context, 'expired');
 
-  assert.match(query, /latest\.subscription_status = 'expired'/);
-  assert.match(query, /latest\.end_date <= CURRENT_DATE\(\)/);
+  assert.match(query, /latest\.end_date < CURRENT_DATE\(\)/);
 });
 
 test('trial overview only includes shops with plans ending in one to six days', async (context) => {
