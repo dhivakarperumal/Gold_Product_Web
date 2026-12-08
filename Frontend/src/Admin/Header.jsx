@@ -65,13 +65,13 @@ const pageTitles = {
   "/admin/tack-orders": "Take Orders",
   "/admin/tackAllOrders": "All Take Orders",
   "/admin/loans/customermanagement": "Customer Management",
-  "/admin/loans/customers": "Customer Management",
+  "/admin/loans/customers": "Customer Details",
   "/admin/loans/allloans": "All Loans",
   "/admin/loans/stickerprint": "Sticker Print",
-  "/admin/loans/createloan": "All Loans",
-  "/admin/loans/edit": "All Loans",
-  "/admin/loans/details": "All Loans",
-  "/admin/loans/interestmanagement": "All Loans",
+  "/admin/loans/createloan": "Create Loan",
+  "/admin/loans/edit": "Edit Loan",
+  "/admin/loans/details": "Loan Details",
+  "/admin/loans/interestmanagement": "Interest Management",
   "/admin/loans/overdueloans": "Overdue Loans",
   "/admin/loans/loanreniwel": "Loan Renewal",
   "/admin/loans/goldrelease": "Gold Release",
@@ -82,6 +82,8 @@ const pageTitles = {
  
   "/admin/users/all": "Customers",
   "/admin/users/new": "New Users",
+  "/admin/users/management": "User Management",
+  "/admin/users/management/details": "User Details",
   
   "/admin/banners": "Banners",
   "/admin/videos": "Showcase Videos",
@@ -98,6 +100,9 @@ const pageTitles = {
   "/admin/funds": "Fund Management",
   "/admin/settings/daily-gold-rate": "Daily Gold Rate",
   "/admin/settings/receipt": "Receipt Settings",
+  "/admin/settings/codes": "Code Generation",
+  "/admin/settings/home-sections": "Home Product Sections",
+  "/admin/catalog": "Product Catalog",
   "/admin/profile": "Profile",
   "/admin/settings/profile": "Profile",
 };
@@ -106,7 +111,8 @@ const Header = ({
   onMenuClick,
   showMenuButton = true,
   productSearch,
-  onProductSearchChange
+  onProductSearchChange,
+  pageTitle
 }) => {
   const [showDropdown, setShowDropdown] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -152,15 +158,19 @@ const Header = ({
   }, [showSearch]);
 
   const getPageTitle = () => {
-    if (pageTitles[location.pathname]) return pageTitles[location.pathname];
-    if (location.pathname.startsWith("/admin/customer-view-products/")) return "Product Details";
-    if (location.pathname.startsWith("/admin/enquiries/edit/")) return pageTitles["/admin/enquiries/edit"];
-    if (/^\/admin\/products\/[^/]+$/.test(location.pathname)
-      && !["all", "add", "stock", "category"].includes(location.pathname.split("/").at(-1))) {
-      return pageTitles["/admin/products/all"];
+    const currentPath = location.pathname.replace(/\/+$/, "") || "/";
+    if (pageTitles[currentPath]) return pageTitles[currentPath];
+    if (currentPath.startsWith("/admin/tackAllOrders/")) return "Take Order Details";
+    if (currentPath.startsWith("/admin/customer-view-products/")) return "Product Details";
+    if (currentPath.startsWith("/admin/enquiries/edit/")) return pageTitles["/admin/enquiries/edit"];
+    if (/^\/admin\/products\/[^/]+$/.test(currentPath)
+      && !["all", "add", "stock", "category"].includes(currentPath.split("/").at(-1))) {
+      return "Product Details";
     }
-    for (const [path, title] of Object.entries(pageTitles)) {
-      if (location.pathname.startsWith(path + "/")) return title;
+    const matchingPageTitles = Object.entries(pageTitles)
+      .sort(([firstPath], [secondPath]) => secondPath.length - firstPath.length);
+    for (const [path, title] of matchingPageTitles) {
+      if (currentPath.startsWith(path + "/")) return title;
     }
     return "Dashboard";
   };
@@ -510,7 +520,7 @@ const Header = ({
           <div className="hidden sm:flex flex-col">
             <h1 className="text-xl sm:text-2xl font-black 
               text-slate-800 tracking-tight truncate leading-none">
-              {getPageTitle()}
+              {pageTitle || getPageTitle()}
             </h1>
             <p className="hidden sm:block text-[10px] text-blue-600 font-bold uppercase tracking-[0.2em] mt-1 opacity-70">
               Hi Welcome, {userName} ({userRole})

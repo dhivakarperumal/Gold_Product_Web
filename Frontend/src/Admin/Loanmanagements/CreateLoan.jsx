@@ -28,19 +28,6 @@ const COMPOUND_FREQUENCIES = [
   ["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"],
   ["quarterly", "Quarterly"], ["half_yearly", "Half-Yearly"], ["yearly", "Yearly"]
 ];
-const GOLD_PURITY_OPTIONS = [
-  ["24K / 999", "24K (999)"],
-  ["22K / 916", "22K (916)"],
-  ["20K / 833", "20K (833)"],
-  ["18K / 750", "18K (750)"],
-  ["14K / 585", "14K (585)"]
-];
-const METAL_OPTIONS = {
-  Gold: GOLD_PURITY_OPTIONS,
-  Silver: [["999", "999 Fine"]],
-  Platinum: [["950", "950"], ["900", "900"]],
-  Diamond: [["D-F / VVS", "D-F / VVS"], ["G-H / VS", "G-H / VS"], ["I-J / SI", "I-J / SI"]]
-};
 const JEWELLERY_TYPE_OPTIONS = [
   ["Bangles", "Bangles"],
   ["Chains", "Chains"],
@@ -264,6 +251,7 @@ export default function CreateLoan() {
   const navigate = useNavigate();
   const [customers, setCustomers] = useState([]);
   const [interestTypes, setInterestTypes] = useState([]);
+  const [metalTypes, setMetalTypes] = useState([]);
   const [customerQuery, setCustomerQuery] = useState("");
   const [customer, setCustomer] = useState(null);
   const [customerLoans, setCustomerLoans] = useState([]);
@@ -352,14 +340,28 @@ export default function CreateLoan() {
     Promise.all([
       api.get("/customers"),
       api.get("/loans/interest-types"),
+      api.get("/metals/manage"),
       id ? api.get(`/loans/${id}`) : Promise.resolve(null)
     ])
-      .then(async ([customerResponse, interestResponse, loanResponse]) => {
+      .then(async ([customerResponse, interestResponse, metalResponse, loanResponse]) => {
         if (!active) return;
         if (!Array.isArray(customerResponse.data) || !Array.isArray(interestResponse.data)) {
           throw new Error("The server returned invalid customer or interest-method data.");
         }
+        if (!Array.isArray(metalResponse.data)) {
+          throw new Error("The server returned invalid metal type data.");
+        }
         setCustomers(customerResponse.data);
+        const activeMetalTypes = metalResponse.data.reduce((types, metal) => {
+          const name = String(metal.name || "").trim();
+          if ((metal.status || "Active") === "Active"
+            && name
+            && !types.some((type) => type.toLowerCase() === name.toLowerCase())) {
+            types.push(name);
+          }
+          return types;
+        }, []);
+        setMetalTypes(activeMetalTypes);
         const availableInterestTypes = loanResponse
           ? interestResponse.data.filter((type) => (
             type.enabled || type.type_key === loanResponse.data.interest_type
@@ -377,6 +379,7 @@ export default function CreateLoan() {
           setOtherJewelleryType("");
           setForm({
             ...initialLoan(),
+            metal_type: activeMetalTypes.find((metal) => metal.toLowerCase() === "gold") || activeMetalTypes[0] || "",
             interest_type: availableInterestTypes[0]?.type_key || ""
           });
           if (preselectedCustomerId) {
@@ -525,6 +528,13 @@ export default function CreateLoan() {
   }, [customers, customerQuery]);
 
   const activeGoldRate = getRateForPurity(activeRateSet, form.gold_purity, form.metal_type);
+  const metalTypeOptions = metalTypes.map((metal) => [metal, metal]);
+  if (loanRecord?.metal_type && !metalTypes.some((metal) => metal.toLowerCase() === loanRecord.metal_type.toLowerCase())) {
+    metalTypeOptions.push([loanRecord.metal_type, `${loanRecord.metal_type} (saved)`]);
+  }
+  const activePurityOptions = (activeRateSet?.rates || [])
+    .filter((rate) => rate.metal_type.toLowerCase() === form.metal_type.toLowerCase())
+    .map((rate) => [rate.purity, rate.purity]);
   const savedPurityUnchanged = (loanRecord?.metal_type || "Gold") === form.metal_type
     && loanRecord?.gold_purity === form.gold_purity;
   const appliedGoldRate = loanRecord && savedPurityUnchanged
@@ -624,7 +634,10 @@ export default function CreateLoan() {
   };
 
   const handleReset = () => {
-    setForm(initialLoan());
+    setForm({
+      ...initialLoan(),
+      metal_type: metalTypes.find((metal) => metal.toLowerCase() === "gold") || metalTypes[0] || ""
+    });
     setActiveLoanTab(0);
     setLoanAmountError("");
     loanRequestKey.current = null;
@@ -1240,7 +1253,7 @@ export default function CreateLoan() {
                 required
               />
             )}
-            <FormSelect label="Metal Type" name="metal_type" form={form} onChange={handleChange} required disabled={Boolean(loanRecord && loanRecord.gold_rate_per_gram == null)} options={["Gold", "Silver", "Platinum", "Diamond"].map((metal) => [metal, metal])} />
+            <FormSelect label="Metal Type" name="metal_type" form={form} onChange={handleChange} required disabled={Boolean(loanRecord && loanRecord.gold_rate_per_gram == null)} options={metalTypeOptions} />
             <FormSelect
               label={`${form.metal_type} Purity / Quality`}
               name="gold_purity"
@@ -1253,10 +1266,10 @@ export default function CreateLoan() {
                 : `Select the ${form.metal_type.toLowerCase()} purity or quality matching its active rate.`}
               options={[
                 ["", `Select ${form.metal_type.toLowerCase()} purity / quality`],
-                ...(!(METAL_OPTIONS[form.metal_type] || []).some(([value]) => value === form.gold_purity) && form.gold_purity
+                ...(!activePurityOptions.some(([value]) => value === form.gold_purity) && form.gold_purity
                   ? [[form.gold_purity, `${form.gold_purity} (saved)`]]
                   : []),
-                ...(METAL_OPTIONS[form.metal_type] || [])
+                ...activePurityOptions
               ]}
             />
             <FormField label={`Gross Weight (${weightUnit})`} name="gross_weight" form={form} onChange={handleChange} type="number" min="0.001" step="0.001" required />

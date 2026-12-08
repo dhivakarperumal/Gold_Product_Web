@@ -4,7 +4,10 @@ const express = require('express');
 const cors = require('cors');
 const path = require('node:path');
 const { initializeDatabase } = require('./src/config/db');
-const { initializeAuthModule } = require('./src/modules/authModule');
+const {
+  backfillUserOwnersFromShops,
+  initializeAuthModule
+} = require('./src/modules/authModule');
 const { initializeCategoryModule } = require('./src/modules/categoryModule');
 const { initializeMetalModule } = require('./src/modules/metalModule');
 const { initializeProductModule } = require('./src/modules/productModule');
@@ -19,6 +22,7 @@ const { initializeStoreModule } = require('./src/modules/storeModule');
 const { initializeBillingModule } = require('./src/modules/billingModule');
 const { initializeTackOrderModule } = require('./src/modules/tackOrderModule');
 const { initializeReceiptSettingsModule } = require('./src/modules/receiptSettingsModule');
+const { initializeCodeGenerationModule } = require('./src/modules/codeGenerationModule');
 const { initializeHomeSectionModule } = require('./src/modules/homeSectionModule');
 const { initializeFundsModule } = require('./src/modules/fundsModule');
 const { initializeEnquiryModule } = require('./src/modules/enquiryModule');
@@ -91,6 +95,7 @@ app.use((error, req, res, next) => {
 async function startServer() {
   await initializeDatabase();
   await initializeAuthModule();
+  await initializeCodeGenerationModule();
   await initializeKycModule();
   await initializeFundsModule();
   await initializeEnquiryModule();
@@ -99,6 +104,7 @@ async function startServer() {
   await initializeProductModule();
   await initializeSuperAdminGoldShopModule();
   await initializeLoanCustomerModule();
+  await backfillUserOwnersFromShops();
   await initializeLoanModule();
   await initializeBannerModule();
   await initializeGoldRateModule();
@@ -110,8 +116,8 @@ async function startServer() {
   await initializeTackOrderModule();
   await initializeReceiptSettingsModule();
   await initializeHomeSectionModule();
-  await startSubscriptionExpiryJob();
   await initializeSubscriptionPlanModule();
+  await startSubscriptionExpiryJob();
   await initializeRevenueReportModule();
   await initializePaymentManagementModule();
   server.listen(PORT, () => {

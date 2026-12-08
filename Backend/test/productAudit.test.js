@@ -4,12 +4,18 @@ const test = require('node:test');
 const productModulePath = require.resolve('../src/modules/productModule');
 const productControllerPath = require.resolve('../src/controllers/productController');
 const productModule = require(productModulePath);
+const codeGenerationModule = require('../src/modules/codeGenerationModule');
 
 async function withControllerMocks(mocks, run) {
   const originals = {};
   for (const [name, implementation] of Object.entries(mocks)) {
-    originals[name] = productModule[name];
-    productModule[name] = implementation;
+    if (name === 'generateEntityCode') {
+      originals[name] = codeGenerationModule.generateEntityCode;
+      codeGenerationModule.generateEntityCode = implementation;
+    } else {
+      originals[name] = productModule[name];
+      productModule[name] = implementation;
+    }
   }
   delete require.cache[productControllerPath];
 
@@ -17,7 +23,8 @@ async function withControllerMocks(mocks, run) {
     await run(require(productControllerPath));
   } finally {
     for (const [name, implementation] of Object.entries(originals)) {
-      productModule[name] = implementation;
+      if (name === 'generateEntityCode') codeGenerationModule.generateEntityCode = implementation;
+      else productModule[name] = implementation;
     }
     delete require.cache[productControllerPath];
   }
@@ -41,6 +48,7 @@ function responseRecorder() {
 test('product creation stores the authenticated user UUID and ignores client audit fields', async () => {
   let insertedProduct;
   await withControllerMocks({
+    generateEntityCode: async () => 'SR-PR-001',
     createProduct: async (product) => {
       insertedProduct = product;
       return { id: 1, product_code: product.product_code };
@@ -61,6 +69,7 @@ test('product creation stores the authenticated user UUID and ignores client aud
     assert.equal(res.statusCode, 201);
     assert.equal(insertedProduct.created_by, 'authenticated-user-uuid');
     assert.equal(insertedProduct.updated_by, undefined);
+    assert.equal(insertedProduct.product_code, 'SR-PR-001');
   });
 });
 
@@ -131,7 +140,7 @@ test('latest product codes are requested for the authenticated user UUID', async
   await withControllerMocks({
     getLatestProductCode: async (userId) => {
       requestedUserId = userId;
-      return 'GOLD-PRD-001';
+      return 'SR-PR-001';
     }
   }, async ({ latestProductCode }) => {
     const res = responseRecorder();
@@ -140,7 +149,7 @@ test('latest product codes are requested for the authenticated user UUID', async
     }, res, (error) => { throw error; });
 
     assert.equal(requestedUserId, 'authenticated-user-uuid');
-    assert.deepEqual(res.body, { latestCode: 'GOLD-PRD-001' });
+    assert.deepEqual(res.body, { latestCode: 'SR-PR-001' });
   });
 });
 

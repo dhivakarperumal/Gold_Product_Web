@@ -29,30 +29,15 @@ import {
   CheckCircle2,
   MessageCircle,
   ClipboardList,
-  Printer
+  Printer,
+  UsersRound
 } from "lucide-react";
 
 /* ================= NAV ITEMS ================= */
 const navItems = [
   { path: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { path: "/admin/settings/daily-gold-rate", label: "Daily Gold Rate", icon: Coins },
-  { path: "/admin/customer-view-products", label: "Customer View Product", icon: Eye },
 
- 
-  
- 
-
-  {
-    label: "Take Order",
-    icon: ClipboardList,
-    children: [
-     { path: "/admin/tack-orders", label: "Take Order", icon: ClipboardList },
-     { path: "/admin/tackAllOrders", label: "All Take Orders", icon: ClipboardList },
-    ],
-  },
-  
-   { path: "/admin/billings", label: "Billing", icon: Files },
- 
   {
     label: "Loan Management",
     icon: HandCoins,
@@ -84,6 +69,25 @@ const navItems = [
       
     ],
   },
+  
+  { path: "/admin/customer-view-products", label: "Customer View Product", icon: Eye },
+
+ 
+  
+ 
+
+  {
+    label: "Take Order",
+    icon: ClipboardList,
+    children: [
+     { path: "/admin/tack-orders", label: "Take Order", icon: ClipboardList },
+     { path: "/admin/tackAllOrders", label: "All Take Orders", icon: ClipboardList },
+    ],
+  },
+  
+  { path: "/admin/billings", label: "Billing", icon: Files },
+ 
+  
 
 
   {
@@ -127,15 +131,17 @@ const navItems = [
   // },
 
 
-  {
-    label: "Dealers",
-    icon: Handshake,
-    children: [
-      { path: "/admin/dealers", label: "Dealer", icon: List },
-      { path: "/admin/dealers/purchases", label: "Purchases & Payables", icon: Files },
-      // { path: "/admin/dealers/refining", label: "Old Gold & Refining", icon: Gem },
-    ],
-  },
+  // {
+  //   label: "Dealers",
+  //   icon: Handshake,
+  //   children: [
+  //     { path: "/admin/dealers", label: "Dealer", icon: List },
+  //     { path: "/admin/dealers/purchases", label: "Purchases & Payables", icon: Files },
+  //     // { path: "/admin/dealers/refining", label: "Old Gold & Refining", icon: Gem },
+  //   ],
+  // },
+
+  { path: "/admin/users/management", label: "User Management", icon: UsersRound },
 
   { path: "/admin/reports", label: "Reports", icon: BarChart3 },
   
@@ -330,7 +336,7 @@ const Sidebar = ({ isOpen, onClose, collapsed, onToggleCollapse }) => {
 
                   {/* ===== SUB MENU ===== */}
                   <div
-                    className={`hide-scrollbar ml-3 space-y-1 overflow-y-auto border-l border-white/10 pl-3 transition-all duration-300 ${collapsed ? "lg:hidden" : ""}
+                    className={`hide-scrollbar ml-3 space-y-1 overflow-y-auto pl-3 transition-all duration-300 ${collapsed ? "lg:hidden" : ""}
                     ${isMenuOpen ? "max-h-80 py-1 opacity-100" : "max-h-0 opacity-0"}`}
                   >
                     {item.children.map((sub) => {

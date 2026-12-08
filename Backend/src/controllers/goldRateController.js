@@ -2,6 +2,7 @@ const {
   activateRateBatch,
   createRateBatch,
   deleteRateBatch,
+  getConfiguredRateSpecs,
   getCurrentGoldRates,
   listRateBatches,
   listRateHistory,
@@ -23,7 +24,11 @@ function validDate(value) {
   return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value;
 }
 
-function normalizeBatch(body) {
+function rateSpecKey(metalType, purity) {
+  return `${String(metalType).toLowerCase()}::${String(purity).toLowerCase()}`;
+}
+
+function normalizeBatch(body, configuredRateSpecs = RATE_SPECS) {
   if (!validDate(body.rate_date)) return { error: 'Enter a valid rate date' };
   if (typeof body.effective_from !== 'string' || Number.isNaN(new Date(body.effective_from).valueOf())) {
     return { error: 'Enter a valid effective date and time' };
@@ -37,16 +42,51 @@ function normalizeBatch(body) {
   if (!Number.isFinite(wastagePercentage) || wastagePercentage < 0 || wastagePercentage > 100) {
     return { error: 'Wastage percentage must be between 0 and 100' };
   }
-  if (!body.rates || typeof body.rates !== 'object' || Array.isArray(body.rates)) {
-    return { error: 'Enter all required rates' };
+  if (!body.rates || typeof body.rates !== 'object') {
+    return { error: 'Enter at least one rate' };
+  }
+  if (!Array.isArray(configuredRateSpecs) || configuredRateSpecs.length === 0) {
+    return { error: 'Add an active metal with at least one purity before updating daily rates' };
+  }
+  const rateSpecs = configuredRateSpecs.map((spec) => ({
+    ...spec,
+    key: spec.key || rateSpecKey(spec.metal_type, spec.purity)
+  }));
+  if (Array.isArray(body.rates)) {
+    if (body.rates.length > rateSpecs.length) {
+      return { error: 'Rates must match the configured metal purities' };
+    }
+    const submittedKeys = new Set();
+    for (const rate of body.rates) {
+      const key = rateSpecKey(rate?.metal_type, rate?.purity);
+      if (submittedKeys.has(key) || !rateSpecs.some((spec) => (
+        rateSpecKey(spec.metal_type, spec.purity) === key
+      ))) {
+        return { error: 'Rates must match the configured metal purities' };
+      }
+      submittedKeys.add(key);
+    }
   }
   const rates = {};
-  for (const spec of RATE_SPECS) {
-    const value = numericValue(body.rates[spec.key]);
+  const submittedRateSpecs = [];
+  for (const spec of rateSpecs) {
+    const submittedRate = Array.isArray(body.rates)
+      ? body.rates.find((rate) => rateSpecKey(rate?.metal_type, rate?.purity)
+        === rateSpecKey(spec.metal_type, spec.purity))
+      : null;
+    const rawValue = Array.isArray(body.rates)
+      ? submittedRate?.rate_per_unit ?? submittedRate?.rate_per_gram ?? submittedRate?.value
+      : body.rates[spec.key];
+    if (rawValue == null || (typeof rawValue === 'string' && !rawValue.trim())) continue;
+    const value = numericValue(rawValue);
     if (!Number.isFinite(value) || value <= 0 || value > 1000000000) {
       return { error: `Enter a valid positive rate for ${`${spec.metal_type} ${spec.purity}`}` };
     }
     rates[spec.key] = value;
+    submittedRateSpecs.push(spec);
+  }
+  if (!submittedRateSpecs.length) {
+    return { error: 'Enter at least one valid rate' };
   }
   if (typeof body.reason !== 'string' || !body.reason.trim() || body.reason.trim().length > 500) {
     return { error: 'A reason of 1 to 500 characters is required' };
@@ -59,6 +99,7 @@ function normalizeBatch(body) {
       making_charge_value: makingChargeValue,
       wastage_percentage: wastagePercentage,
       rates,
+      rateSpecs: submittedRateSpecs,
       reason: body.reason.trim()
     }
   };
@@ -93,9 +134,10 @@ async function getHistory(req, res, next) {
 }
 
 async function postRates(req, res, next) {
-  const normalized = normalizeBatch(req.body || {});
-  if (normalized.error) return res.status(400).json({ message: normalized.error });
   try {
+    const rateSpecs = await getConfiguredRateSpecs(req.adminUser.user_id);
+    const normalized = normalizeBatch(req.body || {}, rateSpecs);
+    if (normalized.error) return res.status(400).json({ message: normalized.error });
     const batch = await createRateBatch(normalized.batch, req.adminUser.user_id);
     return res.status(201).json(batch);
   } catch (error) {
@@ -107,13 +149,14 @@ async function postRates(req, res, next) {
 }
 
 async function putRates(req, res, next) {
-  const normalized = normalizeBatch(req.body || {});
-  if (normalized.error) return res.status(400).json({ message: normalized.error });
-  const expectedVersion = numericValue((req.body || {}).expected_version);
-  if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
-    return res.status(400).json({ message: 'A valid rate-set version is required. Refresh the draft and try again.' });
-  }
   try {
+    const rateSpecs = await getConfiguredRateSpecs(req.adminUser.user_id);
+    const normalized = normalizeBatch(req.body || {}, rateSpecs);
+    if (normalized.error) return res.status(400).json({ message: normalized.error });
+    const expectedVersion = numericValue((req.body || {}).expected_version);
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+      return res.status(400).json({ message: 'A valid rate-set version is required. Refresh the draft and try again.' });
+    }
     const result = await updateRateBatch(
       req.params.id,
       normalized.batch,

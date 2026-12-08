@@ -1,6 +1,6 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, CreditCard, Eye, EyeOff, FileText, LoaderCircle, MapPin, Store, UploadCloud, UserRound, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, CreditCard, Eye, EyeOff, FileText, LoaderCircle, MapPin, Store, UploadCloud, UserRound, X } from "lucide-react";
 import { toast } from "react-hot-toast";
 import api from "../../api";
 import { formatCurrency } from "../../utils/currency";
@@ -42,6 +42,13 @@ function formatStoredDate(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) ? formatDate(date) : "—";
 }
 
+function isValidIsoDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 function mobileLoginPassword(value) {
   return String(value || "").replace(/[\s()-]/g, "").trim();
 }
@@ -60,19 +67,31 @@ function validateField(name, value, { required = false, otherValue = "" } = {}) 
     if (!trimmed) return `${name === "ownerName" ? "Name" : "Shop name"} is required.`;
     return trimmed.length <= 150 ? "" : `${name === "ownerName" ? "Name" : "Shop name"} must be 150 characters or fewer.`;
   }
+  const requiredLabels = { address: "Shop address", city: "City", state: "State", district: "District" };
+  if (name in requiredLabels && required && !trimmed) return `${requiredLabels[name]} is required.`;
+  if (name === "state" && trimmed
+    && !INDIAN_STATES_AND_UTS.some((state) => state.toLowerCase() === trimmed.toLowerCase())) {
+    return "Select a state from the suggestions.";
+  }
   if (name === "mobile") {
     if (!trimmed) return "Mobile number is required.";
     return /^[6-9]\d{9}$/.test(trimmed) ? "" : "Enter a 10-digit mobile number starting with 6, 7, 8, or 9.";
   }
-  if (name === "aadhaarNumber" && trimmed && !/^\d{12}$/.test(trimmed)) {
-    return "Aadhaar number must contain exactly 12 digits.";
+  if (name === "aadhaarNumber") {
+    if (!trimmed && required) return "Aadhaar number is required.";
+    if (trimmed && !/^\d{12}$/.test(trimmed)) {
+      return "Aadhaar number must contain exactly 12 digits.";
+    }
   }
   if (name === "gstNumber" && trimmed
     && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/i.test(trimmed)) {
     return "Enter a valid 15-character GSTIN.";
   }
-  if (name === "pincode" && trimmed && !/^[1-9]\d{5}$/.test(trimmed)) {
-    return "Pincode must be a valid 6-digit Indian postal code.";
+  if (name === "pincode") {
+    if (!trimmed && required) return "Pincode is required.";
+    if (trimmed && !/^[1-9]\d{5}$/.test(trimmed)) {
+      return "Pincode must be a valid 6-digit Indian postal code.";
+    }
   }
   if (name === "email") {
     if (!trimmed && required) return "Email ID is required for shop login.";
@@ -81,10 +100,16 @@ function validateField(name, value, { required = false, otherValue = "" } = {}) 
     }
   }
   if (name === "startDate" && required) {
-    const [year, month, day] = trimmed.split("-").map(Number);
-    const date = new Date(Date.UTC(year, month - 1, day));
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed) || date.toISOString().slice(0, 10) !== trimmed) {
+    if (!isValidIsoDate(trimmed)) {
       return "Enter a valid subscription start date.";
+    }
+  }
+  if (name === "endDate" && required) {
+    if (!isValidIsoDate(trimmed)) {
+      return "Enter a valid subscription end date.";
+    }
+    if (otherValue && trimmed <= otherValue) {
+      return "End date must be after the subscription start date.";
     }
   }
   if (name === "loginUsername" && required) {
@@ -104,16 +129,36 @@ function validateField(name, value, { required = false, otherValue = "" } = {}) 
   return "";
 }
 
-function estimatedEndDate(startDate, duration) {
+function addDays(dateValue, days) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue) || !Number.isSafeInteger(days) || days < 0) return "";
+  const [year, month, day] = dateValue.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== dateValue) return "";
+  date.setUTCDate(date.getUTCDate() + days);
+  if (!Number.isFinite(date.getTime()) || date.getUTCFullYear() > 9999) return "";
+  return date.toISOString().slice(0, 10);
+}
+
+function estimatedEndDate(startDate, duration, trialDays = 0, durationDays = 0) {
+  const subscriptionStartDate = addDays(startDate, trialDays);
+  if (!subscriptionStartDate) return "";
+  if (duration === "lifetime") return "";
+  if (duration === "days") return addDays(subscriptionStartDate, durationDays);
   const months = { monthly: 1, quarterly: 3, half_yearly: 6, yearly: 12 }[duration];
-  if (!months || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return "";
-  const [year, month, day] = startDate.split("-").map(Number);
+  if (!months) return "";
+  const [year, month, day] = subscriptionStartDate.split("-").map(Number);
   const start = new Date(Date.UTC(year, month - 1, day));
-  if (start.toISOString().slice(0, 10) !== startDate) return "";
+  if (start.toISOString().slice(0, 10) !== subscriptionStartDate) return "";
   const end = new Date(Date.UTC(year, month - 1 + months, 1));
   const lastDay = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate();
   end.setUTCDate(Math.min(day, lastDay));
   return end.toISOString().slice(0, 10);
+}
+
+function getPlanType(plan) {
+  const planType = String(plan?.plan_type || "").trim().toLowerCase();
+  if (planType === "lifetime") return "lifetime";
+  return planType === "trial" || Number(plan?.trial_days) > 0 ? "trial" : "live";
 }
 
 function createInitialForm(shop) {
@@ -129,7 +174,8 @@ function createInitialForm(shop) {
     gstNumber: shop?.gst_number || "",
     address: shop?.address || "",
     city: shop?.city || "",
-    state: shop?.state || "",
+    district: shop?.district || "",
+    state: shop?.state || "Tamil Nadu",
     pincode: shop?.pincode || "",
     maxBranches: shop?.max_branches || 1,
     maxStaff: shop?.max_staff || 1,
@@ -137,7 +183,8 @@ function createInitialForm(shop) {
     status: shop?.status || "pending",
     planId: "",
     duration: "monthly",
-    startDate: today()
+    startDate: today(),
+    endDate: ""
   };
 }
 
@@ -146,7 +193,7 @@ const labelClass = "text-xs font-semibold uppercase tracking-wide text-stone-600
 
 function Field({
   label, name, value, onChange, onBlur, error, required, type = "text", placeholder,
-  min, max, maxLength, inputMode, autoCapitalize
+  min, max, maxLength, inputMode, autoCapitalize, list
 }) {
   return (
     <label className={labelClass}>
@@ -167,6 +214,7 @@ function Field({
         maxLength={maxLength}
         inputMode={inputMode}
         autoCapitalize={autoCapitalize}
+        list={list}
       />
       <span id={`${name}-error`} aria-live="polite" className={`mt-0.5 block h-6 overflow-hidden text-[11px] leading-3 font-medium normal-case tracking-normal ${error ? "text-rose-700" : "invisible"}`}>{error || " "}</span>
     </label>
@@ -304,8 +352,30 @@ export default function AddGoldShop({
     () => plans.find((plan) => String(plan.id) === selectedPlanId),
     [selectedPlanId, plans]
   );
-  const price = selectedPlan ? Number(selectedPlan[`${form.duration}_price`]) : 0;
-  const endDate = estimatedEndDate(form.startDate, form.duration);
+  const selectedPlanType = selectedPlan ? getPlanType(selectedPlan) : "live";
+  const plansForSelectedType = plans.filter((plan) =>
+    getPlanType(plan) === selectedPlanType
+  );
+  const isTrialPlan = selectedPlanType === "trial";
+  const isLifetimePlan = selectedPlanType === "lifetime";
+  const duration = isTrialPlan ? "days" : isLifetimePlan ? "lifetime" : form.duration;
+  const durationDays = Number(isTrialPlan ? selectedPlan?.trial_days : selectedPlan?.duration_days || 0);
+  const price = selectedPlan
+    ? Number(isTrialPlan ? selectedPlan.trial_amount : selectedPlan[duration === "days" ? "days_price" : `${duration}_price`])
+    : 0;
+  const hasDayDuration = isTrialPlan
+    ? durationDays > 0
+    : durationDays > 0 && Number(selectedPlan?.days_price) > 0;
+  const trialDays = isTrialPlan ? 0 : Number(selectedPlan?.free_trial_days || 0);
+  const paidStartDate = addDays(form.startDate, trialDays);
+  const suggestedEndDate = estimatedEndDate(
+    form.startDate,
+    duration,
+    trialDays,
+    durationDays
+  );
+  const endDate = isLifetimePlan ? "" : form.endDate || suggestedEndDate;
+  const minimumEndDate = addDays(paidStartDate, 1);
 
   const handleChange = (event) => {
     const { name } = event.target;
@@ -322,6 +392,28 @@ export default function AddGoldShop({
           loginUsername: shouldUpdateUsername ? usernameFromOwnerName(value) : current.loginUsername
         };
       }
+      if (["startDate", "duration", "planId"].includes(name)) {
+        const selectedPlan = name === "planId"
+          ? plans.find((plan) => String(plan.id) === value)
+          : null;
+        const currentPlan = plans.find((plan) => String(plan.id) === (current.planId || selectedPlanId));
+        const hasCustomDayDuration = Number(selectedPlan?.duration_days) > 0
+          && Number(selectedPlan?.days_price) > 0;
+        const duration = name === "duration"
+          ? value
+          : name === "planId" && getPlanType(selectedPlan) === "trial"
+            ? "days"
+            : name === "planId" && getPlanType(selectedPlan) === "lifetime"
+              ? "lifetime"
+            : name === "planId" && getPlanType(currentPlan) === "trial"
+              ? "monthly"
+              : name === "planId" && getPlanType(currentPlan) === "lifetime"
+                ? "monthly"
+              : name === "planId" && current.duration === "days" && !hasCustomDayDuration
+                ? "monthly"
+                : current.duration;
+        return { ...current, [name]: value, duration, endDate: "" };
+      }
       if (name !== "mobile") return { ...current, [name]: value };
 
       const currentMobilePassword = mobileLoginPassword(current.mobile);
@@ -337,20 +429,37 @@ export default function AddGoldShop({
       };
     });
     setFieldErrors((current) => {
-      if (!current[name]) return current;
+      const fieldsToClear = ["startDate", "duration", "planId"].includes(name)
+        ? [name, "endDate"]
+        : [name];
+      if (!fieldsToClear.some((field) => current[field])) return current;
       const next = { ...current };
-      delete next[name];
+      fieldsToClear.forEach((field) => delete next[field]);
       return next;
     });
     setFormError("");
   };
 
+  const handlePlanTypeChange = (planType) => {
+    const plan = plans.find((candidate) =>
+      getPlanType(candidate) === planType
+    );
+    if (plan) {
+      handleChange({ target: { name: "planId", value: String(plan.id) } });
+    }
+  };
+
   const handleFieldBlur = (event) => {
     const { name, value } = event.target;
-    const required = (!isEditing && ["email", "loginUsername", "loginPassword", "confirmPassword", "startDate"].includes(name));
+    const required = ["aadhaarNumber", "address", "city", "state", "district"].includes(name)
+      || (!isEditing && ["email", "loginUsername", "loginPassword", "confirmPassword", "startDate", "endDate"].includes(name));
     const error = validateField(name, value, {
       required,
-      otherValue: name === "confirmPassword" ? form.loginPassword : form.confirmPassword
+      otherValue: name === "confirmPassword"
+        ? form.loginPassword
+        : name === "endDate"
+          ? paidStartDate
+          : form.confirmPassword
     });
     setFieldErrors((current) => ({ ...current, [name]: error }));
   };
@@ -412,6 +521,7 @@ export default function AddGoldShop({
             const shopAddress = [street, locality].filter(Boolean).join(", ") || result.display_name || "";
             const city = address.city || address.town || address.village || address.municipality
               || address.city_district || address.county || "";
+            const district = address.state_district || address.district || address.county || address.city_district || "";
             const state = matchIndianState(address.state);
             const postalCode = String(address.postcode || "").replace(/\D/g, "");
             const pincode = /^[1-9]\d{5}$/.test(postalCode) ? postalCode : "";
@@ -420,6 +530,7 @@ export default function AddGoldShop({
               ...current,
               address: shopAddress,
               city,
+              district,
               state,
               pincode
             }));
@@ -474,8 +585,8 @@ export default function AddGoldShop({
 
   const validateTabs = (tabs) => {
     const fieldsByTab = {
-      personal: [["ownerName", true], ["mobile", true], ["email", !isEditing], ["aadhaarNumber", false]],
-      shop: [["shopName", true], ["gstNumber", false], ["pincode", false]],
+      personal: [["ownerName", true], ["mobile", true], ["email", !isEditing], ["aadhaarNumber", true]],
+      shop: [["shopName", true], ["address", true], ["city", true], ["district", true], ["state", true], ["gstNumber", false], ["pincode", !isEditing]],
       login: [
         ["loginUsername", !isEditing],
         ["loginPassword", !isEditing],
@@ -499,10 +610,15 @@ export default function AddGoldShop({
       if (tab === "subscription" && !isEditing) {
         const planError = !selectedPlanId ? "Select a subscription plan." : "";
         const dateError = validateField("startDate", form.startDate, { required: true });
-        if (planError || dateError) {
+        const endDateError = isLifetimePlan ? "" : validateField("endDate", endDate, {
+          required: true,
+          otherValue: paidStartDate
+        });
+        if (planError || dateError || endDateError) {
           if (!firstInvalidTab) firstInvalidTab = tab;
           errors.planId = planError;
           errors.startDate = dateError;
+          errors.endDate = endDateError;
         }
       }
     }
@@ -510,8 +626,8 @@ export default function AddGoldShop({
     setFieldErrors(errors);
     if (firstInvalidTab) {
       setActiveTab(firstInvalidTab);
-      setFormError(errors.planId || errors.startDate
-        ? "Select a subscription plan and a valid start date before continuing."
+      setFormError(errors.planId || errors.startDate || errors.endDate
+        ? "Select a subscription plan and valid subscription dates before continuing."
         : "Please correct the highlighted fields before continuing.");
       return false;
     }
@@ -553,7 +669,8 @@ export default function AddGoldShop({
       gstNumber: form.gstNumber.trim(),
       address: form.address.trim(),
       city: form.city.trim(),
-      state: form.state.trim(),
+      district: form.district.trim(),
+      state: INDIAN_STATES_AND_UTS.find((state) => state.toLowerCase() === form.state.trim().toLowerCase()) || form.state.trim(),
       pincode: form.pincode.trim(),
       maxBranches: isEditing ? (initialShop?.max_branches || 1) : 1,
       maxStaff: isEditing ? (initialShop?.max_staff || 1) : 1,
@@ -563,8 +680,9 @@ export default function AddGoldShop({
     if (!isEditing) {
       shop.subscription = {
         planId: Number(selectedPlanId),
-        duration: form.duration,
-        startDate: form.startDate
+        duration,
+        startDate: form.startDate,
+        endDate
       };
     }
     onSubmit(shop);
@@ -650,7 +768,7 @@ export default function AddGoldShop({
                 <Field label="Name" name="ownerName" value={form.ownerName} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.ownerName} required maxLength={150} placeholder="Full name" />
                 <Field label="Mobile number" name="mobile" value={form.mobile} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.mobile} required type="text" inputMode="numeric" maxLength={10} placeholder="9876543210" />
                 <Field label="Email ID" name="email" value={form.email} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.email} required={!isEditing} type="email" maxLength={255} placeholder="owner@example.com" />
-                <Field label="Aadhaar number" name="aadhaarNumber" value={form.aadhaarNumber} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.aadhaarNumber} type="text" inputMode="numeric" maxLength={12} placeholder="12-digit Aadhaar number" />
+                <Field label="Aadhaar number" name="aadhaarNumber" value={form.aadhaarNumber} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.aadhaarNumber} required type="text" inputMode="numeric" maxLength={12} placeholder="12-digit Aadhaar number" />
                 <FileField label="Profile photo" name="profilePhoto" accept="image/png,image/jpeg,.png,.jpg,.jpeg" files={files.profilePhoto} onChange={(event) => handleFileChange("profilePhoto", event)} hint="JPG or PNG, up to 5 MB." registrationMode={registrationMode} className="sm:col-span-2" />
               </div>
             </section>
@@ -659,32 +777,31 @@ export default function AddGoldShop({
               <div className={sectionClass}>
                 <div className="mb-4 flex items-center justify-between gap-4">
                   <div>
-                    {!registrationMode && <><h3 className="font-bold text-stone-800">Shop Details</h3><p className="mt-1 text-xs text-stone-500">The shop code is generated automatically when saved.</p></>}
+                    {!registrationMode && <><h3 className="font-bold text-stone-800">Shop Details</h3><p className="mt-1 text-xs text-stone-500">Code uses the first two letters of the shop and username (for example, SRDH001).</p></>}
                   </div>
-                  <span className={`rounded-full px-3 py-1 text-xs font-bold tracking-wide ${registrationMode ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>GOLD-XXXX</span>
+                  <span className={`rounded-full px-3 py-1 text-xs font-bold tracking-wide ${registrationMode ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>AUTO-ID</span>
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <Field label="Shop name" name="shopName" value={form.shopName} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.shopName} required maxLength={150} placeholder="e.g. Sri Golds" />
                   <Field label="GST number" name="gstNumber" value={form.gstNumber} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.gstNumber} maxLength={15} autoCapitalize="characters" placeholder="15-character GSTIN" />
                   <div className="grid gap-2 sm:col-span-2 lg:grid-cols-3">
-                    <Field label="City" name="city" value={form.city} onChange={handleChange} placeholder="City" />
-                    <label className={labelClass}>
-                      State
-                      <CustomSelect className={inputClass} name="state" value={form.state} onChange={handleChange}>
-                        <option value="">Select state</option>
-                        {INDIAN_STATES_AND_UTS.map((state) => <option key={state} value={state}>{state}</option>)}
-                      </CustomSelect>
-                    </label>
-                    <Field label="Pincode" name="pincode" value={form.pincode} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.pincode} inputMode="numeric" maxLength={6} placeholder="6-digit pincode" />
+                    <Field label="City" name="city" value={form.city} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.city} required maxLength={100} placeholder="City" />
+                    <Field label="District" name="district" value={form.district} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.district} required maxLength={100} placeholder="District" />
+                    <Field label="State" name="state" value={form.state} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.state} required list="indian-state-options" placeholder="Type to search states" />
+                    <datalist id="indian-state-options">
+                      {INDIAN_STATES_AND_UTS.map((state) => <option key={state} value={state} />)}
+                    </datalist>
+                    <Field label="Pincode" name="pincode" value={form.pincode} onChange={handleChange} onBlur={handleFieldBlur} error={fieldErrors.pincode} required={!isEditing} inputMode="numeric" maxLength={6} placeholder="6-digit pincode" />
                   </div>
                   <label className={`${labelClass} sm:col-span-2`}>
                     <span className="flex flex-wrap items-center justify-between gap-2">
-                      <span>Shop address</span>
+                      <span>Shop address<span className="ml-1 text-rose-600">*</span></span>
                       <button type="button" onClick={fetchCurrentLocation} disabled={fetchingLocation} className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold normal-case tracking-normal transition disabled:cursor-wait disabled:opacity-60 ${registrationMode ? "border-emerald-300 text-emerald-900 hover:bg-emerald-50" : "border-amber-300 text-amber-900 hover:bg-amber-50"}`}>
                         <MapPin size={13} />{fetchingLocation ? "Fetching location…" : "Fetch current location"}
                       </button>
                     </span>
-                    <textarea className={`${inputClass} min-h-24 resize-y`} name="address" value={form.address} onChange={handleChange} rows={3} placeholder="Street address" />
+                    <textarea aria-invalid={Boolean(fieldErrors.address)} aria-describedby={fieldErrors.address ? "address-error" : undefined} required maxLength={5000} className={`${inputClass} min-h-24 resize-y ${fieldErrors.address ? "border-rose-500 focus:border-rose-500 focus:ring-rose-100" : ""}`} name="address" value={form.address} onChange={handleChange} onBlur={handleFieldBlur} rows={3} placeholder="Street address" />
+                    <span id="address-error" aria-live="polite" className={`mt-0.5 block h-6 overflow-hidden text-[11px] leading-3 font-medium normal-case tracking-normal ${fieldErrors.address ? "text-rose-700" : "invisible"}`}>{fieldErrors.address || " "}</span>
                     {currentLocation && <span className="mt-1 block text-[11px] font-normal normal-case tracking-normal text-stone-500">{currentLocation} <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="font-semibold underline">© OpenStreetMap contributors</a></span>}
                   </label>
                   {!registrationMode && (
@@ -716,17 +833,43 @@ export default function AddGoldShop({
               {!registrationMode && <h3 className="mb-4 font-bold text-stone-800">Subscription Details</h3>}
               {isEditing ? (
                 <div className="grid gap-3 text-sm sm:grid-cols-2">
-                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3"><p className={labelClass}>Plan</p><p className="mt-1 font-semibold text-stone-800">{shopDetails?.plan_name || "No plan"}</p></div>
+                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3"><p className={labelClass}>Plan</p><p className="mt-1 font-semibold text-stone-800">{shopDetails?.plan_name || "No plan"}</p>{(shopDetails?.is_lifetime || shopDetails?.plan_type === "lifetime") && <span className="mt-1 inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-800">Lifetime</span>}</div>
                   <div className="rounded-xl border border-stone-200 bg-stone-50 p-3"><p className={labelClass}>Duration</p><p className="mt-1 font-semibold capitalize text-stone-800">{shopDetails?.duration?.replace("_", " ") || "—"}</p></div>
-                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3"><p className={labelClass}>Amount</p><p className="mt-1 font-semibold text-stone-800">{formatCurrency(shopDetails?.subscription_amount)}</p></div>
+                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3"><p className={labelClass}>{shopDetails?.is_lifetime || shopDetails?.plan_type === "lifetime" ? "One-time payment" : "Amount"}</p><p className="mt-1 font-semibold text-stone-800">{formatCurrency(shopDetails?.subscription_amount)}</p></div>
                   <div className="rounded-xl border border-stone-200 bg-stone-50 p-3"><p className={labelClass}>Payment status</p><p className="mt-1 font-semibold capitalize text-stone-800">{shopDetails?.payment_status || "—"}</p></div>
+                  {(shopDetails?.is_lifetime || shopDetails?.plan_type === "lifetime") && <div className="rounded-xl border border-stone-200 bg-stone-50 p-3"><p className={labelClass}>Auto renewal</p><p className="mt-1 font-semibold text-stone-800">Disabled</p></div>}
                   <div className="rounded-xl border border-stone-200 bg-stone-50 p-3"><p className={labelClass}>Start date</p><p className="mt-1 font-semibold text-stone-800">{formatStoredDate(shopDetails?.start_date)}</p></div>
-                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3"><p className={labelClass}>Expiry date</p><p className="mt-1 font-semibold text-stone-800">{formatStoredDate(shopDetails?.end_date)}</p></div>
+                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3"><p className={labelClass}>Expiry date</p><p className="mt-1 font-semibold text-stone-800">{shopDetails?.is_lifetime || shopDetails?.plan_type === "lifetime" ? "Lifetime / No Expiry" : formatStoredDate(shopDetails?.end_date)}</p></div>
                   <p className="text-xs text-stone-500 sm:col-span-2">Use Change Subscription from the shop actions to modify this subscription.</p>
                 </div>
               ) : (
                 <>
-                  <p className="mb-4 text-xs text-stone-500">Price is read from the selected plan; payment remains pending until confirmed.</p>
+                  <div role="tablist" aria-label="Subscription plan type" className="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-stone-100 p-1">
+                    {[
+                      { type: "trial", label: "Trial Plan" },
+                      { type: "live", label: "Live Plan" },
+                      { type: "lifetime", label: "Lifetime Plan" }
+                    ].map(({ type, label }) => {
+                      const hasPlans = plans.some((plan) =>
+                        getPlanType(plan) === type
+                      );
+                      const isSelected = selectedPlanType === type;
+                      return (
+                        <button
+                          key={type}
+                          type="button"
+                          role="tab"
+                          aria-selected={isSelected}
+                          disabled={!hasPlans}
+                          onClick={() => handlePlanTypeChange(type)}
+                          className={`rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${isSelected ? registrationMode ? "bg-emerald-700 text-white shadow-sm" : "bg-amber-700 text-white shadow-sm" : "text-stone-600 hover:bg-white"}`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mb-4 text-xs text-stone-500">{isLifetimePlan ? "Lifetime Plan uses one-time payment and has no expiry date or auto-renewal." : isTrialPlan ? "The selected Trial Plan uses its configured trial duration and amount." : "Price is read from the selected plan; payment remains pending until confirmed."}</p>
                   {!plans.length ? (
                     <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">No active subscription plans are available.</p>
                   ) : (
@@ -734,24 +877,49 @@ export default function AddGoldShop({
                       <label className={labelClass}>
                         Subscription plan<span className="ml-1 text-rose-600">*</span>
                         <CustomSelect className={`${inputClass} ${fieldErrors.planId ? "border-rose-500" : ""}`} name="planId" value={selectedPlanId} onChange={handleChange} aria-invalid={Boolean(fieldErrors.planId)}>
-                          {plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.plan_name}</option>)}
+                          {plansForSelectedType.map((plan) => <option key={plan.id} value={plan.id}>{plan.plan_name}</option>)}
                         </CustomSelect>
                         <span className={`mt-0.5 block h-6 overflow-hidden text-[11px] leading-3 font-medium normal-case tracking-normal ${fieldErrors.planId ? "text-rose-700" : "invisible"}`}>{fieldErrors.planId || " "}</span>
                       </label>
-                      <label className={labelClass}>
-                        Duration<span className="ml-1 text-rose-600">*</span>
-                        <CustomSelect className={inputClass} name="duration" value={form.duration} onChange={handleChange}>
-                          <option value="monthly">Monthly</option>
-                          <option value="quarterly">Quarterly</option>
-                          <option value="half_yearly">Half-Yearly</option>
-                          <option value="yearly">Yearly</option>
-                        </CustomSelect>
-                      </label>
-                      <div className={`rounded-xl p-3 ${registrationMode ? "bg-emerald-50" : "bg-amber-50"}`}><p className={labelClass}>Subscription price</p><p className={`mt-1 text-xl font-bold ${registrationMode ? "text-emerald-900" : "text-amber-900"}`}>{Number.isFinite(price) ? formatCurrency(price) : "Not configured"}</p></div>
-                      <div className="rounded-xl border border-stone-200 bg-stone-50 p-3"><p className={labelClass}>Estimated end date</p><p className="mt-1 text-sm font-semibold text-stone-800">{endDate ? formatDate(endDate) : "Select a valid start date"}</p></div>
+                      {isLifetimePlan ? (
+                        <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 sm:col-span-2">
+                          <p className="text-xs font-bold uppercase tracking-wide text-violet-800">Duration</p>
+                          <p className="mt-1 font-semibold text-violet-950">Lifetime · One-time payment · No expiry · Auto-renewal disabled</p>
+                        </div>
+                      ) : (
+                        <label className={labelClass}>
+                          {isTrialPlan ? "Trial duration" : "Duration"}<span className="ml-1 text-rose-600">*</span>
+                          <CustomSelect className={inputClass} name="duration" value={duration} onChange={handleChange}>
+                            {isTrialPlan ? (
+                              <option value="days">{durationDays} days</option>
+                            ) : (
+                              <>
+                                <option value="monthly">Monthly</option>
+                                <option value="quarterly">Quarterly</option>
+                                <option value="half_yearly">Half-Yearly</option>
+                                <option value="yearly">Yearly</option>
+                                {hasDayDuration && <option value="days">{durationDays} days</option>}
+                              </>
+                            )}
+                          </CustomSelect>
+                        </label>
+                      )}
+                      <div className={`rounded-xl p-3 ${registrationMode ? "bg-emerald-50" : "bg-amber-50"}`}><p className={labelClass}>{isLifetimePlan ? "One-time payment" : isTrialPlan ? "Trial amount" : "Subscription price"}</p><p className={`mt-1 text-xl font-bold ${registrationMode ? "text-emerald-900" : "text-amber-900"}`}>{Number.isFinite(price) ? formatCurrency(price) : "Not configured"}</p></div>
+                      {isLifetimePlan ? (
+                        <div className="rounded-xl border border-violet-200 bg-violet-50 p-3">
+                          <p className={labelClass}>Expiry date</p>
+                          <p className="mt-1 font-semibold text-violet-950">Lifetime / No Expiry</p>
+                        </div>
+                      ) : (
+                        <label className={labelClass}>
+                          End date<span className="ml-1 text-rose-600">*</span>
+                          <input className={`${inputClass} ${isTrialPlan ? "cursor-not-allowed bg-stone-50" : "cursor-pointer"} ${fieldErrors.endDate ? "border-rose-500" : ""}`} type="date" name="endDate" value={endDate} min={minimumEndDate || undefined} readOnly={isTrialPlan} onChange={handleChange} onBlur={handleFieldBlur} aria-invalid={Boolean(fieldErrors.endDate)} />
+                          <span className={`mt-0.5 block h-6 overflow-hidden text-[11px] leading-3 font-medium normal-case tracking-normal ${fieldErrors.endDate ? "text-rose-700" : "text-stone-400"}`}>{fieldErrors.endDate || (suggestedEndDate ? isTrialPlan ? `Set by ${durationDays}-day Trial Plan: ${formatDate(suggestedEndDate)}` : `Suggested: ${formatDate(suggestedEndDate)}` : "Choose an end date after the subscription start.")}</span>
+                        </label>
+                      )}
                       <label className={labelClass}>
                         Start date<span className="ml-1 text-rose-600">*</span>
-                        <span className="relative block"><CalendarDays className="absolute right-3 top-4 h-4 w-4 text-stone-400" /><input className={`${inputClass} ${fieldErrors.startDate ? "border-rose-500" : ""}`} type="date" name="startDate" value={form.startDate} onChange={handleChange} onBlur={handleFieldBlur} aria-invalid={Boolean(fieldErrors.startDate)} /></span>
+                        <input className={`${inputClass} cursor-pointer ${fieldErrors.startDate ? "border-rose-500" : ""}`} type="date" name="startDate" value={form.startDate} onChange={handleChange} onBlur={handleFieldBlur} aria-invalid={Boolean(fieldErrors.startDate)} />
                         <span className={`mt-0.5 block h-6 overflow-hidden text-[11px] leading-3 font-medium normal-case tracking-normal ${fieldErrors.startDate ? "text-rose-700" : "invisible"}`}>{fieldErrors.startDate || " "}</span>
                       </label>
                       <div className={`rounded-xl border p-3 ${registrationMode ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}><p className={labelClass}>Approval status</p><p className={`mt-1 text-sm font-semibold ${registrationMode ? "text-emerald-800" : "text-amber-800"}`}>{isEditing ? (shopDetails?.approval_status || "Pending") : "Pending"}</p></div>

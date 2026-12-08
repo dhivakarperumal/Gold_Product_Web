@@ -57,6 +57,52 @@ test('metal creation records creator and updater from the authenticated admin', 
   });
 });
 
+test('metal creation accepts multiple purity prices and rejects invalid prices', async () => {
+  let insertedMetal;
+  await withControllerMocks({
+    createMetal: async (metal) => {
+      insertedMetal = metal;
+      return { id: 21, ...metal };
+    }
+  }, async ({ postMetal }) => {
+    const req = {
+      body: {
+        name: 'Gold',
+        purityOptions: [
+          { purity: '22K', price: '6500' },
+          { purity: '24K', price: '7100.50' }
+        ]
+      },
+      adminUser: { user_id: 'authenticated-user-uuid' }
+    };
+    const res = responseRecorder();
+    await postMetal(req, res, (error) => { throw error; });
+
+    assert.equal(res.statusCode, 201);
+    assert.deepEqual(insertedMetal.purityOptions, [
+      { purity: '22K', price: 6500 },
+      { purity: '24K', price: 7100.5 }
+    ]);
+    assert.equal(insertedMetal.purity, '22K');
+
+    const invalidPriceRes = responseRecorder();
+    await postMetal({
+      ...req,
+      body: { ...req.body, purityOptions: [{ purity: '22K', price: '-1' }] }
+    }, invalidPriceRes, (error) => { throw error; });
+    assert.equal(invalidPriceRes.statusCode, 400);
+    assert.match(invalidPriceRes.body.message, /non-negative number/i);
+
+    const missingPurityRes = responseRecorder();
+    await postMetal({
+      ...req,
+      body: { ...req.body, purityOptions: [{ purity: '', price: '6500' }] }
+    }, missingPurityRes, (error) => { throw error; });
+    assert.equal(missingPurityRes.statusCode, 400);
+    assert.match(missingPurityRes.body.message, /purity/i);
+  });
+});
+
 test('metal updates record updated_by from the authenticated admin', async () => {
   let updateArgs;
   let lookupArgs;

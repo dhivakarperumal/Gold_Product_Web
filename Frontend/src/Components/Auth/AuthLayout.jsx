@@ -58,7 +58,7 @@ export default function AuthLayout({
               </div>
             </div>
 
-            <div className="relative border-t border-white/20 pt-5">
+            <div className="relative rounded-2xl border border-white/25 bg-white/10 p-4 shadow-lg shadow-emerald-950/10 backdrop-blur-md sm:p-5">
               <h3 className="mb-5 text-center text-3xl font-black tracking-tight xl:text-4xl">Welcome to Sri Golds</h3>
               <div className="grid grid-cols-3 gap-3 text-center">
               {[

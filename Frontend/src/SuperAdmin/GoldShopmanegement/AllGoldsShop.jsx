@@ -21,7 +21,7 @@ import {
   X
 } from "lucide-react";
 import { toast } from "react-hot-toast";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import api from "../../api";
 import AddGoldShop from "./AddGoldShop";
 import { formatCurrency } from "../../utils/currency";
@@ -53,6 +53,19 @@ const formatDate = (value) => {
     ? "—"
     : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 };
+const isLifetimeSubscription = (subscription) => Number(subscription?.is_lifetime) === 1
+  || String(subscription?.duration || "").toLowerCase() === "lifetime";
+const subscriptionExpiryLabel = (subscription) => isLifetimeSubscription(subscription)
+  ? "Lifetime / No Expiry"
+  : formatDate(subscription?.account_end_date ?? subscription?.end_date);
+
+const calculateTrialEndDate = (startDate, trialDays) => {
+  if (!startDate || !Number.isSafeInteger(trialDays) || trialDays < 1) return "";
+  const date = new Date(`${startDate}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) return "";
+  date.setUTCDate(date.getUTCDate() + trialDays - 1);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
+};
 
 const getInitials = (value) =>
   String(value || "Shop")
@@ -65,15 +78,15 @@ const getInitials = (value) =>
 const hasCurrentSubscription = (shop) => shop.subscription_is_current === true
   || Number(shop.subscription_is_current) === 1;
 const approvalStatus = (shop) => shop.approval_status || (shop.approved_at ? "approved" : "pending");
-const accountPlanTypeLabel = (shop) => shop.account_plan_type === "expired"
-  ? "Trial expired"
-  : shop.account_plan_type || "—";
+const accountPlanTypeLabel = (shop) => isLifetimeSubscription(shop)
+  ? shop.account_plan_type === "live" ? "Lifetime" : shop.account_plan_type || "Lifetime"
+  : shop.account_plan_type === "expired" ? "Trial expired" : shop.account_plan_type || "—";
 
 const formatAmount = formatCurrency;
 
 const paymentMethodValue = (value) => {
   const method = String(value || "").trim().toLowerCase();
-  return method === "bank transfer" ? "bank_transfer" : method;
+  return ["cash", "upi"].includes(method) ? method : "";
 };
 
 const isVerifiablePayment = (shop, payment) => Boolean(payment)
@@ -172,7 +185,7 @@ const shopInformationFields = (shop) => [
   ["Email", shop.email],
   ["GST number", shop.gst_number],
   ["Address", shop.address],
-  ["City / State", [shop.city, shop.state].filter(Boolean).join(", ")],
+  ["City / District / State", [shop.city, shop.district, shop.state].filter(Boolean).join(", ")],
   ["Pincode", shop.pincode],
   ["Maximum branches", shop.max_branches],
   ["Maximum staff", shop.max_staff],
@@ -222,8 +235,8 @@ function ShopDetails({ shop, loading, onConfirmPayment }) {
           <div className="grid gap-3 rounded-xl border border-stone-200 bg-white p-4 sm:grid-cols-3">
             <div><p className="text-xs text-stone-500">Plan</p><p className="mt-1 font-semibold">{shop.plan_name}</p></div>
             <div><p className="text-xs text-stone-500">Account type</p><p className="mt-1 font-semibold capitalize">{accountPlanTypeLabel(shop)}</p></div>
-            <div><p className="text-xs text-stone-500">Duration / amount</p><p className="mt-1 font-semibold capitalize">{shop.duration} · {formatAmount(shop.subscription_amount)}</p></div>
-            <div><p className="text-xs text-stone-500">Period</p><p className="mt-1 font-semibold">{formatDate(shop.account_start_date)} – {formatDate(shop.account_end_date)}</p></div>
+            <div><p className="text-xs text-stone-500">Duration / amount</p><p className="mt-1 font-semibold capitalize">{shop.duration === "days" ? `${shop.duration_days || "Custom"} days` : shop.duration} · {formatAmount(shop.subscription_amount)}</p></div>
+            <div><p className="text-xs text-stone-500">Period</p><p className="mt-1 font-semibold">{formatDate(shop.account_start_date)} – {subscriptionExpiryLabel(shop)}</p></div>
             <div><p className="text-xs text-stone-500">Subscription status</p><div className="mt-1"><StatusBadge value={shop.subscription_status} /></div></div>
             <div><p className="text-xs text-stone-500">Payment status</p><div className="mt-1"><StatusBadge value={shop.payment_status} /></div></div>
           </div>
@@ -239,9 +252,9 @@ function ShopDetails({ shop, loading, onConfirmPayment }) {
               {(shop.subscriptions || []).map((item) => (
                 <tr key={item.id}>
                   <td className="p-3 font-semibold">{item.plan_name}</td>
-                  <td className="p-3 capitalize">{item.duration}</td>
+                  <td className="p-3 capitalize">{item.duration === "days" ? `${item.duration_days || "Custom"} days` : item.duration}</td>
                   <td className="p-3">{formatAmount(item.amount)}</td>
-                  <td className="p-3">{formatDate(item.start_date)} – {formatDate(item.end_date)}</td>
+                  <td className="p-3">{formatDate(item.start_date)} – {subscriptionExpiryLabel(item)}</td>
                   <td className="p-3"><StatusBadge value={item.payment_status} /></td>
                   <td className="p-3"><StatusBadge value={item.subscription_status} /></td>
                 </tr>
@@ -296,6 +309,7 @@ function ShopDetails({ shop, loading, onConfirmPayment }) {
 
 export default function AllGoldsShop() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [shops, setShops] = useState([]);
   const [plans, setPlans] = useState([]);
   const [summary, setSummary] = useState({});
@@ -307,7 +321,7 @@ export default function AllGoldsShop() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [modal, setModal] = useState(null);
+  const [modal, setModal] = useState(() => location.state?.openAddShop ? "create" : null);
   const [selectedShop, setSelectedShop] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -323,6 +337,19 @@ export default function AllGoldsShop() {
   const [paymentSubmitting, setPaymentSubmitting] = useState(false);
   const [paymentForm, setPaymentForm] = useState({ transactionId: "", paymentMethod: "", verificationRemarks: "" });
   const [subscriptionForm, setSubscriptionForm] = useState(() => ({ planId: "", duration: "monthly", startDate: today() }));
+  const [subscriptionIntent, setSubscriptionIntent] = useState("change");
+  const [buyPlanSearch, setBuyPlanSearch] = useState("");
+  const [buyPlanPage, setBuyPlanPage] = useState(1);
+  const [buyPlanShops, setBuyPlanShops] = useState([]);
+  const [buyPlanPagination, setBuyPlanPagination] = useState({ page: 1, total: 0, totalPages: 0 });
+  const [buyPlanLoading, setBuyPlanLoading] = useState(false);
+  const [buyPlanError, setBuyPlanError] = useState("");
+  const [buyPlanRetry, setBuyPlanRetry] = useState(0);
+
+  useEffect(() => {
+    if (!location.state?.openAddShop) return;
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.pathname, location.state, navigate]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
@@ -335,7 +362,17 @@ export default function AllGoldsShop() {
       .then(({ data }) => {
         if (!Array.isArray(data?.plans)) throw new TypeError("Subscription plans response is invalid");
         setPlans(data.plans);
-        setSubscriptionForm((current) => ({ ...current, planId: current.planId || String(data.plans[0]?.id || "") }));
+        setSubscriptionForm((current) => {
+          const planId = current.planId || String(data.plans[0]?.id || "");
+          const plan = data.plans.find((item) => String(item.id) === planId);
+          return {
+            ...current,
+            planId,
+            duration: plan?.plan_type === "trial"
+              ? "days"
+              : plan?.plan_type === "lifetime" ? "lifetime" : current.duration
+          };
+        });
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
@@ -378,6 +415,32 @@ export default function AllGoldsShop() {
       });
     return () => controller.abort();
   }, [debouncedSearch, page, planFilter, statusFilter]);
+
+  useEffect(() => {
+    if (modal !== "buy-plan-shops") return undefined;
+    const controller = new AbortController();
+    api.get("/super-admin/gold-shops", {
+      params: { page: buyPlanPage, pageSize: 8, search: buyPlanSearch.trim(), status: "all" },
+      signal: controller.signal
+    })
+      .then(({ data }) => {
+        if (!Array.isArray(data?.shops) || !data?.pagination) {
+          throw new TypeError("Gold shop chooser response is invalid");
+        }
+        setBuyPlanShops(data.shops);
+        setBuyPlanPagination(data.pagination);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          console.error("Failed to load shops for plan purchase:", error);
+          setBuyPlanError(error.response?.data?.message || "Could not load shops.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setBuyPlanLoading(false);
+      });
+    return () => controller.abort();
+  }, [modal, buyPlanPage, buyPlanSearch, buyPlanRetry]);
 
   useEffect(() => {
     if (modal !== "details" || !selectedShop?.id) return undefined;
@@ -524,6 +587,22 @@ export default function AllGoldsShop() {
     setModal("edit");
   };
 
+  const openSubscriptionForShop = (shop, intent = "change") => {
+    setSelectedShop(shop);
+    setSubscriptionIntent(intent);
+    setSubscriptionForm((current) => ({ ...current, startDate: today() }));
+    setModal("subscription");
+  };
+
+  const openBuyPlan = () => {
+    setBuyPlanSearch("");
+    setBuyPlanPage(1);
+    setBuyPlanShops([]);
+    setBuyPlanError("");
+    setBuyPlanLoading(true);
+    setModal("buy-plan-shops");
+  };
+
   const changeStatus = async (shop) => {
     const nextStatus = shop.status === "active" ? "suspended" : "active";
     const action = nextStatus === "active" ? "activate" : "suspend";
@@ -605,6 +684,14 @@ export default function AllGoldsShop() {
   const submitSubscription = async (event) => {
     event.preventDefault();
     if (!selectedShop) return;
+    if (isTrialPlan && (!hasTrialDays || !trialEndDate || !hasSubscriptionPrice)) {
+      toast.error("The selected trial plan is missing a valid duration, amount, or start date.");
+      return;
+    }
+    if (isLifetimePlan && !hasSubscriptionPrice) {
+      toast.error("The selected Lifetime Plan must have a positive one-time price.");
+      return;
+    }
     setSubmitting(true);
     try {
       const { data } = await api.post(`/super-admin/gold-shops/${selectedShop.id}/subscription`, {
@@ -624,7 +711,21 @@ export default function AllGoldsShop() {
   };
 
   const selectedPlan = plans.find((plan) => String(plan.id) === String(subscriptionForm.planId));
-  const subscriptionPrice = selectedPlan ? Number(selectedPlan[`${subscriptionForm.duration}_price`]) : 0;
+  const isTrialPlan = selectedPlan?.plan_type === "trial";
+  const isLifetimePlan = selectedPlan?.plan_type === "lifetime";
+  const trialDays = Number(selectedPlan?.trial_days);
+  const hasTrialDays = Number.isSafeInteger(trialDays) && trialDays > 0;
+  const trialEndDate = isTrialPlan && hasTrialDays
+    ? calculateTrialEndDate(subscriptionForm.startDate, trialDays)
+    : "";
+  const subscriptionPrice = selectedPlan
+    ? isTrialPlan
+      ? Number(selectedPlan.trial_amount)
+      : Number(selectedPlan[subscriptionForm.duration === "days" ? "days_price" : `${subscriptionForm.duration}_price`] || 0)
+    : 0;
+  const hasSubscriptionPrice = Number.isFinite(subscriptionPrice)
+    && (isTrialPlan ? subscriptionPrice >= 0 : subscriptionPrice > 0);
+  const hasDayDuration = Number(selectedPlan?.duration_days) > 0 && Number(selectedPlan?.days_price) > 0;
   const hasFilters = Boolean(search.trim()) || statusFilter !== "all" || planFilter !== "all";
   const firstVisibleShop = shops.length ? (page - 1) * PAGE_SIZE + 1 : 0;
   const lastVisibleShop = shops.length ? firstVisibleShop + shops.length - 1 : 0;
@@ -650,6 +751,13 @@ export default function AllGoldsShop() {
               <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-300" />
               Shop operations
             </span>
+            <button
+              type="button"
+              onClick={openBuyPlan}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-extrabold text-white shadow-sm backdrop-blur transition hover:-translate-y-0.5 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/25"
+            >
+              <CreditCard size={17} /> Buy Plan
+            </button>
             <button
               type="button"
               onClick={() => { setSelectedShop(null); setModal("create"); }}
@@ -787,7 +895,7 @@ export default function AllGoldsShop() {
                   <div className="rounded-xl border border-slate-100 bg-white/80 p-3"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Account type</dt><dd className="mt-1 truncate font-semibold capitalize text-slate-700">{accountPlanTypeLabel(shop)}</dd></div>
                   <div className="rounded-xl border border-slate-100 bg-white/80 p-3"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Payment</dt><dd className="mt-1"><StatusBadge value={shop.payment_status || "unpaid"} /></dd></div>
                   <div className="rounded-xl border border-slate-100 bg-white/80 p-3"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Start</dt><dd className="mt-1 font-semibold text-slate-700">{formatDate(shop.account_start_date)}</dd></div>
-                  <div className="rounded-xl border border-slate-100 bg-white/80 p-3"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Expiry</dt><dd className="mt-1 font-semibold text-slate-700">{formatDate(shop.account_end_date)}</dd></div>
+                  <div className="rounded-xl border border-slate-100 bg-white/80 p-3"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Expiry</dt><dd className="mt-1 font-semibold text-slate-700">{subscriptionExpiryLabel(shop)}</dd></div>
                 </dl>
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                   {isPendingApproval && (
@@ -815,7 +923,7 @@ export default function AllGoldsShop() {
                   <div className="flex items-center gap-1">
                   <button type="button" onClick={() => openDetails(shop)} className="rounded-lg p-2 text-slate-600 transition hover:bg-slate-100" title="View details and confirm payment" aria-label={`View details for ${shop.shop_name}`}><Eye size={16} /></button>
                   <button type="button" onClick={() => openEdit(shop)} className="rounded-lg p-2 text-blue-700 transition hover:bg-blue-50" title="Edit shop" aria-label={`Edit ${shop.shop_name}`}><Pencil size={16} /></button>
-                  <button type="button" onClick={() => { setSelectedShop(shop); setModal("subscription"); }} className="rounded-lg p-2 text-amber-800 transition hover:bg-amber-50" title="Change subscription" aria-label={`Change subscription for ${shop.shop_name}`}><CreditCard size={16} /></button>
+                  <button type="button" onClick={() => openSubscriptionForShop(shop)} className="rounded-lg p-2 text-amber-800 transition hover:bg-amber-50" title="Change subscription" aria-label={`Change subscription for ${shop.shop_name}`}><CreditCard size={16} /></button>
                   <button type="button" title={canActivate || shop.status === "active" ? action : "Approval and a current paid subscription are required"} aria-label={`${action}: ${shop.shop_name}`} disabled={shop.status !== "active" && !canActivate} onClick={() => changeStatus(shop)} className="rounded-lg p-2 text-emerald-700 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-35"><CheckCircle2 size={16} /></button>
                   <button type="button" onClick={() => archiveShop(shop)} className="rounded-lg p-2 text-rose-700 transition hover:bg-rose-50" title="Archive shop" aria-label={`Archive ${shop.shop_name}`}><Trash2 size={16} /></button>
                   </div>
@@ -868,7 +976,7 @@ export default function AllGoldsShop() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-4"><p className="whitespace-nowrap font-semibold text-slate-700">{shop.plan_name || "No plan"}</p><p className="mt-1 whitespace-nowrap text-xs text-slate-500">Start: {formatDate(shop.account_start_date)}</p><p className="whitespace-nowrap text-xs text-slate-500">Expiry: {formatDate(shop.account_end_date)}</p></td>
+                      <td className="px-4 py-4"><p className="whitespace-nowrap font-semibold text-slate-700">{shop.plan_name || "No plan"}</p><p className="mt-1 whitespace-nowrap text-xs text-slate-500">Start: {formatDate(shop.account_start_date)}</p><p className="whitespace-nowrap text-xs text-slate-500">Expiry: {subscriptionExpiryLabel(shop)}</p></td>
                       <td className="px-4 py-4">
                         {canVerifyPayment ? (
                           <button
@@ -904,7 +1012,7 @@ export default function AllGoldsShop() {
                         <div className="inline-flex items-center gap-0.5 rounded-xl border border-slate-100 bg-slate-50 p-1">
                           <button type="button" title="View details and confirm payment" aria-label={`View details and confirm payment for ${shop.shop_name}`} onClick={() => openDetails(shop)} className="rounded-lg p-2 text-slate-600 transition hover:bg-slate-100"><Eye size={16} /></button>
                           <button type="button" title="Edit shop" aria-label={`Edit ${shop.shop_name}`} onClick={() => openEdit(shop)} className="rounded-lg p-2 text-blue-700 transition hover:bg-blue-50"><Pencil size={16} /></button>
-                          <button type="button" title="Change subscription" aria-label={`Change subscription for ${shop.shop_name}`} onClick={() => { setSelectedShop(shop); setModal("subscription"); }} className="rounded-lg p-2 text-amber-800 transition hover:bg-amber-50"><CreditCard size={16} /></button>
+                          <button type="button" title="Change subscription" aria-label={`Change subscription for ${shop.shop_name}`} onClick={() => openSubscriptionForShop(shop)} className="rounded-lg p-2 text-amber-800 transition hover:bg-amber-50"><CreditCard size={16} /></button>
                           <button type="button" title={canActivate || shop.status === "active" ? action : "Approval and a current paid subscription are required"} aria-label={`${action}: ${shop.shop_name}`} disabled={shop.status !== "active" && !canActivate} onClick={() => changeStatus(shop)} className="rounded-lg p-2 text-emerald-700 transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-35"><CheckCircle2 size={16} /></button>
                           <button type="button" title="Archive shop" aria-label={`Archive ${shop.shop_name}`} onClick={() => archiveShop(shop)} className="rounded-lg p-2 text-rose-700 transition hover:bg-rose-50"><Trash2 size={16} /></button>
                         </div>
@@ -971,9 +1079,9 @@ export default function AllGoldsShop() {
               <h3 className="mb-3 text-sm font-bold text-slate-800">Subscription details</h3>
               <dl className="grid gap-3 text-sm sm:grid-cols-2">
                 <div><dt className="text-xs font-semibold text-slate-500">Plan</dt><dd className="mt-1 font-semibold text-slate-800">{paymentVerification.shop.plan_name || "—"}</dd></div>
-                <div><dt className="text-xs font-semibold text-slate-500">Duration</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{paymentVerification.shop.duration || "—"}</dd></div>
+                <div><dt className="text-xs font-semibold text-slate-500">Duration</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{paymentVerification.shop.duration === "days" ? `${paymentVerification.shop.duration_days || "Custom"} days` : paymentVerification.shop.duration || "—"}</dd></div>
                 <div><dt className="text-xs font-semibold text-slate-500">Start date</dt><dd className="mt-1 font-semibold text-slate-800">{formatDate(paymentVerification.shop.account_start_date || paymentVerification.shop.start_date)}</dd></div>
-                <div><dt className="text-xs font-semibold text-slate-500">End date</dt><dd className="mt-1 font-semibold text-slate-800">{formatDate(paymentVerification.shop.account_end_date || paymentVerification.shop.end_date)}</dd></div>
+                <div><dt className="text-xs font-semibold text-slate-500">End date</dt><dd className="mt-1 font-semibold text-slate-800">{subscriptionExpiryLabel(paymentVerification.shop)}</dd></div>
               </dl>
             </section>
             <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -988,15 +1096,14 @@ export default function AllGoldsShop() {
             </section>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Transaction / reference ID
+                Transaction / reference ID <span className="font-normal normal-case text-slate-400">(optional)</span>
                 <input
                   autoFocus
-                  required
                   maxLength={120}
                   value={paymentForm.transactionId}
                   onChange={(event) => setPaymentForm((current) => ({ ...current, transactionId: event.target.value }))}
                   className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm normal-case"
-                  placeholder="Enter bank, UPI, or receipt reference"
+                  placeholder="Optional: enter bank, UPI, or receipt reference"
                 />
               </label>
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -1007,11 +1114,8 @@ export default function AllGoldsShop() {
                   onChange={(event) => setPaymentForm((current) => ({ ...current, paymentMethod: event.target.value }))}
                   className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm normal-case"
                 >
-                  <option value="upi">UPI</option>
-                  <option value="bank_transfer">Bank transfer</option>
                   <option value="cash">Cash</option>
-                  <option value="card">Card</option>
-                  <option value="other">Other</option>
+                  <option value="upi">UPI</option>
                 </CustomSelect>
               </label>
             </div>
@@ -1063,7 +1167,7 @@ export default function AllGoldsShop() {
                   <div><dt className="text-xs font-semibold text-slate-500">Account type</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{accountPlanTypeLabel(pendingApproval)}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-500">Duration / amount</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{pendingApproval.duration || "—"} · {formatAmount(pendingApproval.subscription_amount)}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-500">Start date</dt><dd className="mt-1 font-semibold text-slate-800">{formatDate(pendingApproval.account_start_date)}</dd></div>
-                  <div><dt className="text-xs font-semibold text-slate-500">Expiry</dt><dd className="mt-1 font-semibold text-slate-800">{formatDate(pendingApproval.account_end_date)}</dd></div>
+                  <div><dt className="text-xs font-semibold text-slate-500">Expiry</dt><dd className="mt-1 font-semibold text-slate-800">{subscriptionExpiryLabel(pendingApproval)}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-500">Subscription status</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{pendingApproval.subscription_status || "—"}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-500">Payment status</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{pendingApproval.payment_status || "—"}</dd></div>
                 </dl>
@@ -1127,40 +1231,169 @@ export default function AllGoldsShop() {
           </div>
         </Modal>
       )}
+      {modal === "buy-plan-shops" && (
+        <Modal
+          title="Buy a plan · Choose a shop"
+          onClose={() => setModal(null)}
+          wide
+          footer={(
+            <>
+              <button type="button" onClick={() => setModal(null)} className="rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-semibold">Cancel</button>
+              <div className="flex items-center gap-2">
+                <button type="button" disabled={buyPlanLoading || buyPlanPage <= 1} onClick={() => {
+                  setBuyPlanError("");
+                  setBuyPlanLoading(true);
+                  setBuyPlanPage((current) => current - 1);
+                }} className="inline-flex items-center gap-1 rounded-xl border border-stone-300 px-3 py-2.5 text-sm font-semibold disabled:opacity-40"><ChevronLeft size={16} /> Previous</button>
+                <span className="min-w-16 text-center text-xs font-semibold text-stone-500">{buyPlanPagination.totalPages ? `${buyPlanPage} / ${buyPlanPagination.totalPages}` : "0 shops"}</span>
+                <button type="button" disabled={buyPlanLoading || buyPlanPage >= buyPlanPagination.totalPages} onClick={() => {
+                  setBuyPlanError("");
+                  setBuyPlanLoading(true);
+                  setBuyPlanPage((current) => current + 1);
+                }} className="inline-flex items-center gap-1 rounded-xl border border-stone-300 px-3 py-2.5 text-sm font-semibold disabled:opacity-40">Next <ChevronRight size={16} /></button>
+              </div>
+            </>
+          )}
+        >
+          <div className="space-y-4">
+            <div className="rounded-2xl bg-gradient-to-r from-emerald-50 to-white p-4">
+              <p className="text-sm font-bold text-stone-900">Select a gold shop</p>
+              <p className="mt-1 text-xs leading-5 text-stone-600">Choose a shop to view available plans and pricing before creating its subscription.</p>
+            </div>
+            <label className="relative block">
+              <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
+              <input
+                type="search"
+                value={buyPlanSearch}
+                onChange={(event) => {
+                  setBuyPlanSearch(event.target.value);
+                  setBuyPlanPage(1);
+                  setBuyPlanError("");
+                  setBuyPlanLoading(true);
+                }}
+                placeholder="Search shops by name, owner, code, or mobile..."
+                className="w-full rounded-xl border border-stone-200 bg-white py-3 pl-10 pr-4 text-sm outline-none transition focus:border-emerald-600 focus:ring-4 focus:ring-emerald-800/10"
+              />
+            </label>
+            {buyPlanError ? (
+              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4">
+                <p className="text-sm font-semibold text-rose-800">{buyPlanError}</p>
+                <button type="button" onClick={() => {
+                  setBuyPlanError("");
+                  setBuyPlanLoading(true);
+                  setBuyPlanRetry((current) => current + 1);
+                }} className="mt-2 text-xs font-bold text-rose-800 hover:underline">Try again</button>
+              </div>
+            ) : buyPlanLoading ? (
+              <div className="flex min-h-40 items-center justify-center text-sm font-semibold text-stone-500" role="status"><LoaderCircle size={18} className="mr-2 animate-spin" />Loading shops…</div>
+            ) : buyPlanShops.length ? (
+              <ul className="grid gap-3 md:grid-cols-2">
+                {buyPlanShops.map((shop) => (
+                  <li key={shop.id}>
+                    <button
+                      type="button"
+                      onClick={() => openSubscriptionForShop(shop, "buy")}
+                      className="group flex h-full w-full items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-800/10"
+                    >
+                      <span className="min-w-0">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-sm font-extrabold text-stone-900">{shop.shop_name}</span>
+                          {shop.shop_code && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">{shop.shop_code}</span>}
+                        </span>
+                        <span className="mt-1 block truncate text-xs text-stone-500">{shop.owner_name || "Owner not listed"}{shop.mobile ? ` · ${shop.mobile}` : ""}</span>
+                        <span className="mt-3 flex flex-wrap items-center gap-2">
+                          <span className="truncate text-[11px] font-semibold text-stone-600">{shop.plan_name || "No plan assigned"}</span>
+                          <StatusBadge value={shop.status || "pending"} />
+                        </span>
+                      </span>
+                      <span className="shrink-0 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-extrabold text-emerald-800 transition group-hover:bg-emerald-700 group-hover:text-white">Select</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="rounded-xl border border-dashed border-stone-300 bg-white p-6 text-center text-sm text-stone-500">No shops match your search.</p>
+            )}
+          </div>
+        </Modal>
+      )}
       {modal === "subscription" && selectedShop && (
         <Modal
-          title={`Change subscription · ${selectedShop.shop_name}`}
+          title={`${subscriptionIntent === "buy" ? "Buy plan" : "Change subscription"} · ${selectedShop.shop_name}`}
           onClose={() => setModal(null)}
           footer={(
             <>
               <button type="button" onClick={() => setModal(null)} className="rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-semibold">Cancel</button>
-              <button type="submit" form="shop-subscription-form" disabled={submitting || !plans.length} className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
-                {submitting && <LoaderCircle size={16} className="animate-spin" />} Save Subscription
+              <button type="submit" form="shop-subscription-form" disabled={submitting || !plans.length || (isTrialPlan && (!hasTrialDays || !trialEndDate || !hasSubscriptionPrice)) || (isLifetimePlan && !hasSubscriptionPrice)} className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
+                {submitting && <LoaderCircle size={16} className="animate-spin" />} {subscriptionIntent === "buy" ? "Buy Plan" : "Save Subscription"}
               </button>
             </>
           )}
         >
           <form id="shop-subscription-form" onSubmit={submitSubscription} className="space-y-4">
-            <p className="text-sm text-stone-600">A new subscription starts as pending. The server calculates the amount and expiry. After verifying receipt, confirm payment from the shop’s payment history using its transaction/reference ID.</p>
+            <p className="text-sm text-stone-600">
+              {subscriptionIntent === "buy"
+                ? "Choose an active plan and duration to view its price. The purchase is recorded as pending until payment is received and verified."
+                : "A new subscription starts as pending. The server calculates the amount and expiry. After verifying receipt, you can optionally enter a transaction/reference ID when confirming payment."}
+            </p>
             <label className="block text-xs font-semibold uppercase tracking-wide text-stone-600">
               Plan
-              <CustomSelect className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case" value={subscriptionForm.planId} onChange={(event) => setSubscriptionForm((current) => ({ ...current, planId: event.target.value }))} required>
+              <CustomSelect className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case" value={subscriptionForm.planId} onChange={(event) => setSubscriptionForm((current) => {
+                const plan = plans.find((item) => String(item.id) === event.target.value);
+                const duration = plan?.plan_type === "trial"
+                  ? "days"
+                  : plan?.plan_type === "lifetime"
+                    ? "lifetime"
+                    : current.duration === "lifetime"
+                      ? "monthly"
+                      : current.duration === "days"
+                    && !(Number(plan?.duration_days) > 0 && Number(plan?.days_price) > 0)
+                    ? "monthly"
+                    : current.duration;
+                return { ...current, planId: event.target.value, duration };
+              })} required>
                 {plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.plan_name}</option>)}
               </CustomSelect>
             </label>
             <label className="block text-xs font-semibold uppercase tracking-wide text-stone-600">
-              Duration
-              <CustomSelect className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case" value={subscriptionForm.duration} onChange={(event) => setSubscriptionForm((current) => ({ ...current, duration: event.target.value }))}>
-                <option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="half_yearly">Half-Yearly</option><option value="yearly">Yearly</option>
-              </CustomSelect>
+              {isLifetimePlan ? "Lifetime duration" : isTrialPlan ? "Trial duration" : "Duration"}
+              {isTrialPlan ? (
+                <div className="mt-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-sm normal-case text-stone-800">
+                  {hasTrialDays ? `${trialDays} days` : "Trial duration not configured"}
+                </div>
+              ) : isLifetimePlan ? (
+                <div className="mt-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3.5 py-2.5 text-sm font-semibold normal-case text-violet-900">
+                  Lifetime · One-time payment · No expiry · Auto-renewal disabled
+                </div>
+              ) : (
+                <CustomSelect className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case" value={subscriptionForm.duration} onChange={(event) => setSubscriptionForm((current) => ({ ...current, duration: event.target.value }))}>
+                  <option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="half_yearly">Half-Yearly</option><option value="yearly">Yearly</option>{hasDayDuration && <option value="days">{selectedPlan.duration_days} days</option>}
+                </CustomSelect>
+              )}
             </label>
             <label className="block text-xs font-semibold uppercase tracking-wide text-stone-600">
               Start date
               <input type="date" className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case" value={subscriptionForm.startDate} onChange={(event) => setSubscriptionForm((current) => ({ ...current, startDate: event.target.value }))} required />
             </label>
+            {isTrialPlan && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-stone-600">End date</p>
+                <input
+                  type="date"
+                  aria-label="End date"
+                  readOnly
+                  value={trialEndDate}
+                  className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm normal-case"
+                />
+              </div>
+            )}
             <div className="rounded-xl bg-amber-50 p-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-stone-600">Price from plan</p>
-              <p className="mt-1 text-lg font-bold text-amber-900">{formatAmount(subscriptionPrice)}</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-stone-600">
+                {isLifetimePlan ? "One-time lifetime price" : isTrialPlan ? "Trial amount to pay" : "Price from plan"}
+              </p>
+              <p className="mt-1 text-lg font-bold text-amber-900">
+                {hasSubscriptionPrice ? formatAmount(subscriptionPrice) : "Amount not configured"}
+              </p>
             </div>
           </form>
         </Modal>

@@ -1,6 +1,6 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useMemo, useState } from "react";
-import { BadgeCheck, Building2, CircleDollarSign, Layers3, LoaderCircle, Settings2, ShieldCheck, Sparkles, X } from "lucide-react";
+import { CircleDollarSign, Layers3, LoaderCircle, ShieldCheck, Sparkles, X } from "lucide-react";
 
 const FEATURE_OPTIONS = [
   ["goldInventory", "Gold Inventory"],
@@ -18,16 +18,22 @@ const FEATURE_OPTIONS = [
 ];
 
 const EMPTY_FEATURES = Object.fromEntries(FEATURE_OPTIONS.map(([key]) => [key, false]));
+const DEFAULT_FEATURES = Object.fromEntries(FEATURE_OPTIONS.map(([key]) => [key, true]));
 
 const EMPTY = {
   planName: "",
   planCode: "",
   description: "",
+  planType: "live",
+  trialDays: "",
+  trialAmount: "",
   monthlyPrice: "",
   quarterlyPrice: "",
   halfYearlyPrice: "",
   yearlyPrice: "",
-  setupFee: "",
+  lifetimePrice: "",
+  durationDays: "",
+  daysPrice: "",
   freeTrialDays: 0,
   maxBranches: "",
   maxStaff: "",
@@ -38,7 +44,7 @@ const EMPTY = {
   status: "active",
   isFeatured: false,
   displayOrder: 0,
-  features: EMPTY_FEATURES
+  features: DEFAULT_FEATURES
 };
 
 const inputClass = "mt-1.5 min-h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-sm font-medium text-slate-800 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-[#008577] focus:bg-white focus:ring-4 focus:ring-emerald-100/70";
@@ -48,7 +54,7 @@ function numberField(label, name, value, onChange, min = 0, placeholder = "0", r
   return (
     <label className={labelClass}>
       {label}{required && <span className="text-rose-600"> *</span>}
-      <input type="number" min={min} step={name.includes("Price") || name === "setupFee" ? "0.01" : "1"} name={name} value={value} placeholder={placeholder} required={required} onChange={onChange} className={inputClass} />
+      <input type="number" min={min} step={name.includes("Price") || name === "trialAmount" ? "0.01" : "1"} name={name} value={value} placeholder={placeholder} required={required} onChange={onChange} className={inputClass} />
     </label>
   );
 }
@@ -58,11 +64,16 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
       planName: initialPlan.plan_name || "",
       planCode: initialPlan.plan_code || "",
       description: initialPlan.description || "",
+      planType: initialPlan.plan_type || "live",
+      trialDays: initialPlan.trial_days ?? "",
+      trialAmount: initialPlan.trial_amount ?? "",
       monthlyPrice: initialPlan.monthly_price ?? "",
       quarterlyPrice: initialPlan.quarterly_price ?? "",
       halfYearlyPrice: initialPlan.half_yearly_price ?? "",
       yearlyPrice: initialPlan.yearly_price ?? "",
-      setupFee: initialPlan.setup_fee ?? 0,
+      lifetimePrice: initialPlan.lifetime_price ?? "",
+      durationDays: initialPlan.duration_days ?? "",
+      daysPrice: initialPlan.days_price ?? "",
       freeTrialDays: initialPlan.free_trial_days ?? 0,
       maxBranches: initialPlan.max_branches ?? "",
       maxStaff: initialPlan.max_staff ?? "",
@@ -83,6 +94,14 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
 
   const handleChange = (event) => {
     const { name, value, type, checked } = event.target;
+    if (name === "planType") {
+      setForm((current) => ({
+        ...current,
+        planType: value,
+        planName: value === "lifetime" && !current.planName ? "Lifetime Plan" : current.planName
+      }));
+      return;
+    }
     if (name === "monthlyPrice") {
       const monthlyPrice = value === "" ? null : Number(value);
       const calculatedPrices = monthlyPrice === null ? {
@@ -114,11 +133,16 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
     planName: form.planName,
     planCode: form.planCode,
     description: form.description,
+    planType: form.planType,
+    trialDays: form.trialDays === "" ? null : Number(form.trialDays),
+    trialAmount: form.trialAmount === "" ? null : Number(form.trialAmount),
     monthlyPrice: Number(form.monthlyPrice || 0),
     quarterlyPrice: Number(form.quarterlyPrice || 0),
     halfYearlyPrice: Number(form.halfYearlyPrice || 0),
     yearlyPrice: Number(form.yearlyPrice || 0),
-    setupFee: Number(form.setupFee || 0),
+    lifetimePrice: form.lifetimePrice === "" ? null : Number(form.lifetimePrice),
+    durationDays: form.durationDays === "" ? null : Number(form.durationDays),
+    daysPrice: form.daysPrice === "" ? null : Number(form.daysPrice),
     freeTrialDays: Number(form.freeTrialDays || 0),
     maxBranches: form.maxBranches === "" ? null : Number(form.maxBranches),
     maxStaff: form.maxStaff === "" ? null : Number(form.maxStaff),
@@ -180,9 +204,9 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                     <p className="mt-0.5 text-[10px] text-slate-500">Name and identify this subscription plan.</p>
                   </div>
                 </div>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
                   <label className={labelClass}>Plan Name <span className="text-rose-600">*</span><input required maxLength={80} name="planName" value={form.planName} onChange={handleChange} placeholder="Enterprise" className={inputClass} /></label>
-                  <label className={labelClass}>Plan Code <span className="text-slate-400">(auto if blank)</span><input maxLength={50} name="planCode" value={form.planCode} onChange={handleChange} placeholder="ENTERPRISE-01" className={inputClass} /></label>
+                  <label className={labelClass}>Plan Code <span className="text-slate-400">(auto if blank)</span><input disabled maxLength={50} name="planCode" value={form.planCode} placeholder="Generated automatically" className={`${inputClass} cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500`} /></label>
                   <div className={labelClass}>
                     Plan Status
                     <CustomSelect aria-label="Plan status" name="status" value={form.status} onChange={handleChange} className={inputClass}>
@@ -190,7 +214,15 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                       <option value="inactive">Inactive</option>
                     </CustomSelect>
                   </div>
-                  <label className={`${labelClass} sm:col-span-2 lg:col-span-3`}>Description<textarea maxLength={5000} name="description" value={form.description} onChange={handleChange} rows="3" placeholder="Describe this subscription plan..." className={`${inputClass} min-h-24 resize-y`} /></label>
+                  <div className={labelClass}>
+                    Plan Type <span className="text-rose-600">*</span>
+                    <CustomSelect aria-label="Plan type" name="planType" value={form.planType} onChange={handleChange} className={inputClass}>
+                      <option value="live">Live Plan</option>
+                      <option value="trial">Trial Plan</option>
+                      <option value="lifetime">Lifetime Plan</option>
+                    </CustomSelect>
+                  </div>
+                  <label className={`${labelClass} sm:col-span-2`}>Description<textarea maxLength={5000} name="description" value={form.description} onChange={handleChange} rows="3" placeholder="Describe this subscription plan..." className={`${inputClass} min-h-24 resize-y`} /></label>
                 </div>
               </section>
 
@@ -199,57 +231,38 @@ export default function AddSubScription({ initialPlan = null, mode = "create", s
                   <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-800"><CircleDollarSign size={18} /></span>
                   <div>
                     <h3 className="text-sm font-extrabold text-slate-900">Plan pricing</h3>
-                    <p className="mt-0.5 text-[10px] text-slate-500">Enter a monthly price to calculate the other periods, or set each price manually.</p>
+                    <p className="mt-0.5 text-[10px] text-slate-500">
+                      {form.planType === "trial"
+                        ? "Set the trial duration and amount for this plan."
+                        : form.planType === "lifetime"
+                          ? "Set the one-time price. Lifetime subscriptions never expire and do not renew."
+                          : "Enter a monthly price to calculate the other periods, or set each price manually. A custom day term is optional."}
+                    </p>
                   </div>
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
-                  {numberField("Monthly Price (₹)", "monthlyPrice", form.monthlyPrice, handleChange, 0, "0", true)}
-                  {numberField("Quarterly Price (₹)", "quarterlyPrice", form.quarterlyPrice, handleChange, 0, "0", true)}
-                  {numberField("Half-Yearly Price (₹)", "halfYearlyPrice", form.halfYearlyPrice, handleChange, 0, "0", true)}
-                  {numberField("Yearly Price (₹)", "yearlyPrice", form.yearlyPrice, handleChange, 0, "0", true)}
-                  {numberField("Setup Fee (₹)", "setupFee", form.setupFee, handleChange)}
-                  {numberField("Free Trial Days", "freeTrialDays", form.freeTrialDays, handleChange)}
-                </div>
-              </section>
-
-              <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-800"><Building2 size={18} /></span>
-                  <div>
-                    <h3 className="text-sm font-extrabold text-slate-900">Plan limits</h3>
-                    <p className="mt-0.5 text-[10px] text-slate-500">Leave a limit blank to allow unlimited usage.</p>
-                  </div>
-                </div>
-                <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
-                  {numberField("Max Branches", "maxBranches", form.maxBranches, handleChange, 0, "Unlimited")}
-                  {numberField("Max Staff", "maxStaff", form.maxStaff, handleChange, 0, "Unlimited")}
-                  {numberField("Max Users", "maxUsers", form.maxUsers, handleChange, 0, "Unlimited")}
-                  {numberField("Max Products", "maxProducts", form.maxProducts, handleChange, 0, "Unlimited")}
-                  {numberField("Monthly Invoices", "maxMonthlyInvoices", form.maxMonthlyInvoices, handleChange, 0, "Unlimited")}
-                  {numberField("Grace Period (days)", "gracePeriodDays", form.gracePeriodDays, handleChange)}
-                </div>
-              </section>
-
-              <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-50 text-violet-800"><Settings2 size={18} /></span>
-                  <div>
-                    <h3 className="text-sm font-extrabold text-slate-900">Plan settings</h3>
-                    <p className="mt-0.5 text-[10px] text-slate-500">Control how the plan is highlighted and ordered.</p>
-                  </div>
-                </div>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  {numberField("Display Order", "displayOrder", form.displayOrder, handleChange)}
-                  <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-amber-100 bg-gradient-to-r from-amber-50/80 to-white px-3 py-2.5">
-                    <span className="flex items-center gap-2">
-                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-100 text-amber-800"><BadgeCheck size={16} /></span>
-                      <span>
-                        <span className="block text-[11px] font-bold text-slate-700">Featured plan</span>
-                        <span className="mt-0.5 block text-[9px] text-slate-500">Highlight this plan</span>
-                      </span>
-                    </span>
-                    <input type="checkbox" name="isFeatured" checked={form.isFeatured} onChange={handleChange} className="h-4 w-4 shrink-0 accent-amber-600" />
-                  </label>
+                  {form.planType === "trial" ? (
+                    <>
+                      {numberField("Trial Days", "trialDays", form.trialDays, handleChange, 1, "e.g. 14", true)}
+                      {numberField("Trial Amount (₹)", "trialAmount", form.trialAmount, handleChange, 0, "0", true)}
+                    </>
+                  ) : form.planType === "lifetime" ? (
+                    <>
+                      {numberField("One-Time Lifetime Price (₹)", "lifetimePrice", form.lifetimePrice, handleChange, 0.01, "e.g. 25000", true)}
+                      <p className="col-span-2 self-center text-xs leading-5 text-slate-500 lg:col-span-2">
+                        Payment is collected once. Access has no expiry date and auto-renewal is disabled.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      {numberField("Monthly Price (₹)", "monthlyPrice", form.monthlyPrice, handleChange, 0, "0", true)}
+                      {numberField("Quarterly Price (₹)", "quarterlyPrice", form.quarterlyPrice, handleChange, 0, "0", true)}
+                      {numberField("Half-Yearly Price (₹)", "halfYearlyPrice", form.halfYearlyPrice, handleChange, 0, "0", true)}
+                      {numberField("Yearly Price (₹)", "yearlyPrice", form.yearlyPrice, handleChange, 0, "0", true)}
+                      {numberField("Custom Term (Days)", "durationDays", form.durationDays, handleChange, 1, "e.g. 30", Boolean(form.daysPrice))}
+                      {numberField("Custom Term Price (₹)", "daysPrice", form.daysPrice, handleChange, 0.01, "0.01", Boolean(form.durationDays))}
+                    </>
+                  )}
                 </div>
               </section>
             </div>

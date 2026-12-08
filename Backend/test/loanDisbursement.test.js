@@ -47,6 +47,16 @@ function fakeConnection({
         ownerUserId = params[0];
         return [[{ user_id: params[0], gold_shop_id: goldShopId }]];
       }
+      if (sql.includes('SELECT gold_shop.shop_name')) return [[{ shop_name: 'Sri Gold' }]];
+      if (sql.includes('admin_code_settings')) return [[]];
+      if (sql.startsWith('INSERT IGNORE INTO admin_code_sequences')) return [{ affectedRows: 1 }];
+      if (sql.includes('SELECT next_number FROM admin_code_sequences')) {
+        return [[{ next_number: loanSequences.get(ownerUserId) || 0 }]];
+      }
+      if (sql.startsWith('UPDATE admin_code_sequences')) {
+        loanSequences.set(params[1], Number(params[0]));
+        return [{ affectedRows: 1 }];
+      }
       if (sql.includes('AS balance')) return [[{ balance }]];
       if (sql.includes('FROM funds') && sql.includes('idempotency_key = ?')) {
         return [replayLoanId ? [{ related_reference: String(replayLoanId) }] : []];
@@ -54,7 +64,7 @@ function fakeConnection({
       if (sql.includes('FROM loans existing_loan')) {
         return [activeLoan ? [activeLoan] : []];
       }
-      if (sql.includes('MAX(CAST(SUBSTRING_INDEX(loan_number')) {
+      if (sql.includes('REGEXP') && sql.includes('loan_number')) {
         return [[{ max_number: loanSequences.get(params[0]) || 0 }]];
       }
       if (sql.startsWith('INSERT INTO loans')) {
@@ -63,7 +73,6 @@ function fakeConnection({
       }
       if (sql.startsWith('UPDATE loans SET loan_number')) {
         state.loanNumbers.push(params[0]);
-        loanSequences.set(ownerUserId, Number(params[0].slice(-6)));
         return [{ affectedRows: 1 }];
       }
       if (sql.startsWith('INSERT INTO funds')) {
@@ -89,7 +98,9 @@ function createConcurrentPool(shared) {
           shared.fundEntries.push(...local.fundEntries);
           if (local.loan) {
             shared.loans.set(local.loan.id, local.loan);
-            shared.loanSequences.set(local.ownerUserId, Number(local.loan.loan_number.slice(-6)));
+            if (local.codeSequence != null) {
+              shared.loanSequences.set(local.ownerUserId, local.codeSequence);
+            }
           }
           local.unlock?.();
         },
@@ -115,6 +126,16 @@ function createConcurrentPool(shared) {
           if (sql.includes('FROM users WHERE user_id = ?')) {
             return [[{ user_id: params[0], gold_shop_id: 1 }]];
           }
+          if (sql.includes('SELECT gold_shop.shop_name')) return [[{ shop_name: 'Sri Gold' }]];
+          if (sql.includes('admin_code_settings')) return [[]];
+          if (sql.startsWith('INSERT IGNORE INTO admin_code_sequences')) return [{ affectedRows: 1 }];
+          if (sql.includes('SELECT next_number FROM admin_code_sequences')) {
+            return [[{ next_number: shared.loanSequences.get(params[0]) || 0 }]];
+          }
+          if (sql.startsWith('UPDATE admin_code_sequences')) {
+            local.codeSequence = Number(params[0]);
+            return [{ affectedRows: 1 }];
+          }
           if (sql.includes('AS balance')) return [[{ balance: shared.balance.toFixed(2) }]];
           if (sql.includes('FROM funds') && sql.includes('idempotency_key = ?')) {
             const transaction = shared.fundEntries.find((entry) => entry.idempotency_key === params[1]);
@@ -126,9 +147,7 @@ function createConcurrentPool(shared) {
             ));
             return [existingLoan ? [existingLoan] : []];
           }
-          if (sql.includes('MAX(CAST(SUBSTRING_INDEX(loan_number')) {
-            return [[{ max_number: shared.loanSequences.get(params[0]) || 0 }]];
-          }
+          if (sql.includes('REGEXP') && sql.includes('loan_number')) return [[{ max_number: 0 }]];
           if (sql.startsWith('INSERT INTO loans')) {
             local.loan = {
               id: ++shared.nextLoanId,
@@ -196,7 +215,7 @@ test('records the loan disbursement as one owner-scoped fund debit', async (cont
   assert.equal(state.loanInsertParams[6], 'admin-user-uuid');
   assert.equal(state.loanInsertParams[7], 'admin-user-uuid');
   assert.equal(state.loanInsertParams[8], 1);
-  assert.equal(state.loanNumbers[0], 'GL-20261020-000001');
+  assert.equal(state.loanNumbers[0], 'SR-LOAN-001');
   assert.equal(state.committed, true);
 });
 
@@ -258,10 +277,10 @@ test('stores an independent gold shop ID on loans created by Shops A-D', async (
   assert.deepEqual(states.map((state) => state.loanInsertParams[2]), [1, 1, 1, 1]);
   assert.deepEqual(states.map((state) => state.loanInsertParams[8]), [1, 2, 3, 4]);
   assert.deepEqual(states.map((state) => state.loanNumbers[0]), [
-    'GL-20261020-000001',
-    'GL-20261020-000001',
-    'GL-20261020-000001',
-    'GL-20261020-000001'
+    'SR-LOAN-001',
+    'SR-LOAN-001',
+    'SR-LOAN-001',
+    'SR-LOAN-001'
   ]);
 });
 
@@ -293,9 +312,9 @@ test('numbers loans independently for each admin', async (context) => {
   });
 
   assert.deepEqual(state.loanNumbers, [
-    'GL-20261020-000001',
-    'GL-20261020-000001',
-    'GL-20261020-000002'
+    'SR-LOAN-001',
+    'SR-LOAN-001',
+    'SR-LOAN-002'
   ]);
 });
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { toast } from "react-hot-toast";
 import {
   FiActivity,
@@ -105,6 +105,7 @@ const tabs = [
 function ProductDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { setHeaderTitle } = useOutletContext();
   const [product, setProduct] = useState(null);
   const [priceHistory, setPriceHistory] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -114,6 +115,11 @@ function ProductDetail() {
   const [activeImage, setActiveImage] = useState(0);
   const [activeTab, setActiveTab] = useState("information");
   const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (loadedProductId !== id) return;
+    setHeaderTitle(product?.name || "Product Details");
+  }, [id, loadedProductId, product?.name, setHeaderTitle]);
 
   useEffect(() => {
     let active = true;

@@ -12,6 +12,7 @@ import {
   FiUsers,
   FiBox,
   FiArrowRight,
+  FiPlus,
   FiMoreHorizontal,
   FiChevronRight,
   FiLayers,
@@ -66,6 +67,20 @@ const formatAccountDate = (value) => {
     : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 };
 
+const daysUntilDate = (value) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || "").slice(0, 10));
+  if (!match) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  const expiry = Date.UTC(year, month - 1, day);
+  const expiryDate = new Date(expiry);
+  if (expiryDate.getUTCFullYear() !== year || expiryDate.getUTCMonth() !== month - 1 || expiryDate.getUTCDate() !== day) {
+    return null;
+  }
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return (expiry - today) / 86400000;
+};
+
 const DEFAULT_DASHBOARD_DATA = {
   stats: [
     {
@@ -90,7 +105,7 @@ const DEFAULT_DASHBOARD_DATA = {
       id: "today_collection",
       label: "Today's Collection",
       value: "—",
-      trend: "No loan payment data",
+      trend: "Loan payments received today",
       trendUp: true,
       icon: "rupee",
       color: "emerald"
@@ -162,6 +177,8 @@ const Dashboard = () => {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [assistanceSubmitting, setAssistanceSubmitting] = useState(false);
   const [assistanceRequested, setAssistanceRequested] = useState(false);
+  const [superAdminContact, setSuperAdminContact] = useState(null);
+  const [superAdminContactOpen, setSuperAdminContactOpen] = useState(false);
   const [cancelingRenewal, setCancelingRenewal] = useState(false);
   const [dismissedTrialEndDate, setDismissedTrialEndDate] = useState("");
   const [manualRefreshing, setManualRefreshing] = useState(false);
@@ -226,16 +243,22 @@ const Dashboard = () => {
   const totalLoansCount = data.totalLoansCount ?? 0;
   const accountPlan = data.accountPlan;
   const trialDaysRemaining = Number(accountPlan?.trial_days_remaining);
+  const liveDaysRemaining = daysUntilDate(accountPlan?.account_end_date || accountPlan?.end_date);
   const recurringStatus = String(accountPlan?.recurring_subscription_status || "").toLowerCase();
   const recurringSetupExists = ["created", "authenticated", "active", "cancel_pending"].includes(recurringStatus);
   const renewalCancellationScheduled = recurringStatus === "cancel_pending"
     || Number(accountPlan?.recurring_cancel_at_cycle_end) === 1;
-  const canSubscribe = Boolean(accountPlan)
-    && Boolean(accountPlan.trial_active)
-    && Number.isFinite(trialDaysRemaining)
+  const canSubscribeForActiveTrial = Boolean(accountPlan?.trial_active)
     && trialDaysRemaining > 0
-    && trialDaysRemaining <= 3
-    && String(accountPlan.payment_status || "").toLowerCase() !== "paid"
+    && String(accountPlan.payment_status || "").toLowerCase() !== "paid";
+  const canSubscribeForExpiringLivePlan = String(accountPlan?.plan_type || "").toLowerCase() === "live"
+    && String(accountPlan?.account_plan_type || "").toLowerCase() === "live"
+    && String(accountPlan?.subscription_status || "").toLowerCase() === "active"
+    && Number.isInteger(liveDaysRemaining)
+    && liveDaysRemaining >= 0
+    && liveDaysRemaining <= 3;
+  const canSubscribe = Boolean(accountPlan)
+    && (canSubscribeForActiveTrial || canSubscribeForExpiringLivePlan)
     && !recurringSetupExists;
   const showTrialWarning = Boolean(accountPlan?.trial_active)
     && String(accountPlan.payment_status || "").toLowerCase() !== "paid"
@@ -244,11 +267,17 @@ const Dashboard = () => {
     && !checkoutOpen;
 
   const askSuperAdminForSubscription = async () => {
-    if (assistanceSubmitting || assistanceRequested) return;
+    if (assistanceSubmitting) return;
+    if (assistanceRequested) {
+      setSuperAdminContactOpen(true);
+      return;
+    }
     setAssistanceSubmitting(true);
     try {
       const { data: response } = await api.post("/subscriptions/requests", {});
       setAssistanceRequested(true);
+      setSuperAdminContact(response.superAdminContact || null);
+      setSuperAdminContactOpen(true);
       toast.success(response.message || "Your request was sent to the Super Admin.");
     } catch (error) {
       console.error("Could not request subscription assistance:", error);
@@ -573,6 +602,11 @@ const Dashboard = () => {
                   <span className="capitalize">{accountPlan.account_plan_type || "—"}</span>
                   {accountPlan.plan_name ? ` · ${accountPlan.plan_name}` : ""}
                 </h2>
+                {(accountPlan.is_lifetime || accountPlan.duration === "lifetime") && (
+                  <span className="mt-1 inline-flex rounded-full bg-violet-100 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-violet-800">
+                    Lifetime · One-time payment
+                  </span>
+                )}
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -585,7 +619,11 @@ const Dashboard = () => {
                   Subscribe
                 </button>
               )}
-              {(recurringSetupExists || ["cancelled", "completed"].includes(recurringStatus)) && (
+              {(accountPlan.is_lifetime || accountPlan.duration === "lifetime") && (
+                <span className="text-xs font-semibold text-violet-800">Auto-renewal disabled</span>
+              )}
+              {!(accountPlan.is_lifetime || accountPlan.duration === "lifetime")
+                && (recurringSetupExists || ["cancelled", "completed"].includes(recurringStatus)) && (
                 <div className="flex flex-col items-start gap-1">
                   <span className="text-xs font-semibold text-emerald-800">
                     {renewalCancellationScheduled
@@ -615,7 +653,11 @@ const Dashboard = () => {
                 </div>
                 <div className="rounded-xl border border-slate-100 bg-white/85 px-3.5 py-2.5 shadow-sm">
                   <dt className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-400">Ends</dt>
-                  <dd className="mt-1 font-bold text-slate-800">{formatAccountDate(accountPlan.account_end_date)}</dd>
+                  <dd className="mt-1 font-bold text-slate-800">
+                    {accountPlan.is_lifetime || accountPlan.duration === "lifetime"
+                      ? "Lifetime / No Expiry"
+                      : formatAccountDate(accountPlan.account_end_date)}
+                  </dd>
                 </div>
               </dl>
             </div>
@@ -639,8 +681,8 @@ const Dashboard = () => {
               </div>
             </div>
             <div className="mt-5 grid gap-2 sm:grid-cols-2">
-              <button type="button" disabled={assistanceSubmitting || assistanceRequested} onClick={askSuperAdminForSubscription} className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-700 disabled:opacity-50">
-                {assistanceSubmitting ? "Sending…" : assistanceRequested ? "Request sent" : "Ask Super Admin"}
+              <button type="button" disabled={assistanceSubmitting} onClick={askSuperAdminForSubscription} className="rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-700 disabled:opacity-50">
+                {assistanceSubmitting ? "Sending…" : assistanceRequested ? "View Super Admin contact" : "Ask Super Admin"}
               </button>
               <button type="button" onClick={() => setCheckoutOpen(true)} className="rounded-xl bg-[#00796B] px-4 py-3 text-sm font-bold text-white">
                 Subscribe now
@@ -649,6 +691,47 @@ const Dashboard = () => {
             <button type="button" onClick={() => setDismissedTrialEndDate(accountPlan.trial_end_date)} className="mt-3 w-full rounded-xl px-4 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-50">
               Remind me later
             </button>
+          </section>
+        </div>
+      )}
+
+      {superAdminContactOpen && (
+        <div className="fixed inset-0 z-[160] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+          <section role="dialog" aria-modal="true" aria-labelledby="super-admin-contact-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Subscription assistance</p>
+                <h2 id="super-admin-contact-title" className="mt-1 text-xl font-black text-slate-900">Contact Super Admin</h2>
+                <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                  {assistanceRequested
+                    ? "Your request was sent. You can also contact the Super Admin directly."
+                    : "Super Admin contact details"}
+                </p>
+              </div>
+              <button type="button" onClick={() => setSuperAdminContactOpen(false)} aria-label="Close contact details" className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100">✕</button>
+            </div>
+            <dl className="mt-5 space-y-3">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <dt className="text-xs font-bold uppercase tracking-wide text-slate-500">Super Admin email</dt>
+                <dd className="mt-1 break-all text-sm font-semibold text-slate-900">
+                  {superAdminContact?.email
+                    ? <a className="text-emerald-800 underline" href={`mailto:${superAdminContact.email}`}>{superAdminContact.email}</a>
+                    : "Not provided"}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <dt className="text-xs font-bold uppercase tracking-wide text-slate-500">Mobile number</dt>
+                <dd className="mt-1 text-sm font-semibold text-slate-900">
+                  {superAdminContact?.phone
+                    ? <a className="text-emerald-800 underline" href={`tel:${superAdminContact.phone}`}>{superAdminContact.phone}</a>
+                    : "Not provided"}
+                </dd>
+              </div>
+            </dl>
+            {!superAdminContact?.email && !superAdminContact?.phone && (
+              <p role="status" className="mt-3 text-xs text-amber-700">Contact details are not configured. Your request was still sent to the Super Admin.</p>
+            )}
+            <button type="button" onClick={() => setSuperAdminContactOpen(false)} className="mt-5 w-full rounded-xl bg-[#00796B] px-4 py-3 text-sm font-bold text-white hover:bg-[#00695C]">Close</button>
           </section>
         </div>
       )}
@@ -736,13 +819,11 @@ const Dashboard = () => {
               </div>
               <p className="relative z-10 mt-auto flex items-center gap-1.5 pt-3 text-[10px] font-medium text-white/75">
                 <FiRefreshCw size={10} className={metricsLoading ? "animate-spin" : ""} />
-                {card.id === "today_collection"
-                  ? "Loan payment source unavailable"
-                  : metricsError && dashboardData?.stats
-                    ? "Refresh failed · showing last data"
-                    : metricsLoading
-                      ? "Loading live API data…"
-                      : "Updates every 30 seconds"}
+                {metricsError && dashboardData?.stats
+                  ? "Refresh failed · showing last data"
+                  : metricsLoading
+                    ? "Loading live API data…"
+                    : "Updates every 30 seconds"}
               </p>
             </article>
           ))}
@@ -764,7 +845,7 @@ const Dashboard = () => {
           </div>
           <span className="rounded-full border border-slate-100 bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-500 shadow-sm">One-click management</span>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8">
           {[
             { label: "Add Product", icon: <FiBox size={18} />, color: "from-[#004D40] to-[#008577]", path: "/admin/products/add" },
             { label: "New Bill", icon: <FiFileText size={18} />, color: "from-[#003B3B] to-[#008577]", path: "/admin/billings?new=1" },
@@ -772,6 +853,7 @@ const Dashboard = () => {
             { label: "All Loans", icon: <FaCoins size={18} />, color: "from-[#047857] to-[#34D399]", path: "/admin/loans/allloans" },
             { label: "Customers", icon: <FiUsers size={18} />, color: "from-[#B7791F] to-[#F5C45E]", path: "/admin/loans/customermanagement" },
             { label: "Stock Details", icon: <FiBox size={18} />, color: "from-[#B45309] to-[#F59E0B]", path: "/admin/products/stock" },
+            { label: "Add Fund", icon: <FiPlus size={18} />, color: "from-[#0F766E] to-[#14B8A6]", path: "/admin/funds" },
             { label: "Daily Gold Rate", icon: <FaGem size={18} />, color: "from-[#003B3B] to-[#008577]", path: "/admin/settings/daily-gold-rate" }
           ].map((action) => (
             <button
@@ -889,7 +971,7 @@ const Dashboard = () => {
         </div>
 
         {/* Right: Loan Status Donut Chart (35% width, Replacing Order Status) */}
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-200/70 bg-gradient-to-br from-white via-white to-emerald-50/40 p-5 shadow-sm transition-shadow hover:shadow-md sm:p-6 lg:col-span-4">
+        <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200/70 bg-gradient-to-br from-white via-white to-emerald-50/40 p-5 shadow-sm transition-shadow hover:shadow-md sm:p-6 lg:col-span-4">
           <div className="mb-2 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-100 bg-amber-50 text-amber-700">
@@ -901,7 +983,7 @@ const Dashboard = () => {
               </div>
             </div>
           </div>
-          <div className="my-auto flex flex-col items-center justify-between gap-4 py-2 sm:flex-row lg:flex-row">
+          <div className="my-auto flex min-w-0 flex-col items-center justify-between gap-4 py-2 2xl:flex-row">
             {/* Donut with center text */}
             <div className="relative flex h-40 w-40 shrink-0 items-center justify-center">
               <Doughnut data={doughnutData} options={doughnutOptions} />
@@ -916,19 +998,19 @@ const Dashboard = () => {
             </div>
 
             {/* Legend breakdown list matching the screenshot */}
-            <div className="w-full flex-1 space-y-1.5 sm:w-auto">
+            <div className="w-full min-w-0 flex-1 space-y-1.5">
               {loanStatusLegend.map((item) => (
-                <div key={item.label} className="flex items-center justify-between rounded-lg border border-slate-100/80 bg-white/80 px-2.5 py-2 text-xs">
-                  <div className="flex items-center gap-2 text-slate-600 font-medium">
+                <div key={item.label} className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-slate-100/80 bg-white/80 px-2.5 py-2 text-xs">
+                  <div className="flex min-w-0 items-center gap-2 text-slate-600 font-medium">
                     <span
                       className="w-2.5 h-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: item.color }}
                     />
-                    <span>{item.label}</span>
+                    <span className="min-w-0 truncate">{item.label}</span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2 tabular-nums">
                     <span className="font-bold text-slate-800">{item.count}</span>
-                    <span className="text-slate-400 font-semibold w-8 text-right">{item.pct}</span>
+                    <span className="w-8 shrink-0 text-right font-semibold text-slate-400">{item.pct}</span>
                   </div>
                 </div>
               ))}

@@ -30,8 +30,14 @@ const GoldShopDetails = React.lazy(() => import("./SuperAdmin/GoldShopmanegement
 const AllSubscriptionPlan = React.lazy(() => import("./SuperAdmin/SubscriptionPlans/AllSubscriptionPlan.jsx"));
 const RevenueReports = React.lazy(() => import("./SuperAdmin/SuperReport/RevenueReports.jsx"));
 const PaymentManagement = React.lazy(() => import("./SuperAdmin/Paymentmanegement/Payment.jsx"));
+const TrailPayment = React.lazy(() => import("./SuperAdmin/Paymentmanegement/TrailPayment.jsx"));
+const Expriedpayment = React.lazy(() => import("./SuperAdmin/Paymentmanegement/Expriedpayment.jsx"));
+const TodayExperied = React.lazy(() => import("./SuperAdmin/Paymentmanegement/TodayExperied.jsx"));
 const SuperAdminUsers = React.lazy(() => import("./SuperAdmin/Usermanagements/UsersManagements.jsx"));
+const Usermanagementdetails = React.lazy(() => import("./SuperAdmin/Usermanagements/Usermanagementdetails.jsx"));
 const Users = React.lazy(() => import("./Admin/Pages/Users.jsx"));
+const UserManagement = React.lazy(() => import("./Admin/Pages/UserManagement.jsx"));
+const UserManagementDetails = React.lazy(() => import("./Admin/Pages/UserManagementDetails.jsx"));
 const Category = React.lazy(() => import("./Admin/Categery/Category.jsx"));
 const Metals = React.lazy(() => import("./Admin/Metal Type/Metals.jsx"));
 const AddProducts = React.lazy(() => import("./Admin/Products/AddProducts.jsx"));
@@ -60,6 +66,7 @@ const Catalog = React.lazy(() => import("./Admin/Catalog/Catalog.jsx"));
 const FundManagement = React.lazy(() => import("./Admin/Pages/FundManagement.jsx"));
 const DailyGoldRate = React.lazy(() => import("./Admin/Pages/DailyGoldRate.jsx"));
 const ReceiptSettings = React.lazy(() => import("./Admin/Pages/ReceiptSettings.jsx"));
+const CodeSettings = React.lazy(() => import("./Admin/Pages/CodeSettings.jsx"));
 const HomeSections = React.lazy(() => import("./Admin/Pages/HomeSections.jsx"));
 const Profile = React.lazy(() => import("./Admin/Pages/Profile.jsx"));
 const Dealers = React.lazy(() => import("./Admin/Dealers/Dealers.jsx"));
@@ -97,10 +104,14 @@ const router = createHashRouter([
       { index: true, element: <SuperDashboard /> },
       { path: "profile", element: <SuperProfile /> },
       { path: "users", element: <SuperAdminUsers /> },
+      { path: "users/:id", element: <Usermanagementdetails /> },
       { path: "goldshop", element: <AllGoldsShop /> },
       { path: "goldshop/:id", element: <GoldShopDetails /> },
       { path: "subscription-plans", element: <AllSubscriptionPlan /> },
-      { path: "payments", element: <PaymentManagement /> },
+      { path: "payments", element: <PaymentManagement key="all-shops" shopType="all" /> },
+      { path: "payments/trial-shops", element: <TrailPayment /> },
+      { path: "payments/expired-shops", element: <Expriedpayment /> },
+      { path: "payments/today-expired", element: <TodayExperied /> },
       { path: "revenue-reports", element: <RevenueReports /> },
     ],
   },
@@ -117,6 +128,8 @@ const router = createHashRouter([
     children: [
       { index: true, element: <Dashboard /> },
       { path: "users/all", element: <Users /> },
+      { path: "users/management", element: <UserManagement /> },
+      { path: "users/management/details", element: <UserManagementDetails /> },
       { path: "billings", element: <BillingManagement /> },
       { path: "loans/customermanagement", element: <LoanCustomerManagement /> },
       { path: "loans/customers/:id", element: <LoanCustomerDetails /> },
@@ -161,6 +174,14 @@ const router = createHashRouter([
       },
       { path: "settings/daily-gold-rate", element: <DailyGoldRate /> },
       { path: "settings/receipt", element: <ReceiptSettings /> },
+      {
+        path: "settings/codes",
+        element: (
+          <PrivateRoute allowedRoles={["admin", "superadmin"]}>
+            <CodeSettings />
+          </PrivateRoute>
+        )
+      },
       { path: "settings/home-sections", element: <HomeSections /> },
       { path: "profile", element: <Profile /> },
       { path: "enquiries", element: <Enquiries /> },

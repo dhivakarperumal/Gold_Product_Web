@@ -57,8 +57,9 @@ async function getDashboardStats() {
     pool.execute(`
       SELECT
         COUNT(CASE WHEN subscription_status = 'active' AND payment_status = 'paid'
-          AND end_date > CURRENT_DATE() THEN 1 END) AS active_subscriptions,
-        COUNT(CASE WHEN subscription_status = 'expired' OR end_date <= CURRENT_DATE() THEN 1 END) AS expired_subscriptions,
+          AND (is_lifetime = 1 OR end_date > CURRENT_DATE()) THEN 1 END) AS active_subscriptions,
+        COUNT(CASE WHEN subscription_status = 'expired'
+          OR (is_lifetime = 0 AND end_date <= CURRENT_DATE()) THEN 1 END) AS expired_subscriptions,
         COUNT(CASE WHEN s.created_at >= DATE_FORMAT(CURRENT_DATE(), '%Y-%m-01')
           AND s.created_at < DATE_ADD(DATE_FORMAT(CURRENT_DATE(), '%Y-%m-01'), INTERVAL 1 MONTH) THEN 1 END) AS current_month_subscriptions,
         COUNT(CASE WHEN s.created_at >= DATE_FORMAT(DATE_SUB(CURRENT_DATE(), INTERVAL 1 MONTH), '%Y-%m-01')
@@ -154,9 +155,10 @@ async function getDashboardAnalytics() {
       SELECT
         COUNT(CASE WHEN gs.status = 'active' AND gs.approval_status = 'approved'
           AND latest.subscription_status = 'active' AND latest.payment_status = 'paid'
-          AND latest.end_date > CURRENT_DATE() THEN 1 END) AS active_shops,
+          AND (latest.is_lifetime = 1 OR latest.end_date > CURRENT_DATE()) THEN 1 END) AS active_shops,
         COUNT(CASE WHEN gs.approval_status = 'approved' AND latest.id IS NOT NULL
-          AND (latest.subscription_status = 'expired' OR latest.end_date <= CURRENT_DATE()) THEN 1 END) AS expired_shops
+          AND (latest.subscription_status = 'expired'
+            OR (latest.is_lifetime = 0 AND latest.end_date <= CURRENT_DATE())) THEN 1 END) AS expired_shops
       FROM gold_shops gs
       LEFT JOIN (
         SELECT s.*

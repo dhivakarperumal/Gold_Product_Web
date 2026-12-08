@@ -1,9 +1,15 @@
+import { useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   BarChart3,
+  CalendarDays,
   CreditCard,
+  ChevronDown,
+  CircleX,
+  Clock3,
   LayoutDashboard,
   Package,
+  Store,
   UserRound,
   X,
   ChevronLeft,
@@ -15,11 +21,21 @@ import { useAuth } from "../PrivateRouter/AuthContext";
 const navItems = [
   { path: "/superadmin", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { path: "/superadmin/goldshop", label: "Gold Shop Management", icon: Package },
-  { path: "/superadmin/users", label: "User Management", icon: Users, exact: true },
-  { path: "/superadmin/subscription-plans", label: "Subscription Plans", icon: CreditCard, exact: true },
-  { path: "/superadmin/payments", label: "Payment Management", icon: Wallet, exact: true },
-  { path: "/superadmin/revenue-reports", label: "Revenue", icon: BarChart3, exact: true },
   
+  { path: "/superadmin/subscription-plans", label: "Subscription Plans", icon: CreditCard, exact: true },
+  
+  {
+    label: "Payment Management",
+    icon: Wallet,
+    children: [
+      { path: "/superadmin/payments", label: "All Shops", icon: Store, exact: true },
+      { path: "/superadmin/payments/trial-shops", label: "Trial Shops", icon: Clock3, exact: true },
+      { path: "/superadmin/payments/expired-shops", label: "Expired Shops", icon: CircleX, exact: true },
+      { path: "/superadmin/payments/today-expired", label: "Today Expired Shops", icon: CalendarDays, exact: true },
+    ],
+  },
+  { path: "/superadmin/revenue-reports", label: "Revenue", icon: BarChart3 },
+  { path: "/superadmin/users", label: "User Management", icon: Users },
   
   { path: "/superadmin/profile", label: "My Profile", icon: UserRound, exact: true }
 ];
@@ -29,6 +45,14 @@ const SuperSidebar = ({ isOpen, onClose, collapsed, onToggleCollapse }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
+  const isPaymentsRouteActive = location.pathname.startsWith("/superadmin/payments");
+  const [paymentsMenuState, setPaymentsMenuState] = useState({
+    pathname: location.pathname,
+    open: isPaymentsRouteActive,
+  });
+  const paymentsMenuOpen = paymentsMenuState.pathname === location.pathname
+    ? paymentsMenuState.open
+    : isPaymentsRouteActive;
   const displayName = user?.name?.trim() || user?.username || "Super Admin";
   const normalizedRole = String(user?.role || "superadmin").toLowerCase().replace(/[\s_-]/g, "");
   const roleLabel = normalizedRole === "superadmin"
@@ -51,6 +75,7 @@ const SuperSidebar = ({ isOpen, onClose, collapsed, onToggleCollapse }) => {
   };
 
   const isActiveRoute = (item) => {
+    if (item.children) return item.children.some(isActiveRoute);
     if (!item.path) return false;
     if (item.search) return location.pathname === item.path && location.search === item.search;
     if (item.path === "/superadmin/profile" && location.pathname === item.path) {
@@ -135,6 +160,52 @@ const SuperSidebar = ({ isOpen, onClose, collapsed, onToggleCollapse }) => {
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = isActiveRoute(item);
+
+            if (item.children) {
+              return (
+                <div key={item.label}>
+                  <button
+                    type="button"
+                    aria-expanded={paymentsMenuOpen}
+                    onClick={() => setPaymentsMenuState({
+                      pathname: location.pathname,
+                      open: !paymentsMenuOpen,
+                    })}
+                    title={collapsed ? item.label : undefined}
+                    className={`group relative flex min-h-14 w-full items-center gap-3 rounded-2xl border px-4 text-left transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200/90 focus-visible:ring-offset-2 focus-visible:ring-offset-[#064A41] ${collapsed ? "lg:justify-center lg:px-1" : ""} ${isActive ? "border-amber-100/80 bg-gradient-to-r from-[#E2B02B] via-[#D4A017] to-[#B98208] text-[#123B32] shadow-[0_10px_26px_rgba(168,121,8,0.32)] ring-1 ring-inset ring-white/20" : "border-transparent text-emerald-50/75 hover:translate-x-0.5 hover:border-white/[0.08] hover:bg-white/[0.07] hover:text-white"}`}
+                  >
+                    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${isActive ? "bg-white/30 text-[#123B32]" : "bg-white/[0.045] text-emerald-100/75 group-hover:bg-white/[0.09] group-hover:text-white"}`}>
+                      <Icon className="h-5 w-5 shrink-0" />
+                    </span>
+                    <span className={`min-w-0 flex-1 text-sm leading-snug tracking-wide ${isActive ? "font-bold" : "font-semibold"} ${collapsed ? "lg:hidden" : ""}`}>{item.label}</span>
+                    <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${paymentsMenuOpen ? "rotate-180" : ""} ${collapsed ? "lg:hidden" : ""}`} />
+                  </button>
+                  {paymentsMenuOpen && (
+                    <div className={`ml-5 mt-1 space-y-1 pl-3 ${collapsed ? "lg:hidden" : ""}`}>
+                      {item.children.map((child) => {
+                        const ChildIcon = child.icon;
+                        const childActive = isActiveRoute(child);
+                        return (
+                          <NavLink
+                            key={`${child.path}${child.search || ""}`}
+                            to={child.search ? { pathname: child.path, search: child.search } : child.path}
+                            end
+                            aria-current={childActive ? "page" : undefined}
+                            onClick={() => {
+                              if (isOpen) onClose();
+                            }}
+                            className={`flex min-h-10 items-center gap-2.5 rounded-xl px-3 py-2 text-xs transition ${childActive ? "bg-white/15 font-bold text-amber-200" : "font-medium text-emerald-50/70 hover:bg-white/[0.07] hover:text-white"}`}
+                          >
+                            <ChildIcon className="h-4 w-4 shrink-0" />
+                            <span>{child.label}</span>
+                          </NavLink>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            }
 
             return (
               <NavLink

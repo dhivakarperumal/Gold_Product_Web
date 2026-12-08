@@ -1,5 +1,6 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import api from "../../api";
 import { toast } from "react-hot-toast";
 import useAdminCachedList from "../useAdminCachedList";
@@ -21,19 +22,45 @@ import {
 } from "react-icons/fi";
 import { resolveBackendImageUrl } from "../../Components/Home/productDisplay";
 
-const EMPTY_FORM = { name: "", purity: "", description: "", image: "", status: "Active" };
+const EMPTY_FORM = {
+  name: "",
+  purityOptions: [{ purity: "", price: "" }],
+  description: "",
+  image: "",
+  status: "Active"
+};
+
+const getPurityOptions = (metal) => {
+  try {
+    const options = typeof metal.purity_options === "string"
+      ? JSON.parse(metal.purity_options)
+      : metal.purity_options;
+    if (Array.isArray(options)) {
+      return options.map((option) => ({
+        purity: option.purity || "",
+        price: option.price == null ? "" : String(option.price)
+      }));
+    }
+  } catch (error) {
+    console.error("Failed to read metal purity options:", error);
+  }
+  return metal.purity ? [{ purity: metal.purity, price: "" }] : [{ purity: "", price: "" }];
+};
+
+const getPuritySummary = (metal) => getPurityOptions(metal)
+  .map(({ purity, price }) => purity && price !== ""
+    ? `${purity} · ${price}/g`
+    : purity)
+  .filter(Boolean)
+  .join(", ");
 
 const getMetalImageUrl = (image) => {
   return typeof image === "string" ? resolveBackendImageUrl(image) : "";
 };
 
-const formatAuditDateTime = (dateString) => (
-  dateString
-    ? new Date(dateString).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })
-    : "—"
-);
-
 const Metals = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { data: metals, setData: setMetals, loading, refreshing } = useAdminCachedList(
     `admin:metals:${user?.user_id || "current"}`,
@@ -50,11 +77,13 @@ const Metals = () => {
   const [editingMetal, setEditingMetal] = useState(null);
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const isAddDialogRequested = new URLSearchParams(location.search).get("add") === "1";
+  const isAddDialogOpen = isModalOpen || isAddDialogRequested;
 
   const filteredMetals = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return metals.filter((metal) => {
-      const matchesSearch = !query || [metal.name, metal.purity, metal.description]
+      const matchesSearch = !query || [metal.metal_code, metal.name, getPuritySummary(metal), metal.description]
         .some((value) => String(value || "").toLowerCase().includes(query));
       const matchesStatus = statusFilter === "All" || (metal.status || "Active") === statusFilter;
       return matchesSearch && matchesStatus;
@@ -74,7 +103,7 @@ const Metals = () => {
     setEditingMetal(metal);
     setFormData({
       name: metal.name || "",
-      purity: metal.purity || "",
+      purityOptions: getPurityOptions(metal),
       description: metal.description || "",
       image: getMetalImageUrl(metal.image),
       imagePath: metal.image || "",
@@ -88,6 +117,12 @@ const Metals = () => {
     setIsModalOpen(false);
     setEditingMetal(null);
     setFormData(EMPTY_FORM);
+    const searchParams = new URLSearchParams(location.search);
+    if (searchParams.get("returnTo") === "daily-gold-rate") {
+      navigate("/admin/settings/daily-gold-rate", { state: { openRateForm: true } });
+    } else if (searchParams.get("add") === "1") {
+      navigate("/admin/metals", { replace: true });
+    }
   };
 
   const handleImageUpload = async (event) => {
@@ -125,7 +160,10 @@ const Metals = () => {
     event.preventDefault();
     const payload = {
       name: formData.name.trim(),
-      purity: formData.purity.trim(),
+      purityOptions: formData.purityOptions.map(({ purity, price }) => ({
+        purity: purity.trim(),
+        price: price.trim()
+      })),
       description: formData.description.trim(),
       image: formData.imagePath || null,
       status: formData.status
@@ -158,6 +196,11 @@ const Metals = () => {
       setIsModalOpen(false);
       setEditingMetal(null);
       setFormData(EMPTY_FORM);
+      if (!editingMetal && new URLSearchParams(location.search).get("returnTo") === "daily-gold-rate") {
+        navigate("/admin/settings/daily-gold-rate", { state: { openRateForm: true } });
+      } else if (new URLSearchParams(location.search).get("add") === "1") {
+        navigate("/admin/metals", { replace: true });
+      }
     } catch (error) {
       console.error("Failed to save metal:", error);
       toast.error(error.response?.data?.message || "Failed to save metal.");
@@ -230,12 +273,12 @@ const Metals = () => {
         <div className="flex flex-wrap items-center gap-3">
           <label className="relative min-w-[240px] flex-[1_1_320px]">
             <FiSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={17} aria-hidden="true" />
-            <span className="sr-only">Search metals by name, purity, or description</span>
+            <span className="sr-only">Search metals by code, name, purity, or description</span>
             <input
               type="search"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search metals, purity, or description..."
+              placeholder="Search metal code, name, purity, or description..."
               className="min-h-12 w-full rounded-[14px] border border-slate-200 bg-slate-50/60 py-2.5 pl-11 pr-4 text-sm font-medium text-slate-700 shadow-sm outline-none transition placeholder:font-normal placeholder:text-slate-400 hover:border-slate-300 hover:bg-white focus:border-[#008577] focus:bg-white focus:ring-4 focus:ring-emerald-700/10"
             />
           </label>
@@ -305,16 +348,15 @@ const Metals = () => {
             <table className="w-full min-w-[1000px] border-separate border-spacing-0 text-left">
               <colgroup>
                 <col className="w-[6%]" />
-                <col className="w-[21%]" />
-                <col className="w-[10%]" />
-                <col className="w-[19%]" />
-                <col className="w-[12%]" />
-                <col className="w-[23%]" />
-                <col className="w-[9%]" />
+                <col className="w-[24%]" />
+                <col className="w-[16%]" />
+                <col className="w-[24%]" />
+                <col className="w-[14%]" />
+                <col className="w-[16%]" />
               </colgroup>
               <thead>
                 <tr className="bg-gradient-to-r from-[#064e45] via-[#087968] to-[#008577]">
-                  {["S No", "Metal", "Purity", "Description", "Status", "Created / Updated", "Actions"].map((heading) => (
+                  {["S No", "Metal", "Code", "Purity", "Status", "Actions"].map((heading) => (
                     <th key={heading} scope="col" className="whitespace-nowrap border-b border-white/15 px-5 py-4 text-[11px] font-extrabold uppercase tracking-[0.14em] text-white">{heading}</th>
                   ))}
                 </tr>
@@ -334,18 +376,12 @@ const Metals = () => {
                           <span className="truncate text-sm font-extrabold text-slate-900">{metal.name}</span>
                         </div>
                       </td>
-                      <td className="border-b border-slate-100 px-5 py-4 text-sm font-semibold tabular-nums text-slate-700">{metal.purity || "—"}</td>
-                      <td className="max-w-[240px] border-b border-slate-100 px-5 py-4 text-sm font-medium text-slate-500">
-                        <p className="line-clamp-2 whitespace-normal">{metal.description || "—"}</p>
-                      </td>
+                      <td className="border-b border-slate-100 px-5 py-4 text-sm font-bold tabular-nums text-emerald-800">{metal.metal_code || "—"}</td>
+                      <td className="border-b border-slate-100 px-5 py-4 text-sm font-semibold tabular-nums text-slate-700">{getPuritySummary(metal) || "—"}</td>
                       <td className="border-b border-slate-100 px-5 py-4">
                         <span className={`inline-flex rounded-full border px-3 py-1 text-[11px] font-bold ${status === "Active" ? "border-emerald-100 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-slate-100 text-slate-600"}`}>
                           {status}
                         </span>
-                      </td>
-                      <td className="border-b border-slate-100 px-5 py-4 text-xs text-slate-500">
-                        <p className="whitespace-nowrap"><span className="font-bold text-slate-700">Created:</span> {metal.created_by_name || metal.created_by || "—"} · {formatAuditDateTime(metal.created_at)}</p>
-                        <p className="mt-1 whitespace-nowrap"><span className="font-bold text-slate-700">Updated:</span> {metal.updated_by_name || metal.updated_by || "—"} · {formatAuditDateTime(metal.updated_at)}</p>
                       </td>
                       <td className="border-b border-slate-100 px-5 py-4">
                         <div className="flex items-center justify-center gap-2">
@@ -382,12 +418,9 @@ const Metals = () => {
                   <div className="p-4 sm:p-[18px]">
                     <div className="min-h-[83px]">
                       <h3 className="truncate text-base font-extrabold text-slate-900">{metal.name}</h3>
-                      <p className="mt-1.5 text-xs text-slate-500">Purity: <span className="font-bold text-slate-700">{metal.purity || "Not specified"}</span></p>
+                      <p className="mt-1 text-xs font-bold tabular-nums text-emerald-800">Code: {metal.metal_code || "—"}</p>
+                      <p className="mt-1.5 text-xs text-slate-500">Purity: <span className="font-bold text-slate-700">{getPuritySummary(metal) || "Not specified"}</span></p>
                       <p className="mt-2 line-clamp-2 min-h-9 text-xs leading-5 text-slate-500">{metal.description || "No description provided."}</p>
-                    </div>
-                    <div className="mt-3 space-y-1 border-t border-slate-100 pt-3 text-[10px] leading-4 text-slate-500">
-                      <p className="truncate"><span className="font-bold text-slate-700">Created:</span> {metal.created_by_name || metal.created_by || "—"} · {formatAuditDateTime(metal.created_at)}</p>
-                      <p className="truncate"><span className="font-bold text-slate-700">Updated:</span> {metal.updated_by_name || metal.updated_by || "—"} · {formatAuditDateTime(metal.updated_at)}</p>
                     </div>
                     <div className="mt-4 flex gap-2">
                       <button type="button" disabled={refreshing} onClick={() => openEditModal(metal)} className="flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#07564B] to-[#008577] px-3 py-2 text-xs font-extrabold text-white shadow-[0_4px_10px_rgba(0,107,98,0.18)] transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">
@@ -405,7 +438,7 @@ const Metals = () => {
         )}
       </section>
 
-      {isModalOpen && (
+      {isAddDialogOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-md animate-in fade-in duration-200">
           <form
             onSubmit={handleSave}
@@ -434,7 +467,7 @@ const Metals = () => {
                 <section className="space-y-5" aria-label="Metal details">
                   <div>
                     <h3 className="text-sm font-extrabold text-slate-800">Basic details</h3>
-                    <p className="mt-1 text-xs text-slate-500">Set the name, purity, and a short description.</p>
+                    <p className="mt-1 text-xs text-slate-500">Set the name, purity prices, and a short description. A code is assigned automatically when saved.</p>
                   </div>
                   <label className="block text-xs font-bold text-slate-700">
                     Metal Name <span className="text-rose-500" aria-hidden="true">*</span>
@@ -448,16 +481,72 @@ const Metals = () => {
                       className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-[#008577] focus:ring-4 focus:ring-emerald-700/10"
                     />
                   </label>
-                  <label className="block text-xs font-bold text-slate-700">
-                    Purity <span className="font-medium text-slate-400">(optional)</span>
-                    <input
-                      maxLength={50}
-                      value={formData.purity}
-                      onChange={(event) => setFormData((current) => ({ ...current, purity: event.target.value }))}
-                      placeholder="e.g. 22K or 24K"
-                      className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-[#008577] focus:ring-4 focus:ring-emerald-700/10"
-                    />
-                  </label>
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-700">Purity & price</h4>
+                        <p className="mt-0.5 text-[11px] font-medium text-slate-400">Add each available purity and its price per gram.</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setFormData((current) => ({
+                          ...current,
+                          purityOptions: [...current.purityOptions, { purity: "", price: "" }]
+                        }))}
+                        className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-emerald-200 px-3 text-xs font-bold text-emerald-800 transition hover:bg-emerald-50"
+                      >
+                        <FiPlus size={14} /> Add purity
+                      </button>
+                    </div>
+                    {formData.purityOptions.map((option, index) => (
+                      <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_36px] items-end gap-2">
+                        <label className="block text-[11px] font-bold text-slate-600">
+                          Purity
+                          <input
+                            maxLength={50}
+                            value={option.purity}
+                            onChange={(event) => setFormData((current) => ({
+                              ...current,
+                              purityOptions: current.purityOptions.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, purity: event.target.value } : item
+                              )
+                            }))}
+                            placeholder="e.g. 22K"
+                            className="mt-1.5 min-h-10 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-[#008577] focus:ring-4 focus:ring-emerald-700/10"
+                          />
+                        </label>
+                        <label className="block text-[11px] font-bold text-slate-600">
+                          Price / gram
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={option.price}
+                            onChange={(event) => setFormData((current) => ({
+                              ...current,
+                              purityOptions: current.purityOptions.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, price: event.target.value } : item
+                              )
+                            }))}
+                            placeholder="e.g. 6500"
+                            className="mt-1.5 min-h-10 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-[#008577] focus:ring-4 focus:ring-emerald-700/10"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setFormData((current) => ({
+                            ...current,
+                            purityOptions: current.purityOptions.filter((_, itemIndex) => itemIndex !== index)
+                          }))}
+                          aria-label={`Remove purity ${index + 1}`}
+                          disabled={formData.purityOptions.length === 1}
+                          className="mb-0.5 flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <FiTrash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                   <label className="block text-xs font-bold text-slate-700">
                     Description <span className="font-medium text-slate-400">(optional)</span>
                     <textarea

@@ -52,10 +52,17 @@ async function getDashboardData(range = 'month', dateRange = null, adminUser) {
         c.photo_url AS customer_photo
       FROM loans l
       LEFT JOIN loan_customers c ON l.customer_id = c.id
-      ${loanActivityDateFilter.where}
+      ${loanActivityDateFilter.where} AND l.loan_status = 'Active'
       ORDER BY activity_date DESC, l.id DESC
       LIMIT 10
     `, loanActivityDateFilter.values);
+
+    const [[{ today_loan_collection }]] = await pool.execute(`
+      SELECT COALESCE(SUM(lr.payment_amount), 0) AS today_loan_collection
+      FROM loan_renewals lr
+      JOIN loans l ON l.id = lr.loan_id
+      WHERE l.created_by = ? AND lr.renewal_date = CURRENT_DATE()
+    `, [userId]);
 
     const [[{ total_customers }]] = await pool.execute(`
       SELECT COUNT(DISTINCT l.customer_id) AS total_customers
@@ -103,6 +110,7 @@ async function getDashboardData(range = 'month', dateRange = null, adminUser) {
     const totalProducts = Number(productCounts.total_products) || 0;
     const lowStockProducts = Number(productCounts.low_stock_products) || 0;
     const totalCategories = Number(total_categories) || 0;
+    const todayCollection = Number(today_loan_collection) || 0;
 
     // Status distribution
     const statusMap = {
@@ -141,8 +149,8 @@ async function getDashboardData(range = 'month', dateRange = null, adminUser) {
         customer: l.customer_name || "Customer",
         jewellery: `${l.jewellery_type || 'Jewellery'} (${l.gold_purity || '22K'})`,
         purity: l.gold_purity || '22K',
-        amount: `₹ ${Number(l.principal_amount || l.gold_valuation || 0).toLocaleString('en-IN')}`,
-        rawAmount: Number(l.principal_amount || 0),
+        amount: Number(l.principal_amount ?? l.gold_valuation ?? 0),
+        rawAmount: Number(l.principal_amount ?? 0),
         status: l.loan_status || 'Active',
         date: l.activity_date ? new Date(l.activity_date).toLocaleDateString('en-IN', { month: 'short', day: '2-digit', year: 'numeric' }) : '—',
         img,
@@ -264,8 +272,8 @@ async function getDashboardData(range = 'month', dateRange = null, adminUser) {
         {
           id: "today_collection",
           label: "Today's Collection",
-          value: "—",
-          trend: "No loan payment data",
+          value: `₹ ${todayCollection.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`,
+          trend: "Loan payments received today",
           trendUp: true,
           icon: "rupee",
           color: "emerald"

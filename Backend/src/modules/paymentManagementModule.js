@@ -62,10 +62,50 @@ async function logActivity(connection, shopId, actorId, action, details) {
   );
 }
 
+function getShopTypeCondition(shopType) {
+  if (shopType === 'trial') {
+    return `EXISTS (
+      SELECT 1 FROM subscriptions latest
+      WHERE latest.gold_shop_id = gs.id
+        AND latest.id = (
+          SELECT MAX(latest_id.id) FROM subscriptions latest_id
+          WHERE latest_id.gold_shop_id = gs.id
+        )
+        AND latest.subscription_status IN ('active', 'pending')
+        AND latest.end_date > CURRENT_DATE()
+        AND latest.end_date <= DATE_ADD(CURRENT_DATE(), INTERVAL 6 DAY)
+    )`;
+  }
+  if (shopType === 'today-expired') {
+    return `EXISTS (
+      SELECT 1 FROM subscriptions latest
+      WHERE latest.gold_shop_id = gs.id
+        AND latest.id = (
+          SELECT MAX(latest_id.id) FROM subscriptions latest_id
+          WHERE latest_id.gold_shop_id = gs.id
+        )
+        AND latest.end_date = CURRENT_DATE()
+    )`;
+  }
+  if (shopType === 'expired') {
+    return `EXISTS (
+      SELECT 1 FROM subscriptions latest
+      WHERE latest.gold_shop_id = gs.id
+        AND latest.id = (
+          SELECT MAX(latest_id.id) FROM subscriptions latest_id
+          WHERE latest_id.gold_shop_id = gs.id
+        )
+        AND latest.end_date < CURRENT_DATE()
+    )`;
+  }
+  return '';
+}
+
 /**
  * 1. Payment Overview Cards
  */
-async function getPaymentOverview() {
+async function getPaymentOverview(shopType = 'all') {
+  const shopTypeCondition = getShopTypeCondition(shopType);
   const [rows] = await pool.execute(`
     SELECT
       COUNT(p.id) AS total_payments,
@@ -80,6 +120,7 @@ async function getPaymentOverview() {
       COALESCE(SUM(CASE WHEN p.payment_status = 'cancelled' THEN p.amount ELSE 0 END), 0) AS cancelled_payments_amount
     FROM payments p
     JOIN gold_shops gs ON gs.id = p.gold_shop_id AND gs.deleted_at IS NULL
+    ${shopTypeCondition ? `WHERE ${shopTypeCondition}` : ''}
   `);
 
   const r = rows[0] || {};
@@ -97,16 +138,160 @@ async function getPaymentOverview() {
   };
 }
 
+async function listPlanShops(params = {}, shopType) {
+  const {
+    search = '',
+    planId,
+    page = 1,
+    limit = 10
+  } = params;
+
+  const safePage = Math.max(1, Number(page));
+  const offset = (safePage - 1) * Math.max(1, Number(limit));
+  const safeLimit = Math.max(1, Math.min(100, Number(limit)));
+  const whereClauses = ['gs.deleted_at IS NULL', getShopTypeCondition(shopType)];
+  const queryParams = [];
+
+  if (search.trim()) {
+    whereClauses.push(
+      '(gs.shop_name LIKE ? OR gs.owner_name LIKE ? OR gs.shop_code LIKE ? OR gs.email LIKE ? OR p.transaction_id LIKE ?)'
+    );
+    const term = `%${search.trim()}%`;
+    queryParams.push(term, term, term, term, term);
+  }
+
+  if (planId && planId !== 'all') {
+    whereClauses.push('s.plan_id = ?');
+    queryParams.push(Number(planId));
+  }
+
+  const fromSql = `
+    FROM gold_shops gs
+    JOIN subscriptions s
+      ON s.gold_shop_id = gs.id
+      AND s.id = (
+        SELECT MAX(latest_id.id)
+        FROM subscriptions latest_id
+        WHERE latest_id.gold_shop_id = gs.id
+      )
+    LEFT JOIN subscription_plans sp ON sp.id = s.plan_id
+    LEFT JOIN payments p
+      ON p.id = (
+        SELECT MAX(latest_payment.id)
+        FROM payments latest_payment
+        WHERE latest_payment.subscription_id = s.id
+      )
+    WHERE ${whereClauses.join(' AND ')}
+  `;
+
+  const [countResult] = await pool.execute(
+    `SELECT COUNT(DISTINCT gs.id) AS total ${fromSql}`,
+    queryParams
+  );
+  const total = Number(countResult[0]?.total || 0);
+
+  const [rows] = await pool.query(`
+    SELECT
+      p.id AS payment_record_id,
+      p.payment_id,
+      p.transaction_id,
+      p.invoice_number,
+      p.payment_reference,
+      p.amount,
+      p.refund_amount,
+      p.payment_method,
+      p.payment_status,
+      p.payment_date,
+      p.refund_date,
+      p.notes,
+      p.rejection_reason,
+      p.created_at,
+      p.updated_at,
+      gs.id AS gold_shop_id,
+      gs.shop_name,
+      gs.shop_code,
+      gs.owner_name,
+      gs.mobile,
+      gs.email,
+      gs.city,
+      gs.status AS shop_status,
+      COALESCE(sp.plan_name, 'No Plan') AS plan_name,
+      s.duration AS subscription_duration,
+      s.duration_days AS subscription_duration_days,
+      s.start_date AS subscription_start_date,
+      s.end_date AS subscription_end_date,
+      s.subscription_status,
+      DATEDIFF(s.end_date, CURRENT_DATE()) AS days_remaining
+    ${fromSql}
+    ORDER BY s.trial_end_date ASC, gs.shop_name ASC
+    LIMIT ? OFFSET ?
+  `, [...queryParams, safeLimit, offset]);
+
+  const items = rows.map((r, i) => {
+    const hasPaymentRecord = r.payment_record_id != null;
+    return {
+      sNo: offset + i + 1,
+      id: r.payment_record_id,
+      hasPaymentRecord,
+      paymentId: hasPaymentRecord ? (r.payment_id || `PAY-${r.payment_record_id}`) : null,
+      transactionId: hasPaymentRecord ? (r.transaction_id || 'PENDING') : null,
+      invoiceNumber: r.invoice_number,
+      paymentReference: r.payment_reference || '—',
+      shopId: r.gold_shop_id,
+      shopCode: r.shop_code,
+      shopName: r.shop_name,
+      ownerName: r.owner_name,
+      mobile: r.mobile,
+      email: r.email,
+      city: r.city,
+      shopStatus: r.shop_status,
+      planName: r.plan_name,
+      subscriptionDuration: r.subscription_duration || 'monthly',
+      subscriptionDurationDays: r.subscription_duration_days == null ? null : Number(r.subscription_duration_days),
+      subscriptionStartDate: r.subscription_start_date,
+      subscriptionEndDate: r.subscription_end_date,
+      subscriptionStatus: r.subscription_status,
+      daysRemaining: Number(r.days_remaining),
+      amount: r.amount == null ? null : Number(r.amount),
+      refundAmount: Number(r.refund_amount || 0),
+      netAmount: r.amount == null ? null : Number(r.amount) - Number(r.refund_amount || 0),
+      paymentMethod: r.payment_method || 'N/A',
+      paymentDate: r.payment_date || r.created_at,
+      refundDate: r.refund_date,
+      paymentStatus: r.payment_status === 'unpaid' ? 'pending' : r.payment_status,
+      notes: r.notes,
+      rejectionReason: r.rejection_reason,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at
+    };
+  });
+
+  return {
+    items,
+    pagination: {
+      total,
+      page: safePage,
+      limit: safeLimit,
+      totalPages: Math.ceil(total / safeLimit)
+    }
+  };
+}
+
 /**
  * 2. Payment List with Search, Filters, Sorting, and Pagination
  */
 async function listPayments(params = {}) {
+  if (params.shopType === 'trial' || params.shopType === 'expired' || params.shopType === 'today-expired') {
+    return listPlanShops(params, params.shopType);
+  }
+
   const {
     search = '',
     status = 'all',
     planId,
     paymentMethod,
     paymentDate,
+    shopType = 'all',
     startDate,
     endDate,
     page = 1,
@@ -145,6 +330,9 @@ async function listPayments(params = {}) {
     whereClauses.push('s.plan_id = ?');
     queryParams.push(Number(planId));
   }
+
+  const shopTypeCondition = getShopTypeCondition(shopType);
+  if (shopTypeCondition) whereClauses.push(shopTypeCondition);
 
   // Filter by Payment Method
   if (paymentMethod && paymentMethod !== 'all') {
@@ -219,6 +407,7 @@ async function listPayments(params = {}) {
       gs.status AS shop_status,
       COALESCE(sp.plan_name, 'No Plan') AS plan_name,
       s.duration AS subscription_duration,
+      s.duration_days AS subscription_duration_days,
       s.start_date AS subscription_start_date,
       s.end_date AS subscription_end_date,
       s.subscription_status,
@@ -238,6 +427,7 @@ async function listPayments(params = {}) {
   const items = rows.map((r, i) => ({
     sNo: offset + i + 1,
     id: r.id,
+    hasPaymentRecord: true,
     paymentId: r.payment_id || `PAY-${r.id}`,
     transactionId: r.transaction_id,
     invoiceNumber: r.invoice_number,
@@ -252,6 +442,7 @@ async function listPayments(params = {}) {
     shopStatus: r.shop_status,
     planName: r.plan_name,
     subscriptionDuration: r.subscription_duration || 'monthly',
+    subscriptionDurationDays: r.subscription_duration_days == null ? null : Number(r.subscription_duration_days),
     subscriptionStartDate: r.subscription_start_date,
     subscriptionEndDate: r.subscription_end_date,
     subscriptionStatus: r.subscription_status,
@@ -392,7 +583,7 @@ async function getPaymentById(id) {
  * - Prevents duplicate activation.
  * - Uses a database transaction.
  */
-async function approvePayment(paymentId, input = {}, actorId = null) {
+async function approvePayment(paymentId, input = {}, actorId = null, actorUserId = null) {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
@@ -452,7 +643,7 @@ async function approvePayment(paymentId, input = {}, actorId = null) {
       UPDATE gold_shops
       SET status = 'active', updated_by = ?
       WHERE id = ? AND status = 'pending'
-    `, [actorId, payment.gold_shop_id]);
+    `, [actorUserId, payment.gold_shop_id]);
 
     // Log audit activity
     await logActivity(connection, payment.gold_shop_id, actorId, 'payment.approved', {
@@ -617,6 +808,7 @@ module.exports = {
   initializePaymentManagementModule,
   getPaymentOverview,
   listPayments,
+  listPlanShops,
   getPaymentById,
   approvePayment,
   rejectPayment,

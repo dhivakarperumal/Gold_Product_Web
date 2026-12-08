@@ -3,6 +3,7 @@ const {
   cancelRecurringSubscription,
   createSubscriptionOrder,
   createRecurringSubscription,
+  getSubscriptionHistoryForOwner,
   listAvailableSubscriptionPlans,
   processSubscriptionWebhook,
   requestSubscriptionAssistance,
@@ -15,7 +16,8 @@ const {
 } = require('../services/razorpayClient');
 const crypto = require('node:crypto');
 
-const DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly']);
+const ORDER_DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly', 'days', 'lifetime']);
+const RECURRING_DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly']);
 
 function handleSubscriptionError(error, res, next) {
   if (error instanceof ShopSubscriptionError
@@ -34,10 +36,23 @@ async function getPlans(req, res, next) {
   }
 }
 
+async function getHistory(req, res, next) {
+  try {
+    return res.json({
+      history: await getSubscriptionHistoryForOwner(req.subscriptionUser.user_id)
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function postAssistanceRequest(req, res, next) {
   try {
-    await requestSubscriptionAssistance(req.subscriptionUser);
-    return res.status(201).json({ message: 'Your subscription assistance request was sent to the Super Admin.' });
+    const result = await requestSubscriptionAssistance(req.subscriptionUser);
+    return res.status(201).json({
+      message: 'Your subscription assistance request was sent to the Super Admin.',
+      superAdminContact: result.superAdminContact
+    });
   } catch (error) {
     return handleSubscriptionError(error, res, next);
   }
@@ -49,7 +64,7 @@ async function postOrder(req, res, next) {
   if (!Number.isSafeInteger(planId) || planId < 1) {
     return res.status(400).json({ message: 'Select a valid subscription plan.' });
   }
-  if (!DURATIONS.has(duration)) {
+  if (!ORDER_DURATIONS.has(duration)) {
     return res.status(400).json({ message: 'Select a valid subscription duration.' });
   }
   try {
@@ -68,7 +83,7 @@ async function postRecurring(req, res, next) {
   if (!Number.isSafeInteger(planId) || planId < 1) {
     return res.status(400).json({ message: 'Select a valid subscription plan.' });
   }
-  if (!DURATIONS.has(duration)) {
+  if (!RECURRING_DURATIONS.has(duration)) {
     return res.status(400).json({ message: 'Select a valid subscription duration.' });
   }
   try {
@@ -145,6 +160,7 @@ async function postRazorpayWebhook(req, res, next) {
 }
 
 module.exports = {
+  getHistory,
   getPlans,
   postAssistanceRequest,
   postOrder,

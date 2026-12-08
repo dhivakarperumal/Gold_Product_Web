@@ -105,7 +105,8 @@ async function getRevenueOverview(filters = {}) {
       COUNT(DISTINCT id) AS active_subscriptions,
       COUNT(DISTINCT gold_shop_id) AS active_subscribers
     FROM subscriptions
-    WHERE subscription_status = 'active' AND end_date >= CURRENT_DATE()
+    WHERE subscription_status = 'active'
+      AND (is_lifetime = 1 OR end_date >= CURRENT_DATE())
   `);
   const activeSubs = subCountRows[0] || { active_subscriptions: 0, active_subscribers: 0 };
 
@@ -479,18 +480,21 @@ async function getSubscriptionRevenue() {
       sp.monthly_price,
       sp.quarterly_price,
       sp.yearly_price,
+      sp.lifetime_price,
       sp.status AS plan_status,
       COUNT(DISTINCT s.gold_shop_id) AS subscribers_count,
       COUNT(DISTINCT s.id) AS total_subscriptions_count,
-      COUNT(DISTINCT CASE WHEN s.subscription_status = 'active' AND s.end_date >= CURRENT_DATE() THEN s.id END) AS active_subscriptions,
-      COUNT(DISTINCT CASE WHEN s.subscription_status = 'expired' OR (s.subscription_status = 'active' AND s.end_date < CURRENT_DATE()) THEN s.id END) AS expired_subscriptions,
+      COUNT(DISTINCT CASE WHEN s.subscription_status = 'active'
+        AND (s.is_lifetime = 1 OR s.end_date >= CURRENT_DATE()) THEN s.id END) AS active_subscriptions,
+      COUNT(DISTINCT CASE WHEN s.subscription_status = 'expired'
+        OR (s.is_lifetime = 0 AND s.subscription_status = 'active' AND s.end_date < CURRENT_DATE()) THEN s.id END) AS expired_subscriptions,
       COUNT(DISTINCT CASE WHEN s.subscription_status = 'pending' THEN s.id END) AS pending_subscriptions,
       COALESCE(SUM(CASE WHEN p.payment_status = 'paid' THEN p.amount - COALESCE(p.refund_amount, 0) ELSE 0 END), 0) AS total_revenue,
       COALESCE(SUM(CASE WHEN p.payment_status IN ('pending', 'unpaid') THEN p.amount ELSE 0 END), 0) AS pending_revenue
     FROM subscription_plans sp
     LEFT JOIN subscriptions s ON s.plan_id = sp.id
     LEFT JOIN payments p ON p.subscription_id = s.id
-    GROUP BY sp.id, sp.plan_name, sp.monthly_price, sp.quarterly_price, sp.yearly_price, sp.status
+    GROUP BY sp.id, sp.plan_name, sp.monthly_price, sp.quarterly_price, sp.yearly_price, sp.lifetime_price, sp.status
     ORDER BY total_revenue DESC, sp.id ASC
   `);
 

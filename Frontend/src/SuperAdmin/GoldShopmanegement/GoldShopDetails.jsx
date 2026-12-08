@@ -177,20 +177,6 @@ export default function GoldShopDetails() {
 
   return (
     <main className="mx-auto w-full max-w-[1480px] space-y-5 pb-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-stone-400">Super Admin <span className="mx-1.5 text-stone-300">/</span> Gold shops</p>
-          <p className="mt-1 text-sm font-semibold text-stone-600">Shop profile</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => navigate("/superadmin/goldshop")}
-          className="group inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-bold text-stone-700 shadow-sm transition hover:border-stone-300 hover:bg-stone-50"
-        >
-          <ArrowLeft size={16} className="transition group-hover:-translate-x-0.5" /> Back to shops
-        </button>
-      </div>
-
       {loading ? (
         <div role="status" className="flex min-h-80 items-center justify-center rounded-3xl border border-stone-200 bg-white text-sm font-medium text-stone-500 shadow-sm">
           <LoaderCircle className="mr-2 h-5 w-5 animate-spin text-amber-600" /> Loading shop details…
@@ -227,7 +213,7 @@ export default function GoldShopDetails() {
                   <h1 className="mt-2 break-words text-2xl font-extrabold tracking-tight sm:text-3xl">{shop.shop_name}</h1>
                   <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-white/70">
                     <span className="inline-flex items-center gap-1.5"><Store size={14} className="text-amber-300" />{shop.owner_name || "Owner not provided"}</span>
-                    {(shop.city || shop.state) && <span className="inline-flex items-center gap-1.5"><MapPin size={14} className="text-amber-300" />{[shop.city, shop.state].filter(Boolean).join(", ")}</span>}
+                    {(shop.city || shop.district || shop.state) && <span className="inline-flex items-center gap-1.5"><MapPin size={14} className="text-amber-300" />{[shop.city, shop.district, shop.state].filter(Boolean).join(", ")}</span>}
                   </div>
                 </div>
               </div>
@@ -241,6 +227,13 @@ export default function GoldShopDetails() {
                   <p className="text-[10px] font-bold uppercase tracking-[0.13em] text-white/50">Operational status</p>
                   <div className="mt-2"><StatusBadge value={shop.status} /></div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => navigate("/superadmin/goldshop")}
+                  className="group inline-flex items-center gap-2 self-start rounded-xl border border-white/15 bg-white/[0.07] px-4 py-3 text-sm font-bold text-white/90 transition hover:bg-white/[0.12]"
+                >
+                  <ArrowLeft size={16} className="transition group-hover:-translate-x-0.5" /> Back to shops
+                </button>
               </div>
             </div>
           </header>
@@ -288,7 +281,7 @@ export default function GoldShopDetails() {
                     <InfoCard label="Email" value={shop.email} />
                     <InfoCard label="Owner login username" value={shop.owner_username} />
                     <InfoCard label="GST number" value={shop.gst_number} />
-                    <InfoCard label="City / State" value={[shop.city, shop.state].filter(Boolean).join(", ")} />
+                    <InfoCard label="City / District / State" value={[shop.city, shop.district, shop.state].filter(Boolean).join(", ")} />
                     <InfoCard label="Pincode" value={shop.pincode} />
                     <InfoCard label="Address" value={shop.address} wide />
                     <InfoCard label="Maximum branches" value={shop.max_branches} />
@@ -317,9 +310,9 @@ export default function GoldShopDetails() {
                           {shop.subscriptions.map((item) => (
                             <tr key={item.id} className="transition hover:bg-amber-50/30">
                               <td className="p-4 font-bold text-stone-800">{item.plan_name}</td>
-                              <td className="p-4 capitalize text-stone-600">{item.duration?.replaceAll("_", " ") || "—"}</td>
+                              <td className="p-4 capitalize text-stone-600">{item.duration === "days" ? `${item.duration_days || "Custom"} days` : item.duration?.replaceAll("_", " ") || "—"}</td>
                               <td className="p-4 font-semibold text-stone-800">{formatAmount(item.amount)}</td>
-                              <td className="p-4 text-stone-600">{formatDate(item.start_date)} – {formatDate(item.end_date)}</td>
+                              <td className="p-4 text-stone-600">{formatDate(item.start_date)} – {Number(item.is_lifetime) === 1 || item.duration === "lifetime" ? "Lifetime / No Expiry" : formatDate(item.end_date)}</td>
                               <td className="p-4"><StatusBadge value={item.payment_status} /></td>
                               <td className="p-4"><StatusBadge value={item.subscription_status} /></td>
                             </tr>

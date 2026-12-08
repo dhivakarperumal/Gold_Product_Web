@@ -25,13 +25,10 @@ const {
 } = require('../middleware/goldShopDocumentUpload');
 
 const SHOP_STATUSES = new Set(['active', 'inactive', 'pending', 'suspended']);
-const DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly']);
+const DURATIONS = new Set(['monthly', 'quarterly', 'half_yearly', 'yearly', 'days', 'lifetime']);
 const PAYMENT_METHODS = new Map([
   ['upi', 'UPI'],
-  ['bank_transfer', 'Bank transfer'],
-  ['cash', 'Cash'],
-  ['card', 'Card'],
-  ['other', 'Other']
+  ['cash', 'Cash']
 ]);
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^[6-9]\d{9}$/;
@@ -118,26 +115,35 @@ function validateSubscription(body) {
   const planId = Number(body.planId);
   const duration = String(body.duration || '').trim().toLowerCase();
   const startDate = String(body.startDate || '').trim();
+  const endDate = String(body.endDate || '').trim();
   if (!positiveId(planId)) return { error: 'Select a valid subscription plan' };
-  if (!DURATIONS.has(duration)) return { error: 'Subscription duration must be monthly, quarterly, half-yearly, or yearly' };
+  if (!DURATIONS.has(duration)) return { error: 'Select a valid subscription duration' };
   if (!DATE_PATTERN.test(startDate) || !isValidDate(startDate)) {
     return { error: 'Enter a valid subscription start date' };
   }
-  return { subscription: { plan_id: planId, duration, start_date: startDate } };
+  if (duration !== 'lifetime' && endDate && (!DATE_PATTERN.test(endDate) || !isValidDate(endDate))) {
+    return { error: 'Enter a valid subscription end date' };
+  }
+  if (duration !== 'lifetime' && endDate && endDate <= startDate) {
+    return { error: 'Subscription end date must be after its start date' };
+  }
+  const subscription = { plan_id: planId, duration, start_date: startDate };
+  if (duration !== 'lifetime' && endDate) subscription.end_date = endDate;
+  return { subscription };
 }
 
 function validatePaymentConfirmation(body) {
   const transactionId = String(body?.transactionId || '').trim();
   const paymentMethod = PAYMENT_METHODS.get(String(body?.paymentMethod || '').trim().toLowerCase());
   const verificationRemarks = String(body?.verificationRemarks || '').trim();
-  if (!transactionId || transactionId.length > 120 || /[\u0000-\u001f\u007f]/.test(transactionId)) {
-    return { error: 'Enter a valid transaction/reference ID (up to 120 characters)' };
+  if (transactionId.length > 120 || /[\u0000-\u001f\u007f]/.test(transactionId)) {
+    return { error: 'Transaction/reference ID must be 120 characters or fewer' };
   }
   if (!paymentMethod) return { error: 'Select a valid payment method' };
   if (verificationRemarks.length > 1000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(verificationRemarks)) {
     return { error: 'Verification remarks must be 1000 characters or fewer' };
   }
-  return { confirmation: { transactionId, paymentMethod, verificationRemarks: verificationRemarks || null } };
+  return { confirmation: { transactionId: transactionId || null, paymentMethod, verificationRemarks: verificationRemarks || null } };
 }
 
 function validateShop(body, { creating = false } = {}) {
@@ -149,6 +155,7 @@ function validateShop(body, { creating = false } = {}) {
   const gstNumber = normalizeOptionalString(body.gstNumber)?.toUpperCase() || null;
   const address = normalizeOptionalString(body.address);
   const city = normalizeOptionalString(body.city);
+  const district = normalizeOptionalString(body.district);
   const state = normalizeOptionalString(body.state);
   const pincode = normalizeOptionalString(body.pincode);
   const notes = normalizeOptionalString(body.notes);
@@ -163,20 +170,25 @@ function validateShop(body, { creating = false } = {}) {
     return { error: 'Shop name, owner name, or mobile number exceeds the allowed length' };
   }
   if ((address && address.length > 5000) || (city && city.length > 100)
-    || (state && state.length > 100) || (pincode && pincode.length > 20)
+    || (district && district.length > 100) || (state && state.length > 100) || (pincode && pincode.length > 20)
     || (notes && notes.length > 10000)) {
     return { error: 'Shop address, location, pincode, or notes exceeds the allowed length' };
   }
   if (!PHONE_PATTERN.test(mobile)) {
     return { error: 'Enter a valid 10-digit mobile number starting with 6, 7, 8, or 9' };
   }
-  if (email && (email.length > 255 || !EMAIL_PATTERN.test(email))) return { error: 'Enter a valid email address' };
-  if (aadhaarNumber && !/^\d{12}$/.test(aadhaarNumber)) {
+  if (!aadhaarNumber) return { error: 'Aadhaar number is required' };
+  if (!/^\d{12}$/.test(aadhaarNumber)) {
     return { error: 'Aadhaar number must contain exactly 12 digits' };
   }
+  if (!address || !city || !district || !state) {
+    return { error: 'Shop address, city, district, and state are required' };
+  }
+  if (email && (email.length > 255 || !EMAIL_PATTERN.test(email))) return { error: 'Enter a valid email address' };
   if (gstNumber && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstNumber)) {
     return { error: 'Enter a valid 15-character GSTIN' };
   }
+  if (creating && !pincode) return { error: 'Pincode is required' };
   if (pincode && !/^[1-9]\d{5}$/.test(pincode)) {
     return { error: 'Pincode must be a valid 6-digit Indian postal code' };
   }
@@ -197,6 +209,7 @@ function validateShop(body, { creating = false } = {}) {
       gst_number: gstNumber,
       address,
       city,
+      district,
       state,
       pincode,
       notes,
@@ -212,6 +225,9 @@ function handleError(error, res, next) {
     return res.status(error.status).json({ message: error.message });
   }
   if (error.code === 'ER_DUP_ENTRY') {
+    if (String(error.message).includes('uq_gold_shops_aadhaar_number')) {
+      return res.status(409).json({ message: 'This Aadhaar number is already registered for another gold shop' });
+    }
     return res.status(409).json({ message: 'A shop with this name, mobile, email, or GST number already exists' });
   }
   return next(error);
@@ -254,10 +270,15 @@ async function getRegistrationPlans(req, res, next) {
       plans: plans.map((plan) => ({
         id: plan.id,
         plan_name: plan.plan_name,
+        plan_type: plan.plan_type,
+        trial_days: plan.trial_days,
+        trial_amount: plan.trial_amount,
         monthly_price: plan.monthly_price,
         quarterly_price: plan.quarterly_price,
         half_yearly_price: plan.half_yearly_price,
-        yearly_price: plan.yearly_price
+        yearly_price: plan.yearly_price,
+        duration_days: plan.duration_days,
+        days_price: plan.days_price
       }))
     });
   } catch (error) {

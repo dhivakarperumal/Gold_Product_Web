@@ -20,13 +20,6 @@ import useGoldRates from "../../PrivateRouter/useGoldRates";
 import { formatCurrency } from "../../utils/currency";
 
 const GOLD_SHOP = "Sri Gold";
-const GOLD_PURITY_LABELS = {
-  "999": "24K / 999",
-  "916": "22K / 916",
-  "833": "20K / 833",
-  "750": "18K / 750",
-  "585": "14K / 585"
-};
 
 function getPurityOptions(metalType, rateSet) {
   const type = String(metalType || "").toLowerCase();
@@ -35,8 +28,7 @@ function getPurityOptions(metalType, rateSet) {
   ) || [];
   const formattedPurities = activeRates
     .map((rate) => String(rate.purity || "").trim())
-    .filter(Boolean)
-    .map((purity) => GOLD_PURITY_LABELS[purity] || purity);
+    .filter(Boolean);
   return [...new Set(formattedPurities)];
 }
 
@@ -75,9 +67,7 @@ const EMPTY_PRODUCT = {
   offer_price: "",
   fixed_discount_amount: "0",
   discount: "0",
-  gst_rate: "",
   final_selling_price: "",
-  price_includes_gst: true,
   description: "",
   full_description: "",
   highlights: [],
@@ -159,6 +149,7 @@ const AddProducts = () => {
   const [categories, setCategories] = useState([]);
   const [metals, setMetals] = useState([]);
   const [formData, setFormData] = useState(EMPTY_PRODUCT);
+  const [hallmarkStatus, setHallmarkStatus] = useState("No");
   const [originalPurity, setOriginalPurity] = useState(null);
   const [originalMetalType, setOriginalMetalType] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -190,6 +181,7 @@ const AddProducts = () => {
           const product = productResponse.data;
           setOriginalPurity(product.purity || "");
           setOriginalMetalType(product.metal_type || "");
+          setHallmarkStatus(String(product.huid || "").trim() ? "Yes" : "No");
           setFormData({
             ...EMPTY_PRODUCT,
             ...product,
@@ -203,7 +195,6 @@ const AddProducts = () => {
             offer_price: String(product.offer_price ?? ""),
             mrp: String(product.mrp ?? ""),
             total_stock: String(product.total_stock ?? "0"),
-            price_includes_gst: Boolean(product.price_includes_gst)
           });
         } else {
           const category = categoryList.find((item) => item.name === "Gold Jewellery") || categoryList[0];
@@ -213,7 +204,7 @@ const AddProducts = () => {
             subcategory: Array.isArray(category?.subcategory) ? category.subcategory[0] || "" : "",
             metal_type: metalList.find((metal) => metal.status === "Active" && metal.name.toLowerCase() === "gold")?.name
               || metalList.find((metal) => metal.status === "Active")?.name || "",
-            product_code: productResponse.data.latestCode || "GOLD-PRD-001"
+            product_code: productResponse.data.latestCode || ""
           }));
         }
       } catch (error) {
@@ -297,11 +288,10 @@ const AddProducts = () => {
       : Number(effectiveWastage) || 0;
     const wastageCharge = wastageWeight * effectiveGoldRate;
     const subtotal = metalValue + makingCharge + wastageCharge + (Number(formData.stone_charges) || 0) + (Number(formData.other_charges) || 0);
-    const tax = subtotal * (Number(formData.gst_rate) || 0) / 100;
     return {
       metalValue, makingCharge, wastageCharge,
       stoneCharges: Number(formData.stone_charges) || 0,
-      tax, total: formData.price_includes_gst ? subtotal : subtotal + tax
+      tax: 0, total: subtotal
     };
   }, [effectiveGoldRate, effectiveMakingCharge, effectiveMakingChargeType, effectiveNetMetalWeight, effectiveWastage, effectiveWastageType, formData, goldValue]);
 
@@ -320,6 +310,13 @@ const AddProducts = () => {
   const handleChange = (event) => {
     const { name, value, type, checked } = event.target;
     const nextValue = type === "checkbox" ? checked : value;
+    if (name === "hallmark_status") {
+      setHallmarkStatus(value);
+      if (value === "No") {
+        setFormData((current) => ({ ...current, huid: "" }));
+      }
+      return;
+    }
     setFormData((current) => {
       if (name === "category") {
         const category = categories.find((item) => item.name === value);
@@ -415,7 +412,7 @@ const AddProducts = () => {
     }
     const stock = Math.max(0, Math.floor(Number(formData.total_stock) || 0));
     const offerPrice = pricing.offerPrice;
-    const gst = Number(formData.gst_rate) || 0;
+    const gst = 0;
     const finalPrice = pricing.finalPrice;
     const product = {
       ...formData,
@@ -444,7 +441,7 @@ const AddProducts = () => {
       other_charges: Number(formData.other_charges) || 0,
       rating: Number(formData.rating) || 0,
       total_reviews: Number(formData.total_reviews) || 0,
-      price_includes_gst: Boolean(formData.price_includes_gst),
+      price_includes_gst: false,
       images: formData.images,
       variants: [{ images: formData.images }]
     };
@@ -521,7 +518,7 @@ const AddProducts = () => {
               ]} />
               <SelectField label="Metal Type" name="metal_type" value={formData.metal_type} onChange={handleChange} options={[
                 { value: "", label: "Select metal type" },
-                ...metals.map((metal) => ({ value: metal.name, label: metal.purity ? `${metal.name} (${metal.purity})` : metal.name }))
+                ...metals.map((metal) => ({ value: metal.name, label: metal.name }))
               ]} />
               <SelectField label="Product Type" name="product_type" value={formData.product_type} onChange={handleChange} options={["Traditional", "Daily Wear", "Bridal", "Designer"]} />
             </div>
@@ -554,7 +551,10 @@ const AddProducts = () => {
               <Field label="Stone Weight (g)" name="stone_weight" type="number" min="0" step="0.001" value={formData.stone_weight} onChange={handleChange} placeholder="0" />
               <Field label="Stone Charges (₹)" name="stone_charges" type="number" min="0" step="0.01" value={formData.stone_charges} onChange={handleChange} placeholder="0" />
               <SelectField label="Stone Type" name="stone_type" value={formData.stone_type} onChange={handleChange} options={["None", "Diamond", "Ruby", "Other"]} />
-              <Field label="Hallmark / HUID" name="huid" value={formData.huid} onChange={handleChange} placeholder="Verified HUID" />
+              <SelectField label="Hallmark / HUID" name="hallmark_status" value={hallmarkStatus} onChange={handleChange} options={["No", "Yes"]} />
+              {hallmarkStatus === "Yes" && (
+                <Field label="HUID Number" name="huid" value={formData.huid} onChange={handleChange} placeholder="Enter verified HUID" required />
+              )}
             </div>
             {activeRateSet && (
               <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900">
@@ -567,7 +567,7 @@ const AddProducts = () => {
             )}
             {goldValue > 0 && (
               <div className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950">
-                <p className="mt-1 text-xs">Metal {formatCurrency(estimatedPrice.metalValue)} + making {formatCurrency(estimatedPrice.makingCharge)} + wastage {formatCurrency(estimatedPrice.wastageCharge)} + stones {formatCurrency(estimatedPrice.stoneCharges)} + applicable tax {formatCurrency(estimatedPrice.tax)}{formData.price_includes_gst ? " (included)" : ""}.</p>
+                <p className="mt-1 text-xs">Metal {formatCurrency(estimatedPrice.metalValue)} + making {formatCurrency(estimatedPrice.makingCharge)} + wastage {formatCurrency(estimatedPrice.wastageCharge)} + stones {formatCurrency(estimatedPrice.stoneCharges)}.</p>
                 <p className="mt-1 text-xs">
                   {formData.mrp === ""
                     ? "MRP is estimated automatically. Enter a value in the MRP field to override it."
@@ -650,12 +650,7 @@ const AddProducts = () => {
               {formData.offer_type === "Fixed Amount" && <Field label="Fixed Discount (₹)" name="fixed_discount_amount" type="number" min="0" step="0.01" value={formData.fixed_discount_amount} onChange={handleChange} placeholder="500" />}
               <Field label="Offer Price (₹)" name="offer_price" type="number" value={pricing.offerPrice.toFixed(2)} onChange={() => {}} readOnly />
               <Field label="Other Charges (₹)" name="other_charges" type="number" min="0" step="0.01" value={formData.other_charges} onChange={handleChange} />
-              <Field label="GST (%)" name="gst_rate" type="number" min="0" step="0.01" value={formData.gst_rate} onChange={handleChange} placeholder="Applicable GST" />
             </div>
-            <label className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
-              <input type="checkbox" name="price_includes_gst" checked={formData.price_includes_gst} onChange={handleChange} className="h-4 w-4 accent-[#003B3B]" />
-              Price includes GST
-            </label>
           </Section>
 
           <Section title="5. Product Content">

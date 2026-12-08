@@ -10,6 +10,7 @@ import { formatCompactCurrency, formatCurrency } from "../../utils/currency";
 import { getReceiptSettings } from "../Pages/receiptSettings";
 import DateRangeFilter from "../Components/DateRangeFilter";
 import { resolveDatePreset } from "../Components/dateRange";
+import { printHtmlDocument } from "../printerAgent";
 
 const MANUAL_ORDER_STATUSES = ["Order Placed", "Confirmed", "Ready"];
 const ORDER_STATUS_FILTERS = ["Order Placed", "Confirmed", "Ready", "Billing Pending", "Completed"];
@@ -230,6 +231,14 @@ async function printTackOrder(order) {
       </html>`);
     printWindow.document.close();
     printWindow.focus();
+    const routedToPrinter = await printHtmlDocument(
+      printWindow.document.documentElement.outerHTML,
+      { context: "receipt", title: `Take order ${order.order_number || ""}` }
+    );
+    if (routedToPrinter) {
+      printWindow.close();
+      return;
+    }
     let printStarted = false;
     const startPrint = () => {
       if (printStarted || printWindow.closed) return;

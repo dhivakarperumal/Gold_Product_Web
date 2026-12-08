@@ -11,6 +11,7 @@ const { findGoldRateForPurity, getCurrentGoldRates } = require('../modules/goldR
 const { calculateProductPricing, recalculateProductPrices } = require('../services/productPricing');
 const { pool } = require('../config/db');
 const { addDateRangeCondition, parseDateRange } = require('../utils/dateRange');
+const { generateEntityCode } = require('../modules/codeGenerationModule');
 
 const JSON_FIELDS = new Set(['available_sizes', 'highlights', 'images', 'variants']);
 const BOOLEAN_FIELDS = new Set(['price_includes_gst', 'featured', 'new_arrival', 'best_seller']);
@@ -250,7 +251,12 @@ async function postProduct(req, res, next) {
       product.price_updated_at = new Date();
       Object.assign(product, calculateProductPricing(product, activeRate.rate_per_gram));
     }
-    const created = await createProduct({ ...product, created_by: req.adminUser.user_id });
+    const productCode = await generateEntityCode('product', req.adminUser.user_id);
+    const created = await createProduct({
+      ...product,
+      product_code: productCode,
+      created_by: req.adminUser.user_id
+    });
     if (product.gold_rate_per_gram != null) {
       await pool.execute(`
         INSERT INTO product_price_history

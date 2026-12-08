@@ -6,6 +6,7 @@ const {
   deactivateMyAccount,
   getMyProfile,
   getUsers,
+  getManagedUser,
   login,
   removeManagedUser,
   removeMyProfileImage,
@@ -43,6 +44,7 @@ router.post('/me/photo', requireUser, (req, res, next) => {
 }, saveMyProfileImage);
 router.delete('/me/photo', requireUser, removeMyProfileImage);
 router.get('/users', requireAdmin, getUsers);
+router.get('/users/:id', requireAdmin, getManagedUser);
 router.post('/users', requireAdmin, createManagedUser);
 router.put('/users/:id', requireAdmin, updateManagedUser);
 router.delete('/users/:id', requireAdmin, removeManagedUser);

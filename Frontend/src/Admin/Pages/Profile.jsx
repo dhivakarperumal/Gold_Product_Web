@@ -1,17 +1,20 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity, Bell, CalendarDays, Camera, Check, ChevronRight, Eye, EyeOff, LogOut,
+  Activity, Bell, Building2, CalendarDays, Camera, Check, ChevronRight, CreditCard, Eye, EyeOff, LogOut,
   Info, LockKeyhole, Mail, MapPin, Phone, Save, ShieldCheck, Trash2, Upload, UserRound
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { AuthContext } from "../../PrivateRouter/AuthContext";
 import api from "../../api";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { getReceiptSettings } from "./receiptSettings";
+import { formatCurrency } from "../../utils/currency";
 
 const EMPTY_PROFILE = {
   user_id: "",
   username: "",
   name: "",
+  gold_shop_name: "",
   email: "",
   phone: "",
   address: "",
@@ -37,10 +40,90 @@ const dateTimeLabel = (value) => {
     : date.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 };
 
+function SubscriptionDetailCard({ title, subscription, emptyMessage, variant = "history" }) {
+  const isActive = variant === "active";
+  const isUpcoming = variant === "upcoming";
+
+  if (!subscription) {
+    return <article className="rounded-[24px] border border-dashed border-slate-300 bg-white p-5 shadow-sm">
+      <div className="flex items-center gap-3">
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500"><CreditCard size={17} /></span>
+        <div>
+          <h3 className="text-sm font-black text-slate-900">{title}</h3>
+          <p className="mt-1 text-xs font-medium text-slate-500">{emptyMessage}</p>
+        </div>
+      </div>
+    </article>;
+  }
+
+  const isTrialPlan = String(subscription.plan_type || "").toLowerCase() === "trial";
+  const duration = isTrialPlan || subscription.duration === "days"
+    ? `${Number(subscription.trial_days || subscription.duration_days || 0)} days`
+    : String(subscription.duration || "—").replaceAll("_", " ");
+  const startDate = isTrialPlan ? subscription.trial_start_date || subscription.start_date : subscription.start_date;
+  const endDate = isTrialPlan ? subscription.trial_end_date || subscription.end_date : subscription.end_date;
+  const amount = subscription.amount == null || !Number.isFinite(Number(subscription.amount))
+    ? "Not recorded"
+    : formatCurrency(Number(subscription.amount));
+  const details = [
+    ["Plan type", subscription.plan_type || "—"],
+    ["Duration", duration],
+    ["Amount", amount],
+    ["Starts", dateLabel(startDate)],
+    ["Ends", dateLabel(endDate)],
+    ["Payment status", subscription.payment_status || "—"],
+    ["Subscription status", subscription.subscription_status || "—"]
+  ];
+
+  const cardStyle = isActive
+    ? "border-emerald-300 shadow-[0_18px_48px_rgba(6,95,70,0.13)] ring-4 ring-emerald-50"
+    : isUpcoming
+      ? "border-sky-100 shadow-[0_8px_24px_rgba(15,23,42,0.045)]"
+      : "border-slate-200 shadow-[0_8px_24px_rgba(15,23,42,0.035)]";
+  const iconStyle = isActive
+    ? "bg-white text-emerald-800 shadow-sm"
+    : isUpcoming
+      ? "bg-sky-50 text-sky-700"
+      : "bg-slate-100 text-slate-600";
+
+  return <article className={`overflow-hidden rounded-[24px] border bg-white ${cardStyle}`}>
+    {isActive && <div className="h-1.5 bg-gradient-to-r from-[#064e45] via-emerald-600 to-emerald-300" />}
+    <div className={`flex items-start gap-3 ${isActive ? "bg-gradient-to-r from-emerald-50 to-white p-5" : "px-5 pt-5 pb-4"}`}>
+      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${iconStyle}`}><CreditCard size={18} /></span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className={`text-[10px] font-extrabold uppercase tracking-[0.14em] ${isActive ? "text-emerald-800" : isUpcoming ? "text-sky-700" : "text-slate-500"}`}>
+              {isActive ? "Current subscription" : isUpcoming ? "Scheduled subscription" : "Subscription history"}
+            </p>
+            <h3 className="mt-1 text-sm font-black text-slate-900">{title}</h3>
+          </div>
+          {isActive && <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-white px-3 py-1.5 text-[10px] font-black uppercase tracking-wide text-emerald-800 shadow-sm">
+            <Check size={12} strokeWidth={3} /> Active now
+          </span>}
+        </div>
+        <p className={`mt-2 truncate font-extrabold text-slate-700 ${isActive ? "text-base" : "text-sm"}`}>{subscription.plan_name || "Unavailable plan"}</p>
+      </div>
+    </div>
+    <dl className={`grid gap-2.5 px-4 pb-4 sm:px-5 sm:pb-5 ${isActive ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-2 lg:grid-cols-3"}`}>
+      {details.map(([label, value]) => <div key={label} className={`rounded-xl border px-3 py-2.5 ${isActive ? "border-emerald-100 bg-[#f7fcfa]" : "border-slate-100 bg-slate-50/70"}`}>
+        <dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{label}</dt>
+        <dd className="mt-1 break-words text-xs font-bold capitalize text-slate-800">{value}</dd>
+      </div>)}
+    </dl>
+  </article>;
+}
+
 const Profile = () => {
   const { user, login, logout } = useContext(AuthContext);
   const navigate = useNavigate();
   const [profile, setProfile] = useState(EMPTY_PROFILE);
+  const [shopDetails, setShopDetails] = useState(null);
+  const [shopDetailsLoading, setShopDetailsLoading] = useState(true);
+  const [shopDetailsError, setShopDetailsError] = useState("");
+  const [subscriptionHistory, setSubscriptionHistory] = useState({ current: null, upcoming: [], previous: [] });
+  const [subscriptionHistoryLoading, setSubscriptionHistoryLoading] = useState(true);
+  const [subscriptionHistoryError, setSubscriptionHistoryError] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -50,6 +133,7 @@ const Profile = () => {
   const [activeSection, setActiveSection] = useState("personal-information");
   const [showDeactivationDialog, setShowDeactivationDialog] = useState(false);
   const [deactivationPassword, setDeactivationPassword] = useState("");
+  const [showDeactivationPassword, setShowDeactivationPassword] = useState(false);
   const [deactivating, setDeactivating] = useState(false);
   const [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" });
   const [visiblePasswords, setVisiblePasswords] = useState({});
@@ -78,6 +162,53 @@ const Profile = () => {
   useEffect(() => {
     void loadProfile();
   }, [loadProfile]);
+
+  const loadSubscriptionHistory = useCallback(async () => {
+    try {
+      const { data } = await api.get("/subscriptions/history");
+      if (!data?.history || !Array.isArray(data.history.upcoming) || !Array.isArray(data.history.previous)) {
+        throw new TypeError("Subscription history response is invalid");
+      }
+      setSubscriptionHistory(data.history);
+    } catch (error) {
+      console.error("Failed to load subscription history:", error);
+      setSubscriptionHistoryError(error.response?.data?.message || "Unable to load subscription history.");
+    } finally {
+      setSubscriptionHistoryLoading(false);
+    }
+  }, []);
+
+  const retrySubscriptionHistory = () => {
+    setSubscriptionHistoryLoading(true);
+    setSubscriptionHistoryError("");
+    void loadSubscriptionHistory();
+  };
+
+  useEffect(() => {
+    void loadSubscriptionHistory();
+  }, [loadSubscriptionHistory]);
+
+  const requestShopDetails = useCallback(() => getReceiptSettings(), []);
+
+  const retryShopDetails = () => {
+    setShopDetailsLoading(true);
+    setShopDetailsError("");
+    requestShopDetails()
+      .then(setShopDetails)
+      .catch((error) => setShopDetailsError(error.response?.data?.message || "Unable to load shop details."))
+      .finally(() => setShopDetailsLoading(false));
+  };
+
+  useEffect(() => {
+    let active = true;
+    requestShopDetails()
+      .then((settings) => { if (active) setShopDetails(settings); })
+      .catch((error) => {
+        if (active) setShopDetailsError(error.response?.data?.message || "Unable to load shop details.");
+      })
+      .finally(() => { if (active) setShopDetailsLoading(false); });
+    return () => { active = false; };
+  }, [requestShopDetails]);
 
   const initials = useMemo(() => (profile.name || profile.username || "A")
     .trim()
@@ -113,6 +244,7 @@ const Profile = () => {
   const closeDeactivationDialog = () => {
     setShowDeactivationDialog(false);
     setDeactivationPassword("");
+    setShowDeactivationPassword(false);
   };
 
   const saveProfile = async (event) => {
@@ -308,6 +440,8 @@ const Profile = () => {
     <nav role="tablist" aria-label="Profile sections" className="flex gap-1.5 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-2 shadow-[0_5px_18px_rgba(15,23,42,0.04)]">
       {[
         ["personal-information", UserRound, "Personal Information"],
+        ["shop-information", Building2, "Shop Information"],
+        ["subscriptions", CreditCard, "Subscriptions"],
         ["change-password", LockKeyhole, "Change Password"],
         ["notification-preferences", Bell, "Notifications"],
         ["activity-log", Activity, "Activity Log"],
@@ -394,8 +528,140 @@ const Profile = () => {
             <div className="flex justify-between gap-3 py-2.5"><dt className="text-slate-500">Member since</dt><dd className="font-bold text-slate-700">{memberSince}</dd></div>
           </dl>
         </section>}
+
       </div>
     </div>
+
+    {activeSection === "shop-information" && <section id="profile-panel-shop-information" role="tabpanel" aria-labelledby="profile-tab-shop-information" className="rounded-[22px] border border-emerald-100 bg-white p-4 shadow-[0_8px_24px_rgba(15,23,42,0.045)] sm:p-5">
+      <div className="mb-3.5 flex items-center gap-3 border-b border-emerald-50 pb-3">
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800"><Building2 size={17} /></span>
+        <span><h2 className="text-sm font-black text-slate-900">Shop Information</h2><p className="mt-1 text-[11px] text-slate-500">Business details used on receipts.</p></span>
+      </div>
+      {shopDetailsLoading ? (
+        <p className="py-3 text-xs font-semibold text-slate-500" role="status">Loading shop details…</p>
+      ) : shopDetailsError ? (
+        <div className="py-2" role="alert">
+          <p className="text-xs font-semibold text-rose-700">{shopDetailsError}</p>
+          <button type="button" onClick={retryShopDetails} className="mt-2 text-xs font-extrabold text-emerald-800 hover:underline">Try again</button>
+        </div>
+      ) : (
+        <dl className="divide-y divide-slate-100 rounded-xl border border-slate-100 bg-slate-50/80 px-4 text-xs sm:px-5">
+          <div className="grid grid-cols-[minmax(6.5rem,0.7fr)_minmax(0,1.3fr)] items-start gap-x-6 py-3.5 sm:gap-x-10"><dt className="font-semibold text-slate-500">Shop name</dt><dd className="break-words font-bold text-slate-800">{profile.gold_shop_name || "No linked shop"}</dd></div>
+          <div className="grid grid-cols-[minmax(6.5rem,0.7fr)_minmax(0,1.3fr)] items-start gap-x-6 py-3.5 sm:gap-x-10">
+            <dt className="font-semibold text-slate-500">Receipt logo</dt>
+            <dd>{shopDetails?.logoUrl ? <img src={shopDetails.logoUrl} alt={`${shopDetails.shopName || "Shop"} receipt logo`} className="h-16 max-w-36 rounded-lg border border-slate-200 bg-white p-2 object-contain" /> : <span className="font-medium text-slate-700">Not set</span>}</dd>
+          </div>
+          <div className="grid grid-cols-[minmax(6.5rem,0.7fr)_minmax(0,1.3fr)] items-start gap-x-6 py-3.5 sm:gap-x-10"><dt className="font-semibold text-slate-500">Address</dt><dd className="whitespace-pre-line break-words font-medium leading-5 text-slate-700">{shopDetails?.address || "Not set"}</dd></div>
+          <div className="grid grid-cols-[minmax(6.5rem,0.7fr)_minmax(0,1.3fr)] items-start gap-x-6 py-3.5 sm:gap-x-10"><dt className="font-semibold text-slate-500">GSTIN</dt><dd className="break-all font-bold text-slate-700">{shopDetails?.gstNumber || "Not set"}</dd></div>
+          <div className="grid grid-cols-[minmax(6.5rem,0.7fr)_minmax(0,1.3fr)] items-start gap-x-6 py-3.5 sm:gap-x-10"><dt className="font-semibold text-slate-500">Phone</dt><dd className="break-all font-bold text-slate-700">{shopDetails?.phone || "Not set"}</dd></div>
+          <div className="grid grid-cols-[minmax(6.5rem,0.7fr)_minmax(0,1.3fr)] items-start gap-x-6 py-3.5 sm:gap-x-10"><dt className="font-semibold text-slate-500">Email</dt><dd className="break-all font-bold text-slate-700">{shopDetails?.email || "Not set"}</dd></div>
+          <div className="grid grid-cols-[minmax(6.5rem,0.7fr)_minmax(0,1.3fr)] items-start gap-x-6 py-3.5 sm:gap-x-10"><dt className="font-semibold text-slate-500">Receipt footer</dt><dd className="whitespace-pre-line break-words font-medium leading-5 text-slate-700">{shopDetails?.footerMessage || "Not set"}</dd></div>
+        </dl>
+      )}
+      <Link to="/admin/settings/receipt" className="mt-3 inline-flex text-xs font-extrabold text-emerald-800 hover:underline">Edit shop details</Link>
+    </section>}
+
+    {activeSection === "subscriptions" && <section id="profile-panel-subscriptions" role="tabpanel" aria-labelledby="profile-tab-subscriptions" className="space-y-5">
+      <header className="relative isolate overflow-hidden rounded-[26px] bg-gradient-to-br from-[#064e45] via-[#087968] to-[#008577] p-5 text-white shadow-[0_18px_42px_rgba(4,78,69,0.17)] sm:p-6">
+        <div aria-hidden="true" className="pointer-events-none absolute -right-8 -top-20 h-56 w-56 rounded-full border border-white/10">
+          <div className="absolute inset-7 rounded-full border border-white/10" />
+        </div>
+        <div className="relative flex items-start gap-4">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/15 bg-white/10 shadow-inner"><CreditCard size={22} /></span>
+          <div>
+            <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-emerald-100">Billing overview</p>
+            <h2 className="mt-1 text-xl font-black tracking-tight sm:text-2xl">Your subscriptions</h2>
+            <p className="mt-1.5 max-w-2xl text-xs leading-5 text-emerald-50 sm:text-sm">See the plan you are using, what is scheduled next, and your subscription history.</p>
+          </div>
+        </div>
+        {!subscriptionHistoryLoading && !subscriptionHistoryError && (
+          <div className="relative mt-5 grid gap-2 sm:grid-cols-3">
+            {[
+              ["Current plan", subscriptionHistory.current?.plan_name || "No active plan"],
+              ["Scheduled", `${subscriptionHistory.upcoming.length} ${subscriptionHistory.upcoming.length === 1 ? "plan" : "plans"}`],
+              ["Past plans", `${subscriptionHistory.previous.length} ${subscriptionHistory.previous.length === 1 ? "plan" : "plans"}`]
+            ].map(([label, value]) => <div key={label} className="min-w-0 rounded-xl border border-white/15 bg-white/10 px-3.5 py-3 backdrop-blur-sm">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-100">{label}</p>
+              <p className="mt-1 truncate text-sm font-extrabold text-white">{value}</p>
+            </div>)}
+          </div>
+        )}
+      </header>
+      {subscriptionHistoryLoading ? (
+        <p className="rounded-[22px] border border-slate-200 bg-white p-5 text-xs font-semibold text-slate-500 shadow-sm" role="status">Loading subscription history…</p>
+      ) : subscriptionHistoryError ? (
+        <div className="rounded-[22px] border border-rose-200 bg-white p-5 shadow-sm" role="alert">
+          <p className="text-xs font-semibold text-rose-700">{subscriptionHistoryError}</p>
+          <button type="button" onClick={retrySubscriptionHistory} className="mt-3 text-xs font-extrabold text-emerald-800 hover:underline">Try again</button>
+        </div>
+      ) : (
+        <>
+          <SubscriptionDetailCard
+            title="Active plan"
+            subscription={subscriptionHistory.current}
+            emptyMessage="No active subscription is recorded right now."
+            variant="active"
+          />
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-end justify-between gap-2 border-b border-slate-200 pb-2">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">
+                  {subscriptionHistory.current?.plan_type === "trial" ? "Plan after this trial" : "Upcoming plans"}
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">The next plan in your subscription schedule.</p>
+              </div>
+              <span className="rounded-full bg-sky-50 px-2.5 py-1 text-[10px] font-extrabold text-sky-700">{subscriptionHistory.upcoming.length} scheduled</span>
+            </div>
+            {subscriptionHistory.upcoming[0] && (
+              <div className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-xs leading-5 ${String(subscriptionHistory.upcoming[0].payment_status || "").toLowerCase() === "paid" ? "border-sky-100 bg-sky-50/70 text-sky-800" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+                <Info size={15} className="mt-0.5 shrink-0" />
+                <p>
+                  {String(subscriptionHistory.upcoming[0].payment_status || "").toLowerCase() === "paid"
+                    ? `Scheduled to start ${dateLabel(subscriptionHistory.upcoming[0].start_date)}.`
+                    : `Scheduled to start ${dateLabel(subscriptionHistory.upcoming[0].start_date)}; payment is ${subscriptionHistory.upcoming[0].payment_status || "pending"} and must be confirmed before it becomes active.`}
+                </p>
+              </div>
+            )}
+            {subscriptionHistory.upcoming.length ? (
+              <div className="grid items-stretch gap-4 sm:grid-cols-2 2xl:grid-cols-3">
+                {subscriptionHistory.upcoming.map((subscription, index) => (
+                  <SubscriptionDetailCard
+                    key={subscription.subscription_id}
+                    title={index === 0 ? "Next scheduled plan" : "Later scheduled plan"}
+                    subscription={subscription}
+                    variant="upcoming"
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-[22px] border border-dashed border-slate-300 bg-white p-5 text-xs font-medium text-slate-500">No future subscription is scheduled.</p>
+            )}
+          </section>
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-end justify-between gap-2 border-b border-slate-200 pb-2">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">Previous subscriptions</h3>
+                <p className="mt-1 text-xs text-slate-500">Completed or expired plans on your account.</p>
+              </div>
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-extrabold text-slate-600">{subscriptionHistory.previous.length} recorded</span>
+            </div>
+            {subscriptionHistory.previous.length ? (
+              <div className="grid items-stretch gap-4 sm:grid-cols-2 2xl:grid-cols-3">
+                {subscriptionHistory.previous.map((subscription) => (
+                  <SubscriptionDetailCard
+                    key={subscription.subscription_id}
+                    title="Previous plan"
+                    subscription={subscription}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-[22px] border border-slate-200 bg-white p-5 text-xs font-medium text-slate-500">No previous subscriptions are recorded.</p>
+            )}
+          </section>
+        </>
+      )}
+    </section>}
 
     {activeSection === "activity-log" && <section id="profile-panel-activity-log" role="tabpanel" aria-labelledby="profile-tab-activity-log" className="rounded-[22px] border border-slate-200/80 bg-white p-5 shadow-[0_8px_24px_rgba(15,23,42,0.045)] sm:p-6">
       <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
@@ -450,7 +716,12 @@ const Profile = () => {
         </div>
         <div className="space-y-4 p-6">
         <label className={labelClass}>Current Password
-          <input className={inputClass} type="password" value={deactivationPassword} onChange={(event) => setDeactivationPassword(event.target.value)} autoComplete="current-password" required />
+          <span className="relative block">
+            <input className={`${inputClass} pr-11`} type={showDeactivationPassword ? "text" : "password"} value={deactivationPassword} onChange={(event) => setDeactivationPassword(event.target.value)} autoComplete="current-password" placeholder="Enter your current password" required />
+            <button type="button" aria-label={showDeactivationPassword ? "Hide current password" : "Show current password"} onClick={() => setShowDeactivationPassword((visible) => !visible)} className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800">
+              {showDeactivationPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </span>
         </label>
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
           <button type="button" disabled={deactivating} onClick={closeDeactivationDialog} className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-extrabold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60">Cancel</button>

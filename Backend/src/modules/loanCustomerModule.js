@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const { pool } = require('../config/db');
+const { generateEntityCode } = require('./codeGenerationModule');
 const { insertUser } = require('./authModule');
 const { addDateRangeCondition } = require('../utils/dateRange');
 
@@ -86,7 +87,7 @@ async function initializeLoanCustomerModule() {
     CREATE TABLE IF NOT EXISTS loan_customers (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       canonical_customer_id BIGINT UNSIGNED NULL,
-      customer_code VARCHAR(30) NULL UNIQUE,
+      customer_code VARCHAR(50) NULL UNIQUE,
       user_id INT UNSIGNED NULL UNIQUE,
       created_by VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,
       updated_by VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,
@@ -117,6 +118,11 @@ async function initializeLoanCustomerModule() {
     )
   `);
   const [customerColumns] = await pool.query('SHOW COLUMNS FROM loan_customers');
+  const customerCodeType = String(customerColumns.find((column) => column.Field === 'customer_code')?.Type || '').toLowerCase();
+  const customerCodeLength = Number(customerCodeType.match(/^varchar\((\d+)\)/)?.[1] || 0);
+  if (customerCodeLength > 0 && customerCodeLength < 50) {
+    await pool.query('ALTER TABLE loan_customers MODIFY COLUMN customer_code VARCHAR(50) NULL');
+  }
   const existingCustomerColumns = new Set(customerColumns.map((column) => column.Field));
   if (!existingCustomerColumns.has('canonical_customer_id')) {
     await pool.query('ALTER TABLE loan_customers ADD COLUMN canonical_customer_id BIGINT UNSIGNED NULL AFTER id');
@@ -691,14 +697,11 @@ async function createLoanCustomer(customer, username, password = customer.mobile
         phone: customer.mobile,
         password,
         status: 'Active',
-        role: 'user'
+        role: 'user',
+        createdBy: createdByUserId,
+        updatedBy: createdByUserId
       });
-    const [customerSequences] = await connection.execute(
-      `SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(customer_code, '-', -1) AS UNSIGNED)), 0) AS max_code
-       FROM loan_customers
-       WHERE created_by = ? AND customer_code REGEXP '^CUS-[0-9]+$'`,
-      [createdByUserId]
-    );
+    const customerCode = await generateEntityCode('customer', createdByUserId, connection);
     const fields = ['user_id', 'created_by', 'updated_by', ...Object.keys(customer)];
     const [result] = await connection.execute(
       `INSERT INTO loan_customers (${fields.map((field) => `\`${field}\``).join(', ')})
@@ -710,7 +713,6 @@ async function createLoanCustomer(customer, username, password = customer.mobile
       })
     );
     id = result.insertId;
-    const customerCode = `CUS-${String(Number(customerSequences[0]?.max_code || 0) + 1).padStart(6, '0')}`;
     await connection.execute(
       'UPDATE loan_customers SET customer_code = ? WHERE id = ?',
       [customerCode, id]

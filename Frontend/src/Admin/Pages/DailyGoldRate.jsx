@@ -2,25 +2,12 @@ import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useCallback, useEffect, useState } from "react";
 import { FiActivity, FiCalendar, FiCheckCircle, FiChevronLeft, FiChevronRight, FiClock, FiEdit2, FiEye, FiLayers, FiPlus, FiSave, FiTrash2, FiX } from "react-icons/fi";
 import { toast } from "react-hot-toast";
+import { useLocation, useNavigate } from "react-router-dom";
 import api from "../../api";
 import { formatRateDate } from "../../PrivateRouter/goldRateUtils";
 import useGoldRates from "../../PrivateRouter/useGoldRates";
 import { formatCurrency as currency } from "../../utils/currency";
 
-const RATE_FIELDS = [
-  { key: "gold_999", label: "Gold 24K (999)", metal: "Gold", purity: "999", unit: "gram" },
-  { key: "gold_916", label: "Gold 22K (916)", metal: "Gold", purity: "916", unit: "gram" },
-  { key: "gold_833", label: "Gold 20K (833)", metal: "Gold", purity: "833", unit: "gram" },
-  { key: "gold_750", label: "Gold 18K (750)", metal: "Gold", purity: "750", unit: "gram" },
-  { key: "gold_585", label: "Gold 14K (585)", metal: "Gold", purity: "585", unit: "gram" },
-  { key: "silver_999", label: "Silver 999", metal: "Silver", purity: "999", unit: "gram" },
-  { key: "platinum_950", label: "Platinum 950", metal: "Platinum", purity: "950", unit: "gram" },
-  { key: "platinum_900", label: "Platinum 900", metal: "Platinum", purity: "900", unit: "gram" },
-  { key: "diamond_df_vvs", label: "Diamond D–F / VVS", metal: "Diamond", purity: "D-F / VVS", unit: "carat" },
-  { key: "diamond_gh_vs", label: "Diamond G–H / VS", metal: "Diamond", purity: "G-H / VS", unit: "carat" },
-  { key: "diamond_ij_si", label: "Diamond I–J / SI", metal: "Diamond", purity: "I-J / SI", unit: "carat" }
-];
-const RATE_METALS = ["Gold", "Silver", "Platinum", "Diamond"];
 const METAL_THEMES = {
   Gold: {
     symbol: "Au",
@@ -59,6 +46,15 @@ const METAL_THEMES = {
     marker: "bg-fuchsia-500"
   }
 };
+const DEFAULT_METAL_THEME = {
+  symbol: "M",
+  panel: "border-slate-200 bg-gradient-to-br from-slate-50 via-white to-slate-100",
+  badge: "bg-gradient-to-br from-slate-500 to-slate-700 text-white",
+  count: "bg-slate-100 text-slate-700",
+  tile: "border-slate-200 bg-white/90 hover:border-slate-300",
+  value: "text-slate-950",
+  marker: "bg-slate-500"
+};
 
 const inputClassName = "mt-2 block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm font-semibold text-slate-800 shadow-sm outline-none transition placeholder:font-normal placeholder:text-slate-400 focus:border-[#008577] focus:ring-4 focus:ring-emerald-100";
 const HISTORY_PAGE_SIZE = 10;
@@ -73,7 +69,43 @@ const localDateTime = (date) => {
   return new Date(date.getTime() - offset).toISOString().slice(0, 16);
 };
 
-function blankForm() {
+function getRateFields(metals) {
+  const fields = [];
+  const seen = new Set();
+  for (const metal of metals) {
+    if (metal.status && metal.status !== "Active") continue;
+    let options = metal.purity_options;
+    if (typeof options === "string") {
+      try {
+        options = JSON.parse(options);
+      } catch (error) {
+        console.error(`Could not read purity settings for ${metal.name}:`, error);
+        options = [];
+      }
+    }
+    if (!Array.isArray(options) || !options.length) {
+      options = metal.purity ? [{ purity: metal.purity }] : [];
+    }
+    for (const option of options) {
+      const purity = String(option?.purity || "").trim();
+      const metalType = String(metal.name || "").trim();
+      const key = `${metalType.toLowerCase()}::${purity.toLowerCase()}`;
+      if (!metalType || !purity || seen.has(key)) continue;
+      seen.add(key);
+      fields.push({
+        key,
+        label: `${metalType} ${purity}`,
+        metal: metalType,
+        purity,
+        price: option.price == null ? "" : String(option.price),
+        unit: metalType.toLowerCase() === "diamond" ? "carat" : "gram"
+      });
+    }
+  }
+  return fields;
+}
+
+function blankForm(rateFields = []) {
   const now = new Date();
   return {
     id: null,
@@ -92,11 +124,11 @@ function blankForm() {
     making_charge_value: "",
     wastage_percentage: "",
     reason: "",
-    rates: Object.fromEntries(RATE_FIELDS.map(({ key }) => [key, ""]))
+    rates: Object.fromEntries(rateFields.map(({ key, price }) => [key, price]))
   };
 }
 
-function formFromBatch(batch) {
+function formFromBatch(batch, rateFields = []) {
   return {
     ...blankForm(),
     id: batch.id,
@@ -114,9 +146,9 @@ function formFromBatch(batch) {
     making_charge_type: batch.making_charge_type,
     making_charge_value: String(batch.making_charge_value),
     wastage_percentage: String(batch.wastage_percentage),
-    rates: Object.fromEntries(RATE_FIELDS.map(({ key, metal, purity }) => {
+    rates: Object.fromEntries(rateFields.map(({ key, metal, purity, price }) => {
       const rate = batch.rates.find((item) => item.metal_type.toLowerCase() === metal.toLowerCase() && item.purity === purity);
-      return [key, rate ? String(rate.rate_per_unit ?? rate.rate_per_gram) : ""];
+      return [key, rate ? String(rate.rate_per_unit ?? rate.rate_per_gram) : price];
     }))
   };
 }
@@ -179,8 +211,12 @@ function TablePagination({ page, pageSize, total, onPageChange }) {
 }
 
 export default function DailyGoldRate() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { current, loading: currentLoading, error: currentError, refresh } = useGoldRates();
   const [form, setForm] = useState(blankForm);
+  const [rateFields, setRateFields] = useState([]);
+  const [metalsLoading, setMetalsLoading] = useState(true);
   const [batches, setBatches] = useState([]);
   const [history, setHistory] = useState([]);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -188,6 +224,7 @@ export default function DailyGoldRate() {
   const [saving, setSaving] = useState(false);
   const [deletingBatchId, setDeletingBatchId] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [editingActiveRates, setEditingActiveRates] = useState(false);
   const [reasonOption, setReasonOption] = useState("");
   const [batchPage, setBatchPage] = useState(1);
   const [changePage, setChangePage] = useState(1);
@@ -198,16 +235,46 @@ export default function DailyGoldRate() {
   const visibleChangePage = Math.min(changePage, changePageCount);
   const visibleBatches = batches.slice((visibleBatchPage - 1) * HISTORY_PAGE_SIZE, visibleBatchPage * HISTORY_PAGE_SIZE);
   const visibleHistory = history.slice((visibleChangePage - 1) * HISTORY_PAGE_SIZE, visibleChangePage * HISTORY_PAGE_SIZE);
+  const rateGroups = rateFields.reduce((groups, field) => {
+    const group = groups.find((item) => item.metal === field.metal);
+    if (group) group.fields.push(field);
+    else groups.push({ metal: field.metal, fields: [field] });
+    return groups;
+  }, []);
+  const themeForMetal = (metal) => METAL_THEMES[metal] || DEFAULT_METAL_THEME;
+
+  useEffect(() => {
+    let active = true;
+    api.get("/metals/manage")
+      .then(({ data }) => {
+        if (!active) return;
+        const fields = getRateFields(Array.isArray(data) ? data : []);
+        setRateFields(fields);
+      })
+      .catch((error) => {
+        console.error("Failed to load configured metals for daily rates:", error);
+        if (active) toast.error(error.response?.data?.message || "Could not load configured metal purities.");
+      })
+      .finally(() => {
+        if (active) setMetalsLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (metalsLoading || !location.state?.openRateForm) return;
+    setForm(blankForm(rateFields));
+    setEditingActiveRates(false);
+    setReasonOption("");
+    setFormOpen(true);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.pathname, location.state, metalsLoading, navigate, rateFields]);
 
   const loadHistory = useCallback(async () => {
     try {
       const response = await api.get("/gold-rates/history");
       const rateBatches = Array.isArray(response.data.batches) ? response.data.batches : [];
       setBatches(rateBatches);
-      setForm((existingForm) => {
-        const draft = rateBatches.find((batch) => batch.status === "Draft");
-        return existingForm.id || !draft ? existingForm : formFromBatch(draft);
-      });
       setHistory(Array.isArray(response.data.history) ? response.data.history : []);
     } catch (error) {
       console.error("Failed to load gold rate history:", error);
@@ -250,7 +317,13 @@ export default function DailyGoldRate() {
     ...form,
     making_charge_value: Number(form.making_charge_value),
     wastage_percentage: Number(form.wastage_percentage),
-    rates: Object.fromEntries(Object.entries(form.rates).map(([key, value]) => [key, Number(value)]))
+    rates: rateFields.filter(({ key }) => String(form.rates[key] ?? "").trim() !== "")
+      .map(({ metal, purity, unit, key }) => ({
+      metal_type: metal,
+      purity,
+      rate_unit: unit,
+      rate_per_unit: Number(form.rates[key])
+      }))
   });
 
   const persistDraft = async () => {
@@ -258,7 +331,7 @@ export default function DailyGoldRate() {
     const response = form.id
       ? await api.put(`/gold-rates/${form.id}`, { ...payload, expected_version: form.expected_version })
       : await api.post("/gold-rates", payload);
-    setForm(formFromBatch(response.data));
+    setForm(formFromBatch(response.data, rateFields));
     await loadHistory();
     return response.data;
   };
@@ -273,22 +346,18 @@ export default function DailyGoldRate() {
       toast.error("Select or enter a reason for this rate change.");
       return;
     }
-    const makingChargeValue = Number(form.making_charge_value);
-    if (!form.making_charge_value || !Number.isFinite(makingChargeValue) || makingChargeValue < 0 || makingChargeValue > 10000000) {
-      toast.error("Enter a making charge between 0 and 10000000.");
+    const enteredRates = rateFields.filter(({ key }) => String(form.rates[key] ?? "").trim() !== "");
+    const invalidRate = enteredRates.find(({ key }) => !Number.isFinite(Number(form.rates[key])) || Number(form.rates[key]) <= 0);
+    if (invalidRate) {
+      toast.error(`Enter a valid positive rate for ${invalidRate.label}.`);
       return;
     }
-    const wastagePercentage = Number(form.wastage_percentage);
-    if (!form.wastage_percentage || !Number.isFinite(wastagePercentage) || wastagePercentage < 0 || wastagePercentage > 100) {
-      toast.error("Enter a wastage percentage between 0 and 100.");
+    if (!enteredRates.length) {
+      toast.error("Enter at least one valid rate.");
       return;
     }
-    const missingRate = RATE_FIELDS.find(({ key }) => {
-      const rate = Number(form.rates[key]);
-      return !form.rates[key] || !Number.isFinite(rate) || rate <= 0;
-    });
-    if (missingRate) {
-      toast.error(`Enter a valid positive rate for ${missingRate.label}.`);
+    if (!rateFields.length) {
+      toast.error("Add an active metal with at least one purity before updating daily rates.");
       return;
     }
     if (!window.confirm("Save and activate these rates? Applicable product prices will be recalculated. Previously issued invoices will retain their saved prices.")) return;
@@ -296,8 +365,9 @@ export default function DailyGoldRate() {
     try {
       const batch = await persistDraft();
       const { data: activated } = await api.post(`/gold-rates/${batch.id}/activate`, { reason: form.reason.trim() });
-      setForm(blankForm());
+      setForm(blankForm(rateFields));
       const updatedCount = activated.price_recalculation?.updated;
+      setEditingActiveRates(false);
       toast.success(Number.isInteger(updatedCount)
         ? `Rates activated. ${updatedCount} product prices recalculated; invoice history preserved.`
         : "Rates activated for their effective time; invoice history is preserved.");
@@ -315,7 +385,7 @@ export default function DailyGoldRate() {
   };
 
   const handleEditRateBatch = (batch) => {
-    const batchForm = formFromBatch(batch);
+    const batchForm = formFromBatch(batch, rateFields);
     setForm({
       ...batchForm,
       id: batch.status === "Draft" ? batchForm.id : null,
@@ -324,6 +394,7 @@ export default function DailyGoldRate() {
       status: "Draft",
       reason: ""
     });
+    setEditingActiveRates(batch.status === "Active");
     setReasonOption("");
     setFormOpen(true);
   };
@@ -335,7 +406,7 @@ export default function DailyGoldRate() {
     try {
       await api.delete(`/gold-rates/${batch.id}`);
       if (form.id === batch.id) {
-        setForm(blankForm());
+        setForm(blankForm(rateFields));
         setFormOpen(false);
       }
       await loadHistory();
@@ -369,8 +440,8 @@ export default function DailyGoldRate() {
     },
     {
       label: "Metal categories",
-      value: RATE_METALS.length,
-      detail: "Gold · Silver · Platinum · Diamond",
+      value: rateGroups.length,
+      detail: rateGroups.map(({ metal }) => metal).join(" · ") || "No active configured metals",
       icon: FiLayers,
       accentClass: "from-violet-500 to-indigo-600",
       iconClass: "bg-gradient-to-br from-violet-500 to-indigo-600 text-white"
@@ -399,11 +470,21 @@ export default function DailyGoldRate() {
               <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-emerald-100">Pricing workspace · Market control</p>
               <h1 className="mt-1 text-2xl font-black tracking-tight text-white sm:text-3xl">Daily Precious Rates</h1>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-white/75">
-                Review active market rates and manage audited Gold, Silver, Platinum and Diamond pricing.
+                Review active rates and update prices for the purities configured in Metal Management.
               </p>
             </div>
           </div>
           <div className="relative flex w-full flex-wrap gap-2 sm:w-auto">
+            {current && (
+              <button
+                type="button"
+                onClick={() => handleEditRateBatch(current)}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-sm font-bold text-white transition hover:border-white/40 hover:bg-white/20 sm:flex-none"
+                title="Start a new rate set with the current values"
+              >
+                <FiEdit2 aria-hidden="true" /> Edit Rates
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setHistoryOpen((open) => !open)}
@@ -418,9 +499,8 @@ export default function DailyGoldRate() {
             </button>
             <button
               type="button"
-              disabled={historyLoading}
-              onClick={openNewRateSet}
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 to-yellow-400 px-4 py-3 text-sm font-extrabold text-[#3d2c0d] shadow-[0_8px_22px_rgba(245,190,75,0.25)] transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-200 disabled:cursor-wait disabled:opacity-60 sm:flex-none"
+              onClick={() => { setForm(blankForm(rateFields)); setEditingActiveRates(false); setReasonOption(""); setFormOpen(true); }}
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 to-yellow-400 px-4 py-3 text-sm font-extrabold text-[#3d2c0d] shadow-[0_8px_22px_rgba(245,190,75,0.25)] transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-200 sm:flex-none"
             >
               <FiPlus aria-hidden="true" /> {draftCount ? "Continue Draft" : "New Rate Set"}
             </button>
@@ -498,14 +578,21 @@ export default function DailyGoldRate() {
               </div>
 
               <div className="space-y-5">
-                {RATE_METALS.map((metal) => {
-                  const metalRates = RATE_FIELDS.filter((field) => field.metal === metal);
+                {!rateGroups.length && (
+                  <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
+                    {metalsLoading
+                      ? "Loading configured metal purities..."
+                      : "Add an active metal with purity options to show daily rates here."}
+                  </p>
+                )}
+                {rateGroups.map(({ metal, fields: metalRates }) => {
+                  const theme = themeForMetal(metal);
                   return (
-                    <section key={metal} aria-label={`${metal} rates`} className={`rounded-2xl border p-4 sm:p-5 ${METAL_THEMES[metal].panel}`}>
+                    <section key={metal} aria-label={`${metal} rates`} className={`rounded-2xl border p-4 sm:p-5 ${theme.panel}`}>
                       <div className="mb-3 flex items-center gap-2">
-                        <span className={`flex h-9 w-9 items-center justify-center rounded-xl text-xs font-black shadow-sm ${METAL_THEMES[metal].badge}`}>{METAL_THEMES[metal].symbol}</span>
+                        <span className={`flex h-9 w-9 items-center justify-center rounded-xl text-xs font-black shadow-sm ${theme.badge}`}>{theme.symbol}</span>
                         <h3 className="text-sm font-extrabold text-slate-800">{metal}</h3>
-                        <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${METAL_THEMES[metal].count}`}>
+                        <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${theme.count}`}>
                           {metalRates.length} {metalRates.length === 1 ? "rate" : "rates"}
                         </span>
                       </div>
@@ -513,12 +600,12 @@ export default function DailyGoldRate() {
                         {metalRates.map(({ key, label, purity, unit }) => {
                           const rate = current.rates.find((item) => item.metal_type.toLowerCase() === metal.toLowerCase() && item.purity === purity);
                           return (
-                            <article key={key} className={`rounded-2xl border p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${METAL_THEMES[metal].tile}`}>
+                            <article key={key} className={`rounded-2xl border p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${theme.tile}`}>
                               <div className="flex items-center justify-between gap-2">
                                 <p className="text-xs font-semibold text-slate-500">{label}</p>
-                                <span className={`h-2 w-2 shrink-0 rounded-full ${METAL_THEMES[metal].marker}`} />
+                                <span className={`h-2 w-2 shrink-0 rounded-full ${theme.marker}`} />
                               </div>
-                              <p className={`mt-2 text-lg font-black tracking-tight ${METAL_THEMES[metal].value}`}>
+                              <p className={`mt-2 text-lg font-black tracking-tight ${theme.value}`}>
                                 {rate ? <>{currency(rate.rate_per_unit ?? rate.rate_per_gram)}<span className="ml-1 text-xs font-semibold text-slate-500">/ {unit === "carat" ? "ct" : "g"}</span></> : <span className="text-sm font-semibold text-slate-400">Not set</span>}
                               </p>
                             </article>
@@ -573,7 +660,7 @@ export default function DailyGoldRate() {
               <p className="mt-1 text-sm text-slate-500">Create a rate set to start applying precious metal prices to new calculations.</p>
               <button
                 type="button"
-                onClick={() => { setForm(blankForm()); setReasonOption(""); setFormOpen(true); }}
+                onClick={() => { setForm(blankForm(rateFields)); setEditingActiveRates(false); setReasonOption(""); setFormOpen(true); }}
                 className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#14534a] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#0f4039]"
               >
                 <FiPlus aria-hidden="true" /> Create Rate Set
@@ -588,8 +675,8 @@ export default function DailyGoldRate() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-5 py-5 sm:px-7">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#008577]">{form.id ? "Draft rate set" : "New rate set"}</p>
-            <h2 className="mt-1 text-xl font-extrabold text-slate-900">{form.id ? "Update Draft Rates" : "Create Rate Set"}</h2>
-            <p className="mt-1 text-sm text-slate-500">Review the rates and charges, then save and activate this set.</p>
+            <h2 className="mt-1 text-xl font-extrabold text-slate-900">{form.id ? "Update Draft Rates" : editingActiveRates ? "Edit Current Rates" : "Create Rate Set"}</h2>
+            <p className="mt-1 text-sm text-slate-500">{editingActiveRates ? "Current rates are copied into a new draft for review before activation." : "Enter rate details and save as a draft before activation."}</p>
           </div>
           <div className="flex items-center gap-3">
             {form.id && <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800">Draft #{form.id}</span>}
@@ -613,21 +700,34 @@ export default function DailyGoldRate() {
           </section>
 
           <section className="border-t border-slate-100 pt-6">
-            <div className="mb-4 flex items-center gap-3">
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-50 text-sm font-black text-amber-700">02</span>
-              <div><h3 className="font-bold text-slate-900">Metal & diamond prices</h3><p className="text-xs text-slate-500">Enter prices in separate sections for each metal.</p></div>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-50 text-sm font-black text-amber-700">02</span>
+                <div><h3 className="font-bold text-slate-900">Metal prices</h3><p className="text-xs text-slate-500">Only active metals and their configured purities are shown. Leave unused rates blank.</p></div>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate("/admin/metals?add=1&returnTo=daily-gold-rate")}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-[#006B62] px-3.5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#00564f]"
+              >
+                <FiPlus aria-hidden="true" /> Add Metal Type
+              </button>
             </div>
             <div className="space-y-6">
-              {RATE_METALS.map((metal) => (
+              {metalsLoading ? (
+                <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-5 text-sm text-slate-500">Loading configured metal purities...</p>
+              ) : !rateGroups.length ? (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-5 text-sm text-amber-900">Add an active metal with at least one purity in Metal Management before entering daily rates.</p>
+              ) : rateGroups.map(({ metal, fields }) => (
                 <div key={metal} className="border-t border-slate-100 pt-5 first:border-t-0 first:pt-0">
                   <h4 className="mb-3 text-sm font-bold text-slate-800">{metal}</h4>
                   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                    {RATE_FIELDS.filter((field) => field.metal === metal).map(({ key, label, unit }) => (
+                    {fields.map(({ key, label, unit }) => (
                       <label key={key} className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs font-bold text-slate-700 transition focus-within:border-[#008577] focus-within:bg-emerald-50/30">
                         <span className="flex items-center justify-between gap-2"><span>{label}</span><span className="rounded-md bg-white px-2 py-1 text-[10px] font-semibold text-slate-500">₹ / {unit}</span></span>
                         <div className="relative mt-2">
                           <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-400">₹</span>
-                          <input className="block w-full rounded-lg border border-slate-200 bg-white py-3 pl-8 pr-3 text-sm font-bold text-slate-900 outline-none transition placeholder:font-normal placeholder:text-slate-400 focus:border-[#008577] focus:ring-4 focus:ring-emerald-100" type="number" min="0.01" step="0.01" required value={form.rates[key]} onChange={(event) => setRate(key, event.target.value)} placeholder="Enter price" />
+                          <input className="block w-full rounded-lg border border-slate-200 bg-white py-3 pl-8 pr-3 text-sm font-bold text-slate-900 outline-none transition placeholder:font-normal placeholder:text-slate-400 focus:border-[#008577] focus:ring-4 focus:ring-emerald-100" type="number" min="0.01" step="0.01" value={form.rates[key]} onChange={(event) => setRate(key, event.target.value)} placeholder="Optional" />
                         </div>
                       </label>
                     ))}
@@ -689,7 +789,7 @@ export default function DailyGoldRate() {
           </div>
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" disabled={saving} onClick={() => setFormOpen(false)} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50">Cancel</button>
-            <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#006B62] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#00564f] disabled:cursor-not-allowed disabled:opacity-50"><FiSave />{saving ? "Saving..." : "Save & Activate"}</button>
+            <button type="submit" disabled={saving || metalsLoading || !rateFields.length} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#006B62] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#00564f] disabled:cursor-not-allowed disabled:opacity-50"><FiSave />{saving ? (form.id || editingActiveRates ? "Updating..." : "Saving...") : (form.id || editingActiveRates ? "Update" : "Save")}</button>
           </div>
         </div>
       </form>

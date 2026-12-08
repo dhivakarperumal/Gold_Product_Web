@@ -2,7 +2,7 @@ const paymentManagementModule = require('../modules/paymentManagementModule');
 
 async function getOverview(req, res) {
   try {
-    const data = await paymentManagementModule.getPaymentOverview();
+    const data = await paymentManagementModule.getPaymentOverview(req.query.shopType);
     res.json({ success: true, data });
   } catch (error) {
     console.error('Error fetching payment overview:', error);
@@ -37,7 +37,8 @@ async function postApprovePayment(req, res) {
     const result = await paymentManagementModule.approvePayment(
       Number(id),
       req.body || {},
-      req.adminUser?.id
+      req.adminUser?.id,
+      req.adminUser?.user_id
     );
     res.json({ success: true, ...result });
   } catch (error) {

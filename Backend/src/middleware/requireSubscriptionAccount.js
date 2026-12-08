@@ -27,10 +27,14 @@ async function requireSubscriptionAccount(req, res, next) {
     if (!user || user.role !== 'admin') {
       return res.status(403).json({ message: 'A shop admin account is required' });
     }
+    const accountPlan = await getAccountPlanForOwner(user.user_id);
+    if (['suspended', 'inactive'].includes(accountPlan?.account_plan_type)) {
+      return res.status(403).json({
+        code: 'SUBSCRIPTION_INACTIVE',
+        message: 'This subscription is suspended or inactive. Contact the Super Admin for assistance.'
+      });
+    }
     if (user.status !== 'Active') {
-      const accountPlan = claims.purpose === 'subscription_checkout'
-        ? await getAccountPlanForOwner(user.user_id)
-        : null;
       if (user.status !== 'Inactive' || !['expired', 'pending'].includes(accountPlan?.account_plan_type)) {
         return res.status(403).json({ message: 'An active shop admin account is required' });
       }

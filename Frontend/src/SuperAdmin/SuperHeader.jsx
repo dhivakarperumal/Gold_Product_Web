@@ -56,6 +56,9 @@ const pageTitles = {
   "/superadmin/users": "User Management",
   "/superadmin/subscription-plans": "Subscription Plan Management",
   "/superadmin/payments": "Payment Management",
+  "/superadmin/payments/trial-shops": "Plans Ending Soon",
+  "/superadmin/payments/expired-shops": "Fully Expired Shops",
+  "/superadmin/payments/today-expired": "Plans Expiring Today",
   "/superadmin/revenue-reports": "Revenue Analytics",
   "/superadmin/profile": "My Profile",
   "/admin": "Dashboard",
@@ -162,14 +165,19 @@ const SuperHeader = ({ onMenuClick }) => {
       if (tab === "notifications") return "Notifications";
       if (tab === "security") return "Settings";
     }
-    if (pageTitles[location.pathname]) return pageTitles[location.pathname];
-    if (location.pathname.startsWith("/admin/enquiries/edit/")) return pageTitles["/admin/enquiries/edit"];
-    if (/^\/admin\/products\/[^/]+$/.test(location.pathname)
-      && !["all", "add", "stock", "category"].includes(location.pathname.split("/").at(-1))) {
+    const currentPath = location.pathname.replace(/\/+$/, "") || "/";
+    if (pageTitles[currentPath]) return pageTitles[currentPath];
+    if (currentPath.startsWith("/superadmin/users/")) return "User Details";
+    if (currentPath.startsWith("/superadmin/goldshop/")) return "Gold Shop Details";
+    if (currentPath.startsWith("/admin/enquiries/edit/")) return pageTitles["/admin/enquiries/edit"];
+    if (/^\/admin\/products\/[^/]+$/.test(currentPath)
+      && !["all", "add", "stock", "category"].includes(currentPath.split("/").at(-1))) {
       return pageTitles["/admin/products/all"];
     }
-    for (const [path, title] of Object.entries(pageTitles)) {
-      if (location.pathname.startsWith(path + "/")) return title;
+    const matchingPageTitles = Object.entries(pageTitles)
+      .sort(([firstPath], [secondPath]) => secondPath.length - firstPath.length);
+    for (const [path, title] of matchingPageTitles) {
+      if (currentPath.startsWith(path + "/")) return title;
     }
     return "Dashboard";
   };
