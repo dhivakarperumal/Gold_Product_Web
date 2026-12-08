@@ -8,9 +8,29 @@ const {
 } = require('../src/controllers/productNameController');
 const { pool } = require('../src/config/db');
 const {
+  initializeProductNameModule,
   listProductNames,
   updateProductName
 } = require('../src/modules/productNameModule');
+
+test('migrates the Tamil product-name column to utf8mb4', async () => {
+  const originalQuery = pool.query;
+  const statements = [];
+  pool.query = async (query) => {
+    statements.push(query);
+    if (query === 'SHOW FULL COLUMNS FROM product_names') {
+      return [[{ Field: 'name_tamil', Collation: 'latin1_swedish_ci' }], []];
+    }
+    return [{}, []];
+  };
+  try {
+    await initializeProductNameModule();
+  } finally {
+    pool.query = originalQuery;
+  }
+  assert.match(statements[0], /name_tamil VARCHAR\(150\) CHARACTER SET utf8mb4/);
+  assert.ok(statements.some((query) => query.startsWith('ALTER TABLE product_names MODIFY COLUMN name_tamil')));
+});
 
 test('validates bilingual product names and supported statuses', () => {
   assert.deepEqual(normalizeProductName({

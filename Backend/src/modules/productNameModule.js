@@ -6,13 +6,21 @@ async function initializeProductNameModule() {
       id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       user_id VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
       name_english VARCHAR(150) NOT NULL,
-      name_tamil VARCHAR(150) NOT NULL,
+      name_tamil VARCHAR(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
       status ENUM('Active', 'Inactive') NOT NULL DEFAULT 'Active',
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       UNIQUE KEY uq_product_names_user_english (user_id, name_english)
     )
   `);
+  const [columns] = await pool.query('SHOW FULL COLUMNS FROM product_names');
+  const tamilNameColumn = columns.find((column) => column.Field === 'name_tamil');
+  if (!tamilNameColumn) throw new Error('The Tamil product-name column is missing');
+  if (!String(tamilNameColumn.Collation || '').toLowerCase().startsWith('utf8mb4_')) {
+    await pool.query(
+      'ALTER TABLE product_names MODIFY COLUMN name_tamil VARCHAR(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL'
+    );
+  }
 }
 
 async function listProductNames(userId) {

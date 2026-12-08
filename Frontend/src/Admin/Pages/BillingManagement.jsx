@@ -118,6 +118,62 @@ function getEmptyManualProduct(metalRates) {
   };
 }
 
+function buildManualBillProduct(productToAdd, savedProductNames) {
+  const quantity = Number(productToAdd.quantity);
+  const productName = String(productToAdd.product_name || "").trim();
+  const savedName = savedProductNames.find(
+    (item) => item.name_english.toLocaleLowerCase() === productName.toLocaleLowerCase()
+  );
+  const grossWeight = Number(productToAdd.gross_weight);
+  const stoneWeight = Number(productToAdd.stone_weight || 0);
+  const rate = Number(productToAdd.rate_per_gram);
+  const makingCharge = Number(productToAdd.making_charge);
+  const wastage = Number(productToAdd.wastage);
+  if (!productName) return { error: "Enter a product name or choose a saved name." };
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 10000) {
+    return { error: "Enter a valid product quantity between 1 and 10000." };
+  }
+  if (!productToAdd.metal_type || !productToAdd.purity) {
+    return { error: "Choose a metal and purity." };
+  }
+  if (!Number.isFinite(grossWeight) || grossWeight <= 0
+    || !Number.isFinite(stoneWeight) || stoneWeight < 0 || stoneWeight > grossWeight) {
+    return { error: "Enter valid gross and stone weights; stone weight cannot exceed gross weight." };
+  }
+  if (!Number.isFinite(rate) || rate <= 0) return { error: "Enter a valid rate per gram." };
+  if (!Number.isFinite(makingCharge) || makingCharge < 0
+    || (productToAdd.making_charge_type === "Percentage" && makingCharge > 100)) {
+    return { error: "Enter a valid making charge." };
+  }
+  if (!Number.isFinite(wastage) || wastage < 0
+    || (productToAdd.wastage_type === "Percentage" && wastage > 100)) {
+    return { error: "Enter a valid wastage charge." };
+  }
+  const estimate = calculateManualProductPrice(productToAdd);
+  if (!Number.isFinite(estimate.total) || estimate.total <= 0) {
+    return { error: "The item estimate must be greater than zero." };
+  }
+  return {
+    product: {
+      ...productToAdd,
+      product_id: "",
+      product_name: savedName?.name_english || productName,
+      product_name_tamil: savedName?.name_tamil || "",
+      category: "Manual",
+      gross_weight: grossWeight,
+      stone_weight: stoneWeight,
+      net_gold_weight: estimate.netWeight,
+      making_charge: makingCharge,
+      making_charge_amount: estimate.makingChargeAmount,
+      wastage,
+      wastage_amount: estimate.wastageAmount,
+      rate_per_gram: rate,
+      quantity,
+      price: estimate.total
+    }
+  };
+}
+
 function decodeArray(value) {
   if (Array.isArray(value)) return value;
   if (typeof value !== "string") return [];
@@ -785,7 +841,6 @@ function ManualProductFields({
   const availableMetals = [...new Set(metalRates.map((rate) => rate.metal_type))];
   if (!availableMetals.includes(product.metal_type)) availableMetals.unshift(product.metal_type || "Gold");
   const estimate = calculateManualProductPrice(product);
-  const hasSavedName = productNames.some((name) => name.name_english === product.product_name);
   const weightIsValid = Number(product.gross_weight) > 0
     && Number(product.stone_weight || 0) >= 0
     && Number(product.stone_weight || 0) <= Number(product.gross_weight);
@@ -795,20 +850,24 @@ function ManualProductFields({
       <div className="grid gap-3 md:grid-cols-2">
         <label className={labelClass}>
           Product Name<span className="ml-1 text-rose-500">*</span>
-          <CustomSelect
+          <input
             className={inputClass}
+            type="text"
+            list="billing-manual-product-names"
             value={product.product_name}
             onChange={(event) => onProductNameSelect(event.target.value)}
             required
-          >
-            <option value="">Select a saved product name</option>
+            maxLength={150}
+            placeholder="Type a product name or choose a saved name"
+            autoComplete="off"
+          />
+          <datalist id="billing-manual-product-names">
             {productNames.map((name) => (
-              <option key={name.id} value={name.name_english}>{name.name_english} · {name.name_tamil}</option>
+              <option key={name.id} value={name.name_english} label={name.name_tamil} />
             ))}
-          </CustomSelect>
+          </datalist>
           {productNamesLoading && <span className="mt-1 block font-normal text-slate-500">Loading saved product names...</span>}
-          {!productNamesLoading && !productNames.length && <span className="mt-1 block font-normal text-amber-700">Add active names in Products → Product Names first.</span>}
-          {product.product_name && !hasSavedName && <span className="mt-1 block font-normal text-amber-700">This saved name is inactive. Choose an active name to add a new item.</span>}
+          {!productNamesLoading && <span className="mt-1 block font-normal text-slate-500">Choose a saved name to fill its Tamil translation, or enter a new name directly.</span>}
         </label>
         <label className={labelClass}>
           Metal<span className="ml-1 text-rose-500">*</span>
@@ -911,6 +970,16 @@ export default function BillingManagement() {
     [currentGoldRates]
   );
   const getProductWithCatalogDetails = (product) => {
+    const savedProductName = savedProductNames.find(
+      (item) => String(item.name_english || "").trim().toLocaleLowerCase()
+        === String(product.product_name || "").trim().toLocaleLowerCase()
+    );
+    const storedTamilName = String(product.product_name_tamil || product.name_tamil || "").trim();
+    const savedTamilName = String(savedProductName?.name_tamil || "").trim();
+    const tamilName = (!storedTamilName || /^[?\uFFFD\s]+$/.test(storedTamilName))
+      && savedTamilName && !/^[?\uFFFD\s]+$/.test(savedTamilName)
+      ? savedTamilName
+      : storedTamilName;
     const catalogProduct = catalogProductDetails.find(
       (item) => String(item.id) === String(product.product_id)
     );
@@ -919,6 +988,7 @@ export default function BillingManagement() {
     const catalogRate = Number(catalogProduct?.gold_rate_per_gram);
     return resolveProductDetails({
       ...product,
+      product_name_tamil: tamilName,
       images: product.images ?? catalogProduct?.images,
       metal_type: product.metal_type || catalogProduct?.metal_type,
       gross_weight: product.gross_weight ?? catalogProduct?.gross_weight,
@@ -1322,6 +1392,7 @@ export default function BillingManagement() {
             .description { width: 48%; }
             .description strong { font-size: 8px; }
             .description small { color: #536c82; font-size: 7px; line-height: 1.45; }
+            .description [lang="ta"] { font-family: "Nirmala UI", "Latha", "Noto Sans Tamil", "Arial Unicode MS", sans-serif; }
             .rate, .amount { text-align: right; white-space: nowrap; }
             .exchange { color: #c62828; font-weight: 700; }
             .summary { display: grid; grid-template-columns: 30mm minmax(0, 1fr); gap: 4mm; align-items: center; margin-top: 3mm; }
@@ -1650,10 +1721,13 @@ export default function BillingManagement() {
   };
 
   const selectManualProductName = (productName) => {
-    const savedName = savedProductNames.find((item) => item.name_english === productName);
+    const normalizedName = String(productName || "").trim();
+    const savedName = savedProductNames.find(
+      (item) => item.name_english.toLocaleLowerCase() === normalizedName.toLocaleLowerCase()
+    );
     setProductToAdd((product) => ({
       ...product,
-      product_name: savedName?.name_english || "",
+      product_name: savedName?.name_english || productName,
       product_name_tamil: savedName?.name_tamil || "",
       category: "Manual"
     }));
@@ -1691,66 +1765,12 @@ export default function BillingManagement() {
       }
       setProducts((rows) => [...rows, productToAdd]);
     } else {
-      const quantity = Number(productToAdd.quantity);
-      const savedName = savedProductNames.find((item) => item.name_english === productToAdd.product_name);
-      const grossWeight = Number(productToAdd.gross_weight);
-      const stoneWeight = Number(productToAdd.stone_weight || 0);
-      const rate = Number(productToAdd.rate_per_gram);
-      const makingCharge = Number(productToAdd.making_charge);
-      const wastage = Number(productToAdd.wastage);
-      if (!savedName) {
-        toast.error("Choose an active saved product name.");
+      const { product, error } = buildManualBillProduct(productToAdd, savedProductNames);
+      if (error) {
+        toast.error(error);
         return;
       }
-      if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 10000) {
-        toast.error("Enter a valid product quantity between 1 and 10000.");
-        return;
-      }
-      if (!productToAdd.metal_type || !productToAdd.purity) {
-        toast.error("Choose a metal and purity.");
-        return;
-      }
-      if (!Number.isFinite(grossWeight) || grossWeight <= 0
-        || !Number.isFinite(stoneWeight) || stoneWeight < 0 || stoneWeight > grossWeight) {
-        toast.error("Enter valid gross and stone weights; stone weight cannot exceed gross weight.");
-        return;
-      }
-      if (!Number.isFinite(rate) || rate <= 0) {
-        toast.error("Enter a valid rate per gram.");
-        return;
-      }
-      if (!Number.isFinite(makingCharge) || makingCharge < 0
-        || (productToAdd.making_charge_type === "Percentage" && makingCharge > 100)) {
-        toast.error("Enter a valid making charge.");
-        return;
-      }
-      if (!Number.isFinite(wastage) || wastage < 0
-        || (productToAdd.wastage_type === "Percentage" && wastage > 100)) {
-        toast.error("Enter a valid wastage charge.");
-        return;
-      }
-      const estimate = calculateManualProductPrice(productToAdd);
-      if (!Number.isFinite(estimate.total) || estimate.total <= 0) {
-        toast.error("The item estimate must be greater than zero.");
-        return;
-      }
-      setProducts((rows) => [...rows, {
-        ...productToAdd,
-        product_id: "",
-        product_name: savedName.name_english,
-        product_name_tamil: savedName.name_tamil,
-        category: "Manual",
-        gross_weight: grossWeight,
-        stone_weight: stoneWeight,
-        net_gold_weight: estimate.netWeight,
-        making_charge: makingCharge,
-        making_charge_amount: estimate.makingChargeAmount,
-        wastage: wastage,
-        wastage_amount: estimate.wastageAmount,
-        rate_per_gram: rate,
-        quantity,
-        price: estimate.total
-      }]);
+      setProducts((rows) => [...rows, product]);
     }
     setProductToAdd(productEntryMode === "manual"
       ? getEmptyManualProduct(metalRates)
@@ -1759,11 +1779,55 @@ export default function BillingManagement() {
 
   const saveBill = async (event) => {
     event.preventDefault();
-    if (products.length === 0) {
-      toast.error("Add at least one product.");
-      return;
+    let productsToSave = products;
+    if (productsToSave.length === 0) {
+      if (productEntryMode === "catalog" && productToAdd.product_id) {
+        productsToSave = [productToAdd];
+      } else if (productEntryMode === "manual" && productToAdd.product_name) {
+        const { product, error } = buildManualBillProduct(productToAdd, savedProductNames);
+        if (error) {
+          toast.error(error);
+          return;
+        }
+        productsToSave = [product];
+      }
+      if (productsToSave.length === 0) {
+        toast.error("Choose a product, complete its details, and add it to the bill before saving.");
+        return;
+      }
+      setProducts(productsToSave);
     }
-    if (products.some((product) => !product.product_id && (
+
+    const subtotalForBill = productsToSave.reduce(
+      (sum, product) => sum + (Number(product.price) || 0) * (Number(product.quantity) || 1),
+      0
+    );
+    const validDiscountForBill = Number.isFinite(discountAmount)
+      && discountAmount >= 0
+      && discountAmount <= subtotalForBill
+      && discountAmount + exchangeCredit <= subtotalForBill;
+    const taxableSubtotalForBill = Math.max(0, subtotalForBill - discountAmount - exchangeCredit);
+    const gstForBill = validGst && validDiscountForBill && gstRate > 0
+      ? taxMode === "Tax Inclusive"
+        ? Math.round((taxableSubtotalForBill * gstRate / (100 + gstRate)) * 100) / 100
+        : Math.round(taxableSubtotalForBill * gstRate) / 100
+      : 0;
+    const totalForBill = roundCurrencyAmount(taxMode === "Tax Inclusive"
+      ? taxableSubtotalForBill
+      : Math.round((taxableSubtotalForBill + gstForBill) * 100) / 100);
+    const advanceAmount = tackOrderSourceId ? Number(tackOrderAdvanceAmount) || 0 : 0;
+    const validAdvanceAmountForBill = Number.isFinite(advanceAmount)
+      && advanceAmount >= 0
+      && advanceAmount <= totalForBill;
+    const maxCashCollectedForBill = Math.max(0, totalForBill - advanceAmount);
+    const cashCollected = Number(cashCollectedManuallyEdited
+      ? cashCollectedAmount
+      : String(maxCashCollectedForBill));
+    const validCashCollectedForBill = Number.isFinite(cashCollected)
+      && cashCollected >= 0
+      && cashCollected <= maxCashCollectedForBill;
+
+    if (productsToSave.some((product) => !product.product_id && (
       !String(product.product_name || "").trim()
       || !String(product.category || "").trim()
       || !Number.isSafeInteger(Number(product.quantity)) || Number(product.quantity) < 1
@@ -1797,25 +1861,25 @@ export default function BillingManagement() {
       toast.error("Enter a valid rate for each exchange item.");
       return;
     }
-    if (exchangeCredit > subtotal) {
+    if (exchangeCredit > subtotalForBill) {
       toast.error("Exchange amount cannot exceed the purchased products subtotal.");
       return;
     }
-    const advanceAmount = tackOrderSourceId ? Number(tackOrderAdvanceAmount) || 0 : 0;
-    const cashCollected = parsedCashCollected;
-    if (!Number.isFinite(cashCollected) || cashCollected < 0) {
-      toast.error("Enter a valid non-negative cash collected amount.");
+    if (!validCashCollectedForBill) {
+      toast.error(Number.isFinite(cashCollected) && cashCollected >= 0
+        ? "Cash collected cannot exceed the remaining bill balance."
+        : "Enter a valid non-negative cash collected amount.");
       return;
     }
-    if (!validAdvanceAmount) {
+    if (!validAdvanceAmountForBill) {
       toast.error("Take order advance cannot exceed the bill total.");
       return;
     }
-    if (advanceAmount + cashCollected > total) {
+    if (advanceAmount + cashCollected > totalForBill) {
       toast.error("Take order advance and cash collected cannot exceed the bill total.");
       return;
     }
-    if (!validDiscount) {
+    if (!validDiscountForBill) {
       toast.error("Discount and exchange credit cannot exceed the purchased products subtotal.");
       return;
     }
@@ -1851,7 +1915,7 @@ export default function BillingManagement() {
           delete billingCustomer.previous_due_lookup_failed;
           return billingCustomer;
         }),
-        products: products.map((product) => product.product_id
+        products: productsToSave.map((product) => product.product_id
           ? {
             product_id: Number(product.product_id),
             quantity: Number(product.quantity) || 1
@@ -2686,7 +2750,7 @@ export default function BillingManagement() {
           </div>
           <footer className="flex flex-col-reverse items-stretch justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:px-5">
             <p className="text-center text-xs text-slate-500 sm:text-left">Please review customer, item, tax, and payment details before saving.</p>
-            <button type="submit" disabled={saving || !validGst || !validDiscount || !validAdvanceAmount || !validCashCollected || (paymentType === "EXCHANGE_GOLD" && exchangeCredit > subtotal)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00695C] to-[#008577] px-6 py-3 text-sm font-extrabold text-white shadow-sm transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"><FiSave />{saving ? (editingBillId ? "Updating Bill..." : "Saving Bill...") : (editingBillId ? "Update Bill" : "Save Bill")}</button>
+            <button type="submit" disabled={saving || (products.length > 0 && (!validGst || !validDiscount || !validAdvanceAmount || !validCashCollected || (paymentType === "EXCHANGE_GOLD" && exchangeCredit > subtotal)))} className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00695C] to-[#008577] px-6 py-3 text-sm font-extrabold text-white shadow-sm transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"><FiSave />{saving ? (editingBillId ? "Updating Bill..." : "Saving Bill...") : (editingBillId ? "Update Bill" : "Save Bill")}</button>
           </footer>
         </form>
       )}

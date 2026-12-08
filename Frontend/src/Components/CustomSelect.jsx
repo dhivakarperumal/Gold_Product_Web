@@ -31,6 +31,7 @@ const getOptions = (children, groupLabel = null, groupDisabled = false) => {
             value: String(child.props.value ?? getTextContent(label)),
             label,
             text: getTextContent(label),
+            lang: child.props.lang,
             disabled: Boolean(child.props.disabled || groupDisabled),
             group: groupLabel,
         });
@@ -188,7 +189,7 @@ const CustomSelect = ({
                 } ${className}`}
                 style={{ ...style, paddingRight: style?.paddingRight ?? "2.5rem" }}
             >
-                <span className="block truncate">{selectedOption?.label ?? ""}</span>
+                <span className="block truncate" lang={selectedOption?.lang}>{selectedOption?.label ?? ""}</span>
                 <svg
                     aria-hidden="true"
                     viewBox="0 0 20 20"
@@ -266,7 +267,7 @@ const CustomSelect = ({
                                                 : "cursor-pointer text-slate-700 hover:bg-slate-50"
                                 }`}
                             >
-                                <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                                <span className="min-w-0 flex-1 truncate" lang={option.lang}>{option.label}</span>
                                 {option.value === selectedValue && (
                                     <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className={`ml-2 h-4 w-4 shrink-0 ${darkVariant ? "text-amber-300" : "text-emerald-700"}`}>
                                         <path d="m4.5 10 3.5 3.5 7.5-7.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />

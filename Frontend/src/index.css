@@ -41,6 +41,10 @@
 }
 
 @layer base {
+  :lang(ta) {
+    font-family: "Nirmala UI", "Latha", "Noto Sans Tamil", "Arial Unicode MS", sans-serif;
+  }
+
   button:not(:disabled),
   a[href],
   input[type="checkbox"]:not(:disabled),

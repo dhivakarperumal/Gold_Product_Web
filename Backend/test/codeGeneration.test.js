@@ -24,6 +24,7 @@ test('defaults all record types to shop-prefixed codes with three digit sequence
 });
 
 test('formats invoice numbers with the shop prefix, date, and three-digit sequence', () => {
+  assert.equal(formatInvoiceNumber('Sri Gold Shop', new Date(2026, 11, 8), 1), 'SR-20261208-001');
   assert.equal(formatInvoiceNumber('M.S. Jewellers', new Date(2026, 11, 8), 11), 'MS-20261208-011');
 });
 
