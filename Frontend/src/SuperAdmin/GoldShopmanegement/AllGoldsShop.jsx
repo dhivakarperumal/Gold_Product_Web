@@ -1096,17 +1096,6 @@ export default function AllGoldsShop() {
             </section>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Transaction / reference ID <span className="font-normal normal-case text-slate-400">(optional)</span>
-                <input
-                  autoFocus
-                  maxLength={120}
-                  value={paymentForm.transactionId}
-                  onChange={(event) => setPaymentForm((current) => ({ ...current, transactionId: event.target.value }))}
-                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm normal-case"
-                  placeholder="Optional: enter bank, UPI, or receipt reference"
-                />
-              </label>
-              <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
                 Payment method
                 <CustomSelect
                   required
@@ -1117,6 +1106,17 @@ export default function AllGoldsShop() {
                   <option value="cash">Cash</option>
                   <option value="upi">UPI</option>
                 </CustomSelect>
+              </label>
+              <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Transaction / reference ID <span className="font-normal normal-case text-slate-400">(optional)</span>
+                <input
+                  autoFocus
+                  maxLength={120}
+                  value={paymentForm.transactionId}
+                  onChange={(event) => setPaymentForm((current) => ({ ...current, transactionId: event.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm normal-case"
+                  placeholder="Optional: enter bank, UPI, or receipt reference"
+                />
               </label>
             </div>
           </form>
