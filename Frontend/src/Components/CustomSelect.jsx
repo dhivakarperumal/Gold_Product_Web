@@ -1,4 +1,5 @@
-import { Children, Fragment, isValidElement, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Children, Fragment, isValidElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 const getTextContent = (node) => {
     if (node == null || typeof node === "boolean") return "";
@@ -51,6 +52,7 @@ const CustomSelect = ({
     onInvalid,
     className = "",
     variant = "default",
+    portalMenu = false,
     style,
     name,
     id,
@@ -66,6 +68,7 @@ const CustomSelect = ({
     const darkVariant = variant === "dark";
     const wrapperRef = useRef(null);
     const triggerRef = useRef(null);
+    const listboxRef = useRef(null);
     const options = useMemo(() => getOptions(children), [children]);
     const [uncontrolledValue, setUncontrolledValue] = useState(() => (
         defaultValue == null ? options[0]?.value ?? "" : String(defaultValue)
@@ -84,15 +87,52 @@ const CustomSelect = ({
     const [open, setOpen] = useState(false);
     const [activeIndex, setActiveIndex] = useState(selectedIndex);
     const [invalid, setInvalid] = useState(false);
+    const [portalPosition, setPortalPosition] = useState(null);
 
     useEffect(() => {
         if (!open) return undefined;
         const closeOnOutsidePointer = (event) => {
-            if (!wrapperRef.current?.contains(event.target)) setOpen(false);
+            if (!wrapperRef.current?.contains(event.target) && !listboxRef.current?.contains(event.target)) setOpen(false);
         };
         document.addEventListener("pointerdown", closeOnOutsidePointer);
         return () => document.removeEventListener("pointerdown", closeOnOutsidePointer);
     }, [open]);
+
+    useLayoutEffect(() => {
+        if (!open || !portalMenu) return undefined;
+
+        const updatePortalPosition = () => {
+            const trigger = triggerRef.current;
+            const listbox = listboxRef.current;
+            if (!trigger || !listbox) return;
+
+            const rect = trigger.getBoundingClientRect();
+            const gap = 6;
+            const viewportPadding = 8;
+            const availableBelow = Math.max(0, window.innerHeight - rect.bottom - gap - viewportPadding);
+            const availableAbove = Math.max(0, rect.top - gap - viewportPadding);
+            const desiredHeight = Math.min(listbox.scrollHeight, 256);
+            const openAbove = availableBelow < desiredHeight && availableAbove > availableBelow;
+            const maxHeight = Math.min(256, openAbove ? availableAbove : availableBelow);
+            const menuHeight = Math.min(listbox.scrollHeight, maxHeight);
+            const width = Math.min(rect.width, window.innerWidth - viewportPadding * 2);
+
+            setPortalPosition({
+                top: openAbove ? Math.max(viewportPadding, rect.top - gap - menuHeight) : rect.bottom + gap,
+                left: Math.max(viewportPadding, Math.min(rect.left, window.innerWidth - width - viewportPadding)),
+                width,
+                maxHeight,
+            });
+        };
+
+        updatePortalPosition();
+        window.addEventListener("resize", updatePortalPosition);
+        window.addEventListener("scroll", updatePortalPosition, true);
+        return () => {
+            window.removeEventListener("resize", updatePortalPosition);
+            window.removeEventListener("scroll", updatePortalPosition, true);
+        };
+    }, [open, portalMenu, options.length]);
 
     const firstEnabledIndex = enabledIndexes[0] ?? -1;
     const lastEnabledIndex = enabledIndexes[enabledIndexes.length - 1] ?? -1;
@@ -219,17 +259,20 @@ const CustomSelect = ({
             >
                 {children}
             </select>
-            {open && (
-                <div
+            {open && (() => {
+                const listbox = (
+                    <div
+                    ref={listboxRef}
                     id={listboxId}
                     role="listbox"
                     aria-label={buttonProps["aria-label"] || buttonProps.title}
                     aria-labelledby={buttonProps["aria-label"] || buttonProps.title ? undefined : selectId}
-                    className={`absolute inset-x-0 top-[calc(100%+0.375rem)] z-[130] max-h-64 overflow-y-auto rounded-xl border p-1.5 shadow-[0_16px_40px_rgba(15,23,42,0.2)] ring-1 ${
+                    className={`${portalMenu ? "fixed" : "absolute inset-x-0 top-[calc(100%+0.375rem)]"} z-[130] max-h-64 overflow-y-auto rounded-xl border p-1.5 shadow-[0_16px_40px_rgba(15,23,42,0.2)] ring-1 ${
                         darkVariant
                             ? "border-white/15 bg-[#0b3d37] ring-white/10"
                             : "border-emerald-100 bg-white ring-black/5"
                     }`}
+                    style={portalMenu ? (portalPosition || { visibility: "hidden" }) : undefined}
                 >
                     {options.map((option, index) => (
                         <div key={`${option.value}-${index}`}>
@@ -276,8 +319,12 @@ const CustomSelect = ({
                         </div>
                     ))}
                     {options.length === 0 && <div className="px-3 py-2 text-sm text-slate-400">No options available</div>}
-                </div>
-            )}
+                    </div>
+                );
+                return portalMenu && typeof document !== "undefined"
+                    ? createPortal(listbox, document.body)
+                    : listbox;
+            })()}
         </div>
     );
 };
