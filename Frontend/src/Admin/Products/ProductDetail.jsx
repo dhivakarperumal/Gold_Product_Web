@@ -380,10 +380,7 @@ function ProductDetail() {
               <FiTrash2 /> {deleting ? "Deleting..." : "Delete"}
             </button>
           </div>
-          <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <Link to={`/product/${id}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-[#07564B]">
-              <FiExternalLink /> View on Website
-            </Link>
+          <div className="mt-2.5 grid grid-cols-1 gap-2.5">
             <button type="button" onClick={handleShare} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-[#07564B]">
               <FiShare2 /> Share Product
             </button>
