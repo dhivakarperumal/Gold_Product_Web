@@ -1099,6 +1099,7 @@ export default function AllGoldsShop() {
                 Payment method
                 <CustomSelect
                   required
+                  portalMenu
                   value={paymentForm.paymentMethod}
                   onChange={(event) => setPaymentForm((current) => ({ ...current, paymentMethod: event.target.value }))}
                   className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm normal-case"
