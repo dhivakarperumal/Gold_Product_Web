@@ -282,6 +282,7 @@ export default function CreateLoan() {
   const goldImageCameraInput = useRef(null);
   const selectedGoldImagePreview = useRef("");
   const loanRequestKey = useRef(null);
+  const createLoanIntent = useRef(false);
   const { current: activeRateSet, loading: ratesLoading, error: ratesError } = useGoldRates();
 
   const applyCustomerSelection = (selectedCustomer, loans, allowExistingLoan = false) => {
@@ -657,6 +658,13 @@ export default function CreateLoan() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (!createLoanIntent.current) {
+      if (activeLoanTab !== LOAN_FORM_TABS.length - 1 && validateActiveLoanTab()) {
+        setActiveLoanTab((current) => current + 1);
+      }
+      return;
+    }
+    createLoanIntent.current = false;
     if (activeLoanTab !== LOAN_FORM_TABS.length - 1) {
       if (validateActiveLoanTab()) setActiveLoanTab((current) => current + 1);
       return;
@@ -1435,7 +1443,7 @@ export default function CreateLoan() {
               {activeLoanTab === LOAN_FORM_TABS.length - 2 ? "Preview Loan" : "Continue"} <FiArrowLeft className="rotate-180" />
             </button>
           ) : (
-            <button type="submit" disabled={saving || compressingGoldImage || loadingCustomer} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20 disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" onClick={() => { createLoanIntent.current = true; }} disabled={saving || compressingGoldImage || loadingCustomer} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20 disabled:cursor-not-allowed disabled:opacity-50">
               <FiCheck /> {saving ? (loanRecord ? "Updating Loan..." : "Creating Loan...") : (loanRecord ? "Update Loan" : "Create Loan")}
             </button>
           )}
