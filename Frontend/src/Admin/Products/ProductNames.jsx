@@ -13,6 +13,15 @@ const PRODUCT_NAME_COLUMNS = [
   { header: "Status", key: "status", width: 16 }
 ];
 
+function isCorruptedTamilName(value) {
+  const name = String(value || "").trim();
+  return !name || /^[?\uFFFD\s]+$/.test(name);
+}
+
+function normalizeTamilName(value) {
+  return String(value || "").trim().normalize("NFC");
+}
+
 async function createProductNamesWorkbook(productNames = []) {
   const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
@@ -113,46 +122,89 @@ export default function ProductNames() {
     setImporting(true);
     try {
       const parsedNames = await parseProductNamesWorkbook(file);
-      const seenNames = new Set(productNames.map((item) => item.name_english.toLocaleLowerCase()));
+      const savedNamesByEnglish = new Map(
+        productNames.map((item) => [item.name_english.toLocaleLowerCase(), item])
+      );
+      const savedNamesByTamil = new Map(
+        productNames.map((item) => [normalizeTamilName(item.name_tamil), item])
+      );
+      const seenEnglishNames = new Set();
+      const seenTamilNames = new Set();
       const uniqueNames = [];
+      const namesToRepair = [];
       let skippedDuplicates = 0;
       for (const item of parsedNames) {
-        const key = item.name_english.toLocaleLowerCase();
-        if (seenNames.has(key)) {
+        const englishKey = item.name_english.toLocaleLowerCase();
+        const tamilKey = normalizeTamilName(item.name_tamil);
+        if (seenEnglishNames.has(englishKey) || seenTamilNames.has(tamilKey)) {
           skippedDuplicates += 1;
           continue;
         }
-        seenNames.add(key);
-        uniqueNames.push(item);
+        seenEnglishNames.add(englishKey);
+        seenTamilNames.add(tamilKey);
+        const savedName = savedNamesByEnglish.get(englishKey);
+        const savedTamilName = savedNamesByTamil.get(tamilKey);
+        if (savedTamilName && savedTamilName.id !== savedName?.id) {
+          skippedDuplicates += 1;
+          continue;
+        }
+        if (!savedName) {
+          uniqueNames.push(item);
+        } else if (
+          isCorruptedTamilName(savedName.name_tamil)
+          && !isCorruptedTamilName(item.name_tamil)
+        ) {
+          namesToRepair.push({ ...item, id: savedName.id, status: savedName.status });
+        } else {
+          skippedDuplicates += 1;
+        }
       }
+      const operations = [
+        ...uniqueNames.map((item) => ({ type: "create", item })),
+        ...namesToRepair.map((item) => ({ type: "repair", item }))
+      ];
       const results = [];
-      for (let offset = 0; offset < uniqueNames.length; offset += 10) {
-        const batch = uniqueNames.slice(offset, offset + 10);
-        results.push(...await Promise.allSettled(batch.map((item) => api.post("/product-names", item))));
+      for (let offset = 0; offset < operations.length; offset += 10) {
+        const batch = operations.slice(offset, offset + 10);
+        results.push(...await Promise.allSettled(batch.map(({ type, item }) => (
+          type === "repair"
+            ? api.put(`/product-names/${item.id}`, {
+              name_english: item.name_english,
+              name_tamil: item.name_tamil,
+              status: item.status
+            })
+            : api.post("/product-names", item)
+        ))));
       }
       const addedNames = [];
+      const repairedNames = [];
       let serverDuplicates = 0;
       const failures = [];
       results.forEach((result, index) => {
         if (result.status === "fulfilled") {
-          addedNames.push(result.value.data);
+          if (operations[index].type === "repair") repairedNames.push(result.value.data);
+          else addedNames.push(result.value.data);
           return;
         }
         if (result.reason?.response?.status === 409) {
           serverDuplicates += 1;
           return;
         }
-        failures.push({ name: uniqueNames[index].name_english, error: result.reason });
+        failures.push({ name: operations[index].item.name_english, error: result.reason });
       });
-      if (addedNames.length) {
-        setProductNames((items) => [...items, ...addedNames].sort((a, b) => a.name_english.localeCompare(b.name_english)));
+      if (addedNames.length || repairedNames.length) {
+        const repairedById = new Map(repairedNames.map((item) => [item.id, item]));
+        setProductNames((items) => [
+          ...items.map((item) => repairedById.get(item.id) || item),
+          ...addedNames
+        ].sort((a, b) => a.name_english.localeCompare(b.name_english)));
       }
       skippedDuplicates += serverDuplicates;
       if (failures.length) {
         failures.forEach(({ name, error }) => console.error(`Failed to import product name "${name}":`, error));
-        toast.error(`${addedNames.length} imported, ${skippedDuplicates} duplicate(s) skipped, ${failures.length} failed. Check the console for failed names.`);
+        toast.error(`${addedNames.length} imported, ${repairedNames.length} Tamil name(s) repaired, ${skippedDuplicates} duplicate(s) skipped, ${failures.length} failed. Check the console for failed names.`);
       } else {
-        toast.success(`${addedNames.length} imported; ${skippedDuplicates} duplicate(s) skipped.`);
+        toast.success(`${addedNames.length} imported, ${repairedNames.length} Tamil name(s) repaired; ${skippedDuplicates} duplicate(s) skipped.`);
       }
     } catch (error) {
       console.error("Failed to import product names:", error);
@@ -279,7 +331,7 @@ export default function ProductNames() {
         <header className="flex flex-col gap-4 border-b border-slate-100 p-5">
           <div>
             <h2 className="text-base font-extrabold text-slate-900">Saved Product Names</h2>
-            <p className="mt-1 text-xs text-slate-500">Inactive names stay on existing bills but are hidden from new selections. Excel imports add names; duplicates are skipped without overwriting.</p>
+            <p className="mt-1 text-xs text-slate-500">Inactive names stay on existing bills but are hidden from new selections. English and Tamil names must each be unique per shop; Excel imports skip duplicates without overwriting.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-sky-50 px-3 py-2 text-xs font-bold text-sky-700">{productNames.length} total</span>

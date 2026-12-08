@@ -41,7 +41,7 @@ async function postProductName(req, res, next) {
     return res.status(201).json(created);
   } catch (createError) {
     if (createError.code === 'ER_DUP_ENTRY') {
-      return res.status(409).json({ message: 'This English product name already exists.' });
+      return res.status(409).json({ message: 'This English or Tamil product name already exists for this shop.' });
     }
     return next(createError);
   }
@@ -63,7 +63,7 @@ async function putProductName(req, res, next) {
     return res.json(updated);
   } catch (updateError) {
     if (updateError.code === 'ER_DUP_ENTRY') {
-      return res.status(409).json({ message: 'This English product name already exists.' });
+      return res.status(409).json({ message: 'This English or Tamil product name already exists for this shop.' });
     }
     return next(updateError);
   }

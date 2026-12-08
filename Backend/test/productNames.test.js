@@ -16,10 +16,20 @@ const {
 test('migrates the Tamil product-name column to utf8mb4', async () => {
   const originalQuery = pool.query;
   const statements = [];
+  let collation = 'latin1_swedish_ci';
   pool.query = async (query) => {
     statements.push(query);
     if (query === 'SHOW FULL COLUMNS FROM product_names') {
-      return [[{ Field: 'name_tamil', Collation: 'latin1_swedish_ci' }], []];
+      return [[{ Field: 'name_tamil', Collation: collation }], []];
+    }
+    if (query === "SHOW INDEX FROM product_names WHERE Key_name = 'uq_product_names_user_tamil'") {
+      return [[], []];
+    }
+    if (query.includes('GROUP BY user_id, name_tamil')) {
+      return [[], []];
+    }
+    if (query.startsWith('ALTER TABLE product_names MODIFY COLUMN name_tamil')) {
+      collation = 'utf8mb4_unicode_ci';
     }
     return [{}, []];
   };
@@ -30,6 +40,10 @@ test('migrates the Tamil product-name column to utf8mb4', async () => {
   }
   assert.match(statements[0], /name_tamil VARCHAR\(150\) CHARACTER SET utf8mb4/);
   assert.ok(statements.some((query) => query.startsWith('ALTER TABLE product_names MODIFY COLUMN name_tamil')));
+  assert.ok(statements.some((query) => query.startsWith(
+    'ALTER TABLE product_names ADD UNIQUE KEY uq_product_names_user_tamil'
+  )));
+  assert.equal(statements.filter((query) => query === 'SHOW FULL COLUMNS FROM product_names').length, 2);
 });
 
 test('validates bilingual product names and supported statuses', () => {
@@ -114,6 +128,26 @@ test('creates a bilingual product name for the authenticated shop', async () => 
     assert.equal(response.statusCode, 201);
     assert.equal(response.body.id, 7);
     assert.equal(callCount, 2);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
+test('reports duplicate English or Tamil names as a conflict', async () => {
+  const originalExecute = pool.execute;
+  pool.execute = async () => {
+    const error = new Error('Duplicate key');
+    error.code = 'ER_DUP_ENTRY';
+    throw error;
+  };
+  const response = createResponseRecorder();
+  try {
+    await postProductName({
+      body: { name_english: 'Ring', name_tamil: 'மோதிரம்' },
+      adminUser: { user_id: 'shop-owner-1' }
+    }, response, assert.fail);
+    assert.equal(response.statusCode, 409);
+    assert.match(response.body.message, /English or Tamil/);
   } finally {
     pool.execute = originalExecute;
   }

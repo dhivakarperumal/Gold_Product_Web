@@ -826,6 +826,7 @@ function ManualProductFields({
   productNames,
   productNamesLoading,
   metalRates,
+  requiredFields,
   onChange,
   onProductNameSelect,
   onMetalSelect,
@@ -849,14 +850,14 @@ function ManualProductFields({
     <div className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2">
         <label className={labelClass}>
-          Product Name<span className="ml-1 text-rose-500">*</span>
+          Product Name{requiredFields && <span className="ml-1 text-rose-500">*</span>}
           <input
             className={inputClass}
             type="text"
             list="billing-manual-product-names"
             value={product.product_name}
             onChange={(event) => onProductNameSelect(event.target.value)}
-            required
+            required={requiredFields}
             maxLength={150}
             placeholder="Type a product name or choose a saved name"
             autoComplete="off"
@@ -870,19 +871,19 @@ function ManualProductFields({
           {!productNamesLoading && <span className="mt-1 block font-normal text-slate-500">Choose a saved name to fill its Tamil translation, or enter a new name directly.</span>}
         </label>
         <label className={labelClass}>
-          Metal<span className="ml-1 text-rose-500">*</span>
-          <CustomSelect className={inputClass} value={product.metal_type} onChange={(event) => onMetalSelect(event.target.value)} required>
+          Metal{requiredFields && <span className="ml-1 text-rose-500">*</span>}
+          <CustomSelect className={inputClass} value={product.metal_type} onChange={(event) => onMetalSelect(event.target.value)} required={requiredFields}>
             {availableMetals.map((metal) => <option key={metal} value={metal}>{metal}</option>)}
           </CustomSelect>
         </label>
         <label className={labelClass}>
-          Purity<span className="ml-1 text-rose-500">*</span>
-          <CustomSelect className={inputClass} value={product.purity} onChange={(event) => onPuritySelect(event.target.value)} required>
+          Purity{requiredFields && <span className="ml-1 text-rose-500">*</span>}
+          <CustomSelect className={inputClass} value={product.purity} onChange={(event) => onPuritySelect(event.target.value)} required={requiredFields}>
             <option value="">Select purity</option>
             {purityOptions.map((purity) => <option key={purity} value={purity}>{purity}</option>)}
           </CustomSelect>
         </label>
-        <TextField label="Gross Weight (g)" type="number" value={product.gross_weight} onChange={(value) => onChange("gross_weight", value)} required min="0.001" step="0.001" placeholder="0.000" />
+        <TextField label="Gross Weight (g)" type="number" value={product.gross_weight} onChange={(value) => onChange("gross_weight", value)} required={requiredFields} min={requiredFields ? "0.001" : undefined} step={requiredFields ? "0.001" : "any"} placeholder="0.000" />
         <TextField label="Stone Weight (g)" type="number" value={product.stone_weight} onChange={(value) => onChange("stone_weight", value)} min="0" step="0.001" placeholder="0.000" />
         <TextField label="Net Weight (g)" type="number" value={weightIsValid ? estimate.netWeight.toFixed(3) : ""} onChange={() => {}} readOnly placeholder="Gross weight minus stone weight" />
         <label className={labelClass}>
@@ -892,7 +893,7 @@ function ManualProductFields({
             <option value="Fixed Amount">Fixed Amount (₹)</option>
           </CustomSelect>
         </label>
-        <TextField label={`Making Charge (${product.making_charge_type === "Percentage" ? "%" : "₹"})`} type="number" value={product.making_charge} onChange={(value) => onChange("making_charge", value)} required min="0" max={product.making_charge_type === "Percentage" ? "100" : undefined} step="0.01" placeholder="0" />
+        <TextField label={`Making Charge (${product.making_charge_type === "Percentage" ? "%" : "₹"})`} type="number" value={product.making_charge} onChange={(value) => onChange("making_charge", value)} required={requiredFields} min={requiredFields ? "0" : undefined} max={requiredFields && product.making_charge_type === "Percentage" ? "100" : undefined} step={requiredFields ? "0.01" : "any"} placeholder="0" />
         <label className={labelClass}>
           Wastage Type
           <CustomSelect className={inputClass} value={product.wastage_type} onChange={(event) => onChange("wastage_type", event.target.value)}>
@@ -900,8 +901,8 @@ function ManualProductFields({
             <option value="Fixed Amount">Fixed Amount (₹)</option>
           </CustomSelect>
         </label>
-        <TextField label={`Wastage (${product.wastage_type === "Percentage" ? "%" : "₹"})`} type="number" value={product.wastage} onChange={(value) => onChange("wastage", value)} required min="0" max={product.wastage_type === "Percentage" ? "100" : undefined} step="0.01" placeholder="0" />
-        <TextField label="Rate / Gram (₹)" type="number" value={product.rate_per_gram} onChange={(value) => onChange("rate_per_gram", value)} required min="0.01" step="0.01" placeholder="Enter the selected purity rate" />
+        <TextField label={`Wastage (${product.wastage_type === "Percentage" ? "%" : "₹"})`} type="number" value={product.wastage} onChange={(value) => onChange("wastage", value)} required={requiredFields} min={requiredFields ? "0" : undefined} max={requiredFields && product.wastage_type === "Percentage" ? "100" : undefined} step={requiredFields ? "0.01" : "any"} placeholder="0" />
+        <TextField label="Rate / Gram (₹)" type="number" value={product.rate_per_gram} onChange={(value) => onChange("rate_per_gram", value)} required={requiredFields} min={requiredFields ? "0.01" : undefined} step={requiredFields ? "0.01" : "any"} placeholder="Enter the selected purity rate" />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-50 px-4 py-3">
         <div className="text-sm text-slate-600">
@@ -2468,6 +2469,7 @@ export default function BillingManagement() {
                     productNames={savedProductNames}
                     productNamesLoading={productNamesLoading}
                     metalRates={metalRates}
+                    requiredFields={products.length === 0}
                     onChange={(field, value) => setProductToAdd((item) => ({ ...item, [field]: value }))}
                     onProductNameSelect={selectManualProductName}
                     onMetalSelect={selectManualMetal}
@@ -2500,7 +2502,7 @@ export default function BillingManagement() {
               <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-8 text-center">
                 <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-white text-slate-400 shadow-sm"><FiBox size={21} aria-hidden="true" /></span>
                 <p className="mt-3 text-sm font-bold text-slate-700">Your bill is waiting for products</p>
-                <p className="mt-1 text-xs text-slate-500">{tackOrderSourceId ? "No products were found in the linked Take Order." : "Select a catalog product above to get started."}</p>
+                <p className="mt-1 text-xs text-slate-500">{tackOrderSourceId ? "No products were found in the linked Take Order." : "Add a catalog product or enter an item manually above."}</p>
               </div>
             ) : (
               <div className="w-full overflow-x-auto rounded-lg border border-slate-200">
@@ -2527,7 +2529,7 @@ export default function BillingManagement() {
                       <tr key={`${product.product_id}-${index}`} className="transition-colors hover:bg-emerald-50/40">
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-3">
-                            <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 text-slate-300">
+                            {product.product_id && <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 text-slate-300">
                               <FiImage size={18} aria-hidden="true" />
                               {productImage && (
                                 <img
@@ -2537,7 +2539,7 @@ export default function BillingManagement() {
                                   onError={(event) => { event.currentTarget.style.display = "none"; }}
                                 />
                               )}
-                            </div>
+                            </div>}
                             <span className="text-sm font-medium text-slate-800">
                               {product.product_name}
                               {product.product_name_tamil && <span className="mt-0.5 block text-xs font-normal text-slate-500" lang="ta">{product.product_name_tamil}</span>}
@@ -2882,7 +2884,7 @@ export default function BillingManagement() {
                         <td className="px-3 py-2 text-slate-500">{index + 1}</td>
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-2">
-                            <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-slate-50 text-slate-300">
+                            {product.product_id && <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-slate-50 text-slate-300">
                               <FiImage size={16} aria-hidden="true" />
                               {productImage && (
                                 <img
@@ -2892,7 +2894,7 @@ export default function BillingManagement() {
                                   onError={(event) => { event.currentTarget.style.display = "none"; }}
                                 />
                               )}
-                            </div>
+                            </div>}
                             <span>
                               {product.product_name}
                               {product.product_name_tamil && <span className="mt-0.5 block text-xs text-slate-500" lang="ta">{product.product_name_tamil}</span>}
