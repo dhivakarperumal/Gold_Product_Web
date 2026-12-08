@@ -31,7 +31,7 @@ const {
 } = require('../middleware/loanGoldImageUpload');
 const {
   getLoanGoldReleaseDocumentPath,
-  isValidLoanGoldReleaseDocument,
+  normalizeLoanGoldReleaseDocument,
   removeLoanGoldReleaseDocument
 } = require('../middleware/loanGoldReleaseUpload');
 
@@ -453,7 +453,7 @@ async function postGoldRelease(req, res, next) {
   if (!validId(req.params.id)) return rejectUpload(400, 'Loan ID is invalid');
   if (!req.file) return res.status(400).json({ message: 'Upload the signed gold release document before completing the release' });
   try {
-    if (!isValidLoanGoldReleaseDocument(req.file.path, req.file.mimetype)) {
+    if (!await normalizeLoanGoldReleaseDocument(req.file)) {
       return rejectUpload(400, 'The uploaded file is not a valid PDF, JPG, or PNG document');
     }
   } catch (error) {
