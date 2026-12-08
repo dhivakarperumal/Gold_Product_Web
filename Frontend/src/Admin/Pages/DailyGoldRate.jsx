@@ -121,6 +121,27 @@ function formFromBatch(batch) {
   };
 }
 
+function newRateFormFromBatch(batch) {
+  const form = formFromBatch(batch);
+  const freshForm = blankForm();
+  return {
+    ...form,
+    id: null,
+    expected_updated_at: null,
+    expected_version: null,
+    status: "Draft",
+    created_by: null,
+    created_by_name: "",
+    created_at: null,
+    updated_by: null,
+    updated_by_name: "",
+    updated_at: null,
+    rate_date: freshForm.rate_date,
+    effective_from: freshForm.effective_from,
+    reason: ""
+  };
+}
+
 function TablePagination({ page, pageSize, total, onPageChange }) {
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const currentPage = Math.min(page, pageCount);
@@ -218,6 +239,13 @@ export default function DailyGoldRate() {
     rates: { ...previous.rates, [key]: value }
   }));
 
+  const openNewRateSet = () => {
+    const draft = batches.find((batch) => batch.status === "Draft");
+    setForm(draft ? formFromBatch(draft) : current ? newRateFormFromBatch(current) : blankForm());
+    setReasonOption("");
+    setFormOpen(true);
+  };
+
   const requestBody = () => ({
     ...form,
     making_charge_value: Number(form.making_charge_value),
@@ -237,11 +265,28 @@ export default function DailyGoldRate() {
 
   const handleSave = async (event) => {
     event.preventDefault();
+    if (!form.rate_date || !form.effective_from) {
+      toast.error("Choose a rate date and effective date/time.");
+      return;
+    }
     if (!form.reason.trim()) {
       toast.error("Select or enter a reason for this rate change.");
       return;
     }
-    const missingRate = RATE_FIELDS.find(({ key }) => !form.rates[key] || Number(form.rates[key]) <= 0);
+    const makingChargeValue = Number(form.making_charge_value);
+    if (!form.making_charge_value || !Number.isFinite(makingChargeValue) || makingChargeValue < 0 || makingChargeValue > 10000000) {
+      toast.error("Enter a making charge between 0 and 10000000.");
+      return;
+    }
+    const wastagePercentage = Number(form.wastage_percentage);
+    if (!form.wastage_percentage || !Number.isFinite(wastagePercentage) || wastagePercentage < 0 || wastagePercentage > 100) {
+      toast.error("Enter a wastage percentage between 0 and 100.");
+      return;
+    }
+    const missingRate = RATE_FIELDS.find(({ key }) => {
+      const rate = Number(form.rates[key]);
+      return !form.rates[key] || !Number.isFinite(rate) || rate <= 0;
+    });
     if (missingRate) {
       toast.error(`Enter a valid positive rate for ${missingRate.label}.`);
       return;
@@ -373,10 +418,11 @@ export default function DailyGoldRate() {
             </button>
             <button
               type="button"
-              onClick={() => { setForm(blankForm()); setReasonOption(""); setFormOpen(true); }}
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 to-yellow-400 px-4 py-3 text-sm font-extrabold text-[#3d2c0d] shadow-[0_8px_22px_rgba(245,190,75,0.25)] transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-200 sm:flex-none"
+              disabled={historyLoading}
+              onClick={openNewRateSet}
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 to-yellow-400 px-4 py-3 text-sm font-extrabold text-[#3d2c0d] shadow-[0_8px_22px_rgba(245,190,75,0.25)] transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-200 disabled:cursor-wait disabled:opacity-60 sm:flex-none"
             >
-              <FiPlus aria-hidden="true" /> New Rate Set
+              <FiPlus aria-hidden="true" /> {draftCount ? "Continue Draft" : "New Rate Set"}
             </button>
           </div>
         </div>
@@ -538,12 +584,12 @@ export default function DailyGoldRate() {
       </section>
 
       {formOpen && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setFormOpen(false); }}>
-      <form onSubmit={handleSave} className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/70 bg-white shadow-2xl">
+      <form noValidate onSubmit={handleSave} className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/70 bg-white shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-5 py-5 sm:px-7">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#008577]">{form.id ? "Draft rate set" : "New rate set"}</p>
             <h2 className="mt-1 text-xl font-extrabold text-slate-900">{form.id ? "Update Draft Rates" : "Create Rate Set"}</h2>
-            <p className="mt-1 text-sm text-slate-500">Enter rate details and save as a draft before activation.</p>
+            <p className="mt-1 text-sm text-slate-500">Review the rates and charges, then save and activate this set.</p>
           </div>
           <div className="flex items-center gap-3">
             {form.id && <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800">Draft #{form.id}</span>}
@@ -561,7 +607,7 @@ export default function DailyGoldRate() {
               <label className="text-xs font-bold text-slate-600">Rate Date<input className={inputClassName} type="date" required value={form.rate_date} onChange={(event) => setField("rate_date", event.target.value)} /></label>
               <label className="text-xs font-bold text-slate-600">Effective From<input className={inputClassName} type="datetime-local" required value={form.effective_from} onChange={(event) => setField("effective_from", event.target.value)} /></label>
               <label className="text-xs font-bold text-slate-600">Making Charge Type<CustomSelect className={inputClassName} value={form.making_charge_type} onChange={(event) => setField("making_charge_type", event.target.value)}><option>Percentage</option><option>Fixed Amount</option></CustomSelect></label>
-              <label className="text-xs font-bold text-slate-600">Default Making Charge ({form.making_charge_type === "Percentage" ? "%" : "₹"})<input className={inputClassName} type="number" min="0" step="0.01" required value={form.making_charge_value} onChange={(event) => setField("making_charge_value", event.target.value)} placeholder="0.00" /></label>
+              <label className="text-xs font-bold text-slate-600">Default Making Charge ({form.making_charge_type === "Percentage" ? "%" : "₹"})<input className={inputClassName} type="number" min="0" max="10000000" step="0.01" required value={form.making_charge_value} onChange={(event) => setField("making_charge_value", event.target.value)} placeholder="0.00" /></label>
               <label className="text-xs font-bold text-slate-600">Wastage Percentage<input className={inputClassName} type="number" min="0" max="100" step="0.01" required value={form.wastage_percentage} onChange={(event) => setField("wastage_percentage", event.target.value)} placeholder="0.00" /></label>
             </div>
           </section>
@@ -643,7 +689,7 @@ export default function DailyGoldRate() {
           </div>
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" disabled={saving} onClick={() => setFormOpen(false)} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50">Cancel</button>
-            <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#006B62] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#00564f] disabled:cursor-not-allowed disabled:opacity-50"><FiSave />{saving ? "Saving..." : "Save"}</button>
+            <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#006B62] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#00564f] disabled:cursor-not-allowed disabled:opacity-50"><FiSave />{saving ? "Saving..." : "Save & Activate"}</button>
           </div>
         </div>
       </form>
