@@ -79,6 +79,7 @@ const exchangeItem = (overrides = {}) => ({
   purity: '22K',
   weight: 4,
   wastage_weight: 2,
+  rate_per_unit: 1000,
   credit_amount: 1,
   ...overrides
 });
@@ -136,7 +137,7 @@ test('deducts exchange credit before calculating the entered GST percentage', ()
   assert.equal(result.billing.total_amount, 13390);
 });
 
-test('values exchange credit using active daily rate and rejects wastage above weight', () => {
+test('rejects exchange wastage above the entered weight', () => {
   const invalid = normalizeBilling(billingInput({
     payment_type: 'EXCHANGE_GOLD',
     exchanges: [exchangeItem({ weight: 2, wastage_weight: 3 })]
@@ -155,10 +156,29 @@ test('generates an exchange item name when none is provided', () => {
   assert.equal(result.billing.exchanges[0].product_name, 'Gold 22K exchange item');
 });
 
-test('uses the selected metal purity daily rate for exchange credit', () => {
+test('preserves a selected exchange product name and its Tamil translation', () => {
   const result = normalizeBilling(billingInput({
     payment_type: 'EXCHANGE_GOLD',
-    exchanges: [exchangeItem({ metal_type: 'Silver', purity: '999', weight: 5, wastage_weight: 1 })]
+    exchanges: [exchangeItem({
+      product_name: 'Gold Necklace',
+      product_name_tamil: 'தங்க நெக்லஸ்'
+    })]
+  }), currentRates);
+  assert.equal(result.error, undefined);
+  assert.equal(result.billing.exchanges[0].product_name, 'Gold Necklace');
+  assert.equal(result.billing.exchanges[0].product_name_tamil, 'தங்க நெக்லஸ்');
+});
+
+test('uses the manually entered rate with the selected metal purity unit', () => {
+  const result = normalizeBilling(billingInput({
+    payment_type: 'EXCHANGE_GOLD',
+    exchanges: [exchangeItem({
+      metal_type: 'Silver',
+      purity: '999',
+      weight: 5,
+      wastage_weight: 1,
+      rate_per_unit: 80
+    })]
   }), currentRates);
   assert.equal(result.error, undefined);
   assert.equal(result.billing.exchanges[0].net_weight, 4);
@@ -191,6 +211,14 @@ test('rejects invalid manually entered exchange rates', () => {
     exchanges: [exchangeItem({ rate_per_unit: -1 })]
   }), currentRates);
   assert.match(result.error, /rate/i);
+});
+
+test('requires a manually entered exchange rate even when a daily rate exists', () => {
+  const result = normalizeBilling(billingInput({
+    payment_type: 'EXCHANGE_GOLD',
+    exchanges: [exchangeItem({ rate_per_unit: '' })]
+  }), currentRates);
+  assert.match(result.error, /rate is required/i);
 });
 
 test('calculates GST and bill total from the percentage entered for that bill', () => {

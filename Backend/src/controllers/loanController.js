@@ -128,6 +128,10 @@ function normalizeLoan(body) {
   if (stone.error) return stone;
   const netWeight = Number(gross.value) - Number(stone.value);
   if (netWeight <= 0) return { error: 'Gross weight must be greater than stone weight' };
+  const goldRate = body.gold_rate_per_gram == null || body.gold_rate_per_gram === ''
+    ? { value: null }
+    : parseAmount(body.gold_rate_per_gram, 'Gold rate per gram', { min: 0.01 });
+  if (goldRate.error) return goldRate;
   const fee = parseAmount(body.processing_fee || 0, 'Processing fee');
   if (fee.error) return fee;
   const charges = parseAmount(body.other_charges || 0, 'Other charges');
@@ -181,6 +185,7 @@ function normalizeLoan(body) {
       gross_weight: gross.value,
       stone_weight: stone.value,
       net_gold_weight: netWeight.toFixed(3),
+      gold_rate_per_gram: goldRate.value,
       gold_valuation: '0.00',
       rate_unit: body.rate_unit === 'carat' ? 'carat' : 'gram',
       principal_amount: principal.value,
@@ -602,13 +607,16 @@ async function postLoan(req, res, next) {
       if (cleanupStatus) return res.status(cleanupStatus).json({ message: `No active ${loan.metal_type.toLowerCase()} rate matches this purity. Configure and activate the daily metal rates first.` });
       return;
     }
+    const goldRatePerUnit = loan.gold_rate_per_gram == null
+      ? activeRate.rate_per_gram
+      : Number(loan.gold_rate_per_gram);
     const netGoldWeight = Number(loan.net_gold_weight);
-    const metalValuation = Number(calculateMetalValuation(netGoldWeight, activeRate.rate_per_gram));
+    const metalValuation = Number(calculateMetalValuation(netGoldWeight, goldRatePerUnit));
     const createdLoan = await createLoan({
       ...loan,
       gold_valuation: metalValuation.toFixed(2),
       principal_amount: loanAmountMode === 'auto' ? calculateLoanAmount(metalValuation) : loan.principal_amount,
-      gold_rate_per_gram: activeRate.rate_per_gram,
+      gold_rate_per_gram: goldRatePerUnit,
       rate_unit: activeRate.rate_unit,
       gold_rate_date: activeRateSet.rate_date,
       gold_image_url: req.file ? `/api/loans/gold-images/${req.file.filename}` : null,

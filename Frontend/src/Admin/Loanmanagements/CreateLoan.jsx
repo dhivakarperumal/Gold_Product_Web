@@ -116,6 +116,7 @@ function initialLoan() {
     jewellery_type: "",
     metal_type: "Gold",
     gold_purity: "",
+    gold_rate_per_gram: "",
     gross_weight: "",
     stone_weight: "0",
     gold_valuation: "",
@@ -540,7 +541,7 @@ export default function CreateLoan() {
     && loanRecord?.gold_purity === form.gold_purity;
   const appliedGoldRate = loanRecord && savedPurityUnchanged
     ? (loanRecord.gold_rate_per_gram == null ? null : Number(loanRecord.gold_rate_per_gram))
-    : Number(activeGoldRate?.rate_per_unit ?? activeGoldRate?.rate_per_gram) || null;
+    : Number(form.gold_rate_per_gram) > 0 ? Number(form.gold_rate_per_gram) : null;
   const appliedRateUnit = loanRecord && savedPurityUnchanged
     ? loanRecord.rate_unit || "gram"
     : activeGoldRate?.rate_unit || (form.metal_type === "Diamond" ? "carat" : "gram");
@@ -595,6 +596,15 @@ export default function CreateLoan() {
   const handleChange = (event) => {
     const { name, value } = event.target;
     setForm((current) => {
+      if (name === "gold_purity") {
+        const selectedRate = getRateForPurity(activeRateSet, value, current.metal_type);
+        const rateValue = selectedRate?.rate_per_unit ?? selectedRate?.rate_per_gram;
+        return {
+          ...current,
+          gold_purity: value,
+          gold_rate_per_gram: rateValue == null ? "" : String(rateValue)
+        };
+      }
       if (name === "loan_date") {
         return {
           ...current,
@@ -609,7 +619,7 @@ export default function CreateLoan() {
         };
       }
       return name === "metal_type"
-        ? { ...current, metal_type: value, gold_purity: "" }
+        ? { ...current, metal_type: value, gold_purity: "", gold_rate_per_gram: "" }
         : { ...current, [name]: value };
     });
   };
@@ -1283,7 +1293,25 @@ export default function CreateLoan() {
             <FormField label={`Gross Weight (${weightUnit})`} name="gross_weight" form={form} onChange={handleChange} type="number" min="0.001" step="0.001" required />
             <FormField label={`Stone Weight (${weightUnit})`} name="stone_weight" form={form} onChange={handleChange} type="number" min="0" step="0.001" />
             <label className={labelClass}>Net {form.metal_type} Weight ({weightUnit})<input className={`${fieldClass} bg-slate-50`} value={Math.max(0, Number(form.gross_weight || 0) - Number(form.stone_weight || 0)).toFixed(3)} readOnly placeholder="Calculated from gross and stone weight" /></label>
-            <FormField label={`${form.metal_type} Rate / ${appliedRateUnit === "carat" ? "Carat" : "Gram"} (₹)`} name="gold_rate_per_gram" form={{ gold_rate_per_gram: appliedGoldRate ?? "" }} onChange={() => {}} readOnly help={loanRecord && savedPurityUnchanged && loanRecord.gold_rate_per_gram != null ? `Saved loan rate from ${formatRateDate(loanRecord.gold_rate_date)}; today's changes do not alter it.` : loanRecord && savedPurityUnchanged ? "Legacy loan; its saved valuation is preserved." : ratesLoading ? "Loading today's active rate..." : "Selected by the configured metal purity or quality."} />
+            <FormField
+              label={`${form.metal_type} Rate / ${appliedRateUnit === "carat" ? "Carat" : "Gram"} (₹)`}
+              name="gold_rate_per_gram"
+              form={form}
+              onChange={handleChange}
+              type="number"
+              min="0.01"
+              step="0.01"
+              required={!loanRecord}
+              readOnly={Boolean(loanRecord)}
+              placeholder="Enter rate manually"
+              help={loanRecord
+                ? savedPurityUnchanged && loanRecord.gold_rate_per_gram != null
+                  ? `Saved loan rate from ${formatRateDate(loanRecord.gold_rate_date)}; this snapshot is preserved.`
+                  : "Existing loan rate snapshot is preserved."
+                : ratesLoading
+                  ? "Loading today's active rate..."
+                  : "Auto-filled from the selected purity. You can enter a different rate."}
+            />
             <FormField label={`${form.metal_type} Valuation (₹)`} name="gold_valuation" form={{ gold_valuation: estimatedGoldValuation.toFixed(2) }} onChange={() => {}} readOnly required min="0.01" step="0.01" help={`Eligible net weight (${weightUnit}) × the applied ${appliedRateUnit} rate snapshot; retail charges are excluded.`} />
           </div>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">

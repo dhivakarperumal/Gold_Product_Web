@@ -27,6 +27,35 @@ test('accepts a manually entered loan amount without tying it to the gold valuat
   assert.equal(loan.principal_amount, '4200.0000');
 });
 
+test('normalizes a manually entered collateral rate and rejects invalid rates', () => {
+  const loanDetails = {
+    customer_id: '1',
+    jewellery_type: 'Bangle',
+    gold_purity: '22K',
+    gross_weight: '10',
+    stone_weight: '0',
+    principal_amount: '4200',
+    interest_type: 'simple',
+    interest_rate: '12',
+    interest_frequency: 'monthly',
+    interest_calculation_start_date: '2026-10-17',
+    day_count_convention: 'actual_365',
+    loan_date: '2026-10-17',
+    maturity_date: '2027-10-17',
+    payment_frequency: 'monthly',
+    loan_status: 'Active'
+  };
+  const { loan, error } = normalizeLoan({
+    ...loanDetails,
+    gold_rate_per_gram: '8123.45'
+  });
+
+  assert.equal(error, undefined);
+  assert.equal(loan.gold_rate_per_gram, '8123.4500');
+  assert.match(normalizeLoan({ ...loanDetails, gold_rate_per_gram: '0' }).error, /^Gold rate per gram must be between 0\.01 and/);
+  assert.match(normalizeLoan({ ...loanDetails, gold_rate_per_gram: 'invalid' }).error, /^Gold rate per gram must be between 0\.01 and/);
+});
+
 test('allows calculation and maturity dates before the loan date', () => {
   const { loan, error } = normalizeLoan({
     customer_id: '1',

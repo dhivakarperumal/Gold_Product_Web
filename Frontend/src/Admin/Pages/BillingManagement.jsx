@@ -66,10 +66,10 @@ const EMPTY_MANUAL_PRODUCT = {
   gross_weight: "",
   stone_weight: "0",
   net_gold_weight: null,
-  making_charge_type: "Percentage",
+  making_charge_type: "Fixed Amount",
   making_charge: "0",
   making_charge_amount: 0,
-  wastage_type: "Percentage",
+  wastage_type: "Fixed Amount",
   wastage: "0",
   wastage_amount: 0,
   rate_per_gram: "",
@@ -77,7 +77,7 @@ const EMPTY_MANUAL_PRODUCT = {
   quantity: 1,
   price: ""
 };
-const EMPTY_EXCHANGE = { product_name: "", category: "", category_is_other: false, metal_type: "Gold", purity: "22K", weight: "", wastage_weight: "" };
+const EMPTY_EXCHANGE = { product_name: "", product_name_tamil: "", category: "Exchange", metal_type: "Gold", purity: "22K", weight: "", wastage_weight: "", rate_per_unit: "" };
 const PURITY_LABELS = { "999": "24K", "916": "22K", "833": "20K", "750": "18K", "585": "14K" };
 const inputClass = "mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-[#008577] focus:ring-2 focus:ring-emerald-100";
 const labelClass = "block text-xs font-semibold text-slate-600";
@@ -488,7 +488,7 @@ function getTackOrderPrefill(order) {
   };
 }
 
-function TextField({ label, value, onChange, type = "text", required = false, placeholder = "", min, max, maxLength, step, readOnly = false, onBlur }) {
+function TextField({ label, value, onChange, type = "text", required = false, placeholder = "", min, max, maxLength, step, readOnly = false, onBlur, helperText }) {
   return (
     <label className={labelClass}>
       {label}{required && <span className="ml-1 text-rose-500">*</span>}
@@ -504,8 +504,14 @@ function TextField({ label, value, onChange, type = "text", required = false, pl
         maxLength={maxLength}
         step={step}
         readOnly={readOnly}
+        onFocus={() => {
+          if (type === "number" && !readOnly && String(value ?? "").trim() !== "" && Number(value) === 0) {
+            onChange("");
+          }
+        }}
         onBlur={onBlur}
       />
+      {helperText && <span className="mt-1 block font-normal text-slate-500">{helperText}</span>}
     </label>
   );
 }
@@ -521,7 +527,17 @@ function findItemRate(metalRates, metalType, purity) {
   ));
 }
 
-function ItemFields({ item, onChange, onCategorySelect, onMetalSelect, categories, metalRates, exchange = false }) {
+function ItemFields({
+  item,
+  onChange,
+  onMetalSelect,
+  onProductNameSelect,
+  productNames = [],
+  productNamesLoading = false,
+  productNameListId,
+  metalRates,
+  exchange = false
+}) {
   const selectedMetalRates = exchange
     ? metalRates.filter((rate) => rate.metal_type.toLowerCase() === item.metal_type.toLowerCase())
     : [];
@@ -536,10 +552,7 @@ function ItemFields({ item, onChange, onCategorySelect, onMetalSelect, categorie
   ));
   const weightUnit = selectedMetalRate?.rate_unit === "carat" ? "carat" : "g";
   const rateUnit = selectedMetalRate?.rate_unit || "gram";
-  const dailyRate = Number(selectedMetalRate?.rate_per_unit ?? selectedMetalRate?.rate_per_gram) || 0;
-  const enteredRate = item.rate_per_unit === "" || item.rate_per_unit == null
-    ? dailyRate
-    : Number(item.rate_per_unit) || 0;
+  const enteredRate = Number(item.rate_per_unit) || 0;
   const weight = Math.round((Number(item.weight) || 0) * 1000) / 1000;
   const wastageWeight = Math.round((Number(item.wastage_weight) || 0) * 1000) / 1000;
   const netWeight = Math.round(Math.max(0, weight - wastageWeight) * 1000) / 1000;
@@ -548,38 +561,28 @@ function ItemFields({ item, onChange, onCategorySelect, onMetalSelect, categorie
   return (
     <div className={`grid gap-3 md:grid-cols-2 ${exchange ? "xl:grid-cols-4" : "xl:grid-cols-4"}`}>
       {!exchange && <TextField label="Product Name" value={item.product_name} onChange={(value) => onChange("product_name", value)} required placeholder="Enter product name" />}
-      {exchange ? (
-        <div>
-          <label className={labelClass}>
-            Category<span className="ml-1 text-rose-500">*</span>
-            <CustomSelect
-              className={inputClass}
-              value={item.category_is_other ? "__other__" : item.category}
-              onChange={(event) => {
-                const isOther = event.target.value === "__other__";
-                onCategorySelect(event.target.value, isOther);
-              }}
-              required={!item.category_is_other}
-            >
-              <option value="">Choose category</option>
-              {categories.map((category) => <option key={category.id || category.name} value={category.name}>{category.name}</option>)}
-              <option value="__other__">Other</option>
-            </CustomSelect>
-          </label>
-          {item.category_is_other && (
-            <input
-              className={inputClass}
-              value={item.category}
-              onChange={(event) => onChange("category", event.target.value)}
-              required
-              maxLength={100}
-              placeholder="Enter category"
-              aria-label="Enter other category"
-            />
-          )}
-        </div>
-      ) : (
-        <TextField label="Category" value={item.category} onChange={(value) => onChange("category", value)} required placeholder="e.g. Necklace" />
+      {!exchange && <TextField label="Category" value={item.category} onChange={(value) => onChange("category", value)} required placeholder="e.g. Necklace" />}
+      {exchange && (
+        <label className={labelClass}>
+          Product Name
+          <input
+            className={inputClass}
+            type="text"
+            list={productNameListId}
+            value={item.product_name}
+            onChange={(event) => onProductNameSelect(event.target.value)}
+            maxLength={150}
+            placeholder="Type a product name or choose a saved name"
+            autoComplete="off"
+          />
+          <datalist id={productNameListId}>
+            {productNames.map((name) => (
+              <option key={name.id} value={name.name_english} label={name.name_tamil} />
+            ))}
+          </datalist>
+          {productNamesLoading && <span className="mt-1 block font-normal text-slate-500">Loading saved product names...</span>}
+          {!productNamesLoading && <span className="mt-1 block font-normal text-slate-500">Choose a saved name to fill its Tamil translation, or enter a new name directly.</span>}
+        </label>
       )}
       {exchange && (
         <label className={labelClass}>
@@ -618,7 +621,7 @@ function ItemFields({ item, onChange, onCategorySelect, onMetalSelect, categorie
           <TextField label={`${item.metal_type || "Gold"} Weight (${weightUnit})`} type="number" value={item.weight} onChange={(value) => onChange("weight", value)} required min="0" step="0.001" placeholder="Enter weight" />
           <TextField label={`${item.metal_type || "Gold"} Wastage Weight (${weightUnit})`} type="number" value={item.wastage_weight} onChange={(value) => onChange("wastage_weight", value)} min="0" step="0.001" placeholder="0.000" />
           <TextField label={`Net Weight (${weightUnit})`} type="number" value={weight > 0 ? netWeight.toFixed(3) : ""} onChange={() => {}} readOnly placeholder="Calculated weight" />
-          <TextField label={`Rate (₹ / ${rateUnit})`} type="number" value={item.rate_per_unit === "" || item.rate_per_unit == null ? dailyRate || "" : item.rate_per_unit} onChange={(value) => onChange("rate_per_unit", value)} required min="0.01" step="0.01" placeholder="Enter rate" />
+          <TextField label={`Rate (₹ / ${rateUnit})`} type="number" value={item.rate_per_unit ?? ""} onChange={(value) => onChange("rate_per_unit", value)} required min="0.01" step="0.01" placeholder="Enter rate manually" />
           <TextField label="Exchange Amount (₹)" type="number" value={weight > 0 && enteredRate > 0 ? exchangeAmount.toFixed(2) : ""} onChange={() => {}} readOnly placeholder="Calculated from rate" />
         </>
       ) : (
@@ -902,7 +905,7 @@ function ManualProductFields({
           </CustomSelect>
         </label>
         <TextField label={`Wastage (${product.wastage_type === "Percentage" ? "%" : "₹"})`} type="number" value={product.wastage} onChange={(value) => onChange("wastage", value)} required={requiredFields} min={requiredFields ? "0" : undefined} max={requiredFields && product.wastage_type === "Percentage" ? "100" : undefined} step={requiredFields ? "0.01" : "any"} placeholder="0" />
-        <TextField label="Rate / Gram (₹)" type="number" value={product.rate_per_gram} onChange={(value) => onChange("rate_per_gram", value)} required={requiredFields} min={requiredFields ? "0.01" : undefined} step={requiredFields ? "0.01" : "any"} placeholder="Enter the selected purity rate" />
+        <TextField label="Rate / Gram (₹)" type="number" value={product.rate_per_gram} onChange={(value) => onChange("rate_per_gram", value)} required={requiredFields} min={requiredFields ? "0.01" : undefined} step={requiredFields ? "0.01" : "any"} placeholder="Enter the selected purity rate" helperText="Auto-filled for the selected purity; you can edit this rate." />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-50 px-4 py-3">
         <div className="text-sm text-slate-600">
@@ -926,7 +929,6 @@ export default function BillingManagement() {
   const [dateRange, setDateRange] = useState({ preset: "all", startDate: "", endDate: "" });
   const [loading, setLoading] = useState(true);
   const [billPage, setBillPage] = useState(1);
-  const [categories, setCategories] = useState([]);
   const { current: currentGoldRates } = useGoldRates();
   const [catalogProducts, setCatalogProducts] = useState([]);
   const [catalogProductDetails, setCatalogProductDetails] = useState([]);
@@ -1089,20 +1091,6 @@ export default function BillingManagement() {
       navigate(location.pathname, { replace: true, state: null });
     }
   }, [location.pathname, location.state, navigate]);
-  useEffect(() => {
-    let active = true;
-    api.get("/categories")
-      .then((response) => {
-        if (!Array.isArray(response.data)) throw new Error("The server returned an invalid category list.");
-        if (active) setCategories(response.data.filter((category) => category.status === "Active"));
-      })
-      .catch((error) => {
-        console.error("Failed to load exchange item categories:", error);
-        toast.error(error.response?.data?.message || error.message || "Could not load categories.");
-      });
-    return () => { active = false; };
-  }, []);
-
   const subtotal = useMemo(
     () => products.reduce(
       (sum, product) => sum + (Number(product.price) || 0) * (Number(product.quantity) || 1),
@@ -1113,18 +1101,15 @@ export default function BillingManagement() {
   const exchangeCredit = useMemo(
     () => paymentType === "EXCHANGE_GOLD"
       ? exchanges.reduce((sum, exchange) => {
-        const rate = findItemRate(metalRates, exchange.metal_type, exchange.purity);
         const weight = Math.round((Number(exchange.weight) || 0) * 1000) / 1000;
         const wastageWeight = Math.round((Number(exchange.wastage_weight) || 0) * 1000) / 1000;
         const netWeight = Math.round(Math.max(0, weight - wastageWeight) * 1000) / 1000;
-        const ratePerUnit = exchange.rate_per_unit === "" || exchange.rate_per_unit == null
-          ? Number(rate?.rate_per_unit ?? rate?.rate_per_gram) || 0
-          : Number(exchange.rate_per_unit) || 0;
+        const ratePerUnit = Number(exchange.rate_per_unit) || 0;
         const credit = netWeight * ratePerUnit;
         return sum + (Number.isFinite(credit) ? Math.round(credit * 100) / 100 : 0);
       }, 0)
       : 0,
-    [exchanges, metalRates, paymentType]
+    [exchanges, paymentType]
   );
   const discountAmount = discountInput.trim() === "" ? 0 : Number(discountInput);
   const validDiscount = Number.isFinite(discountAmount)
@@ -1165,9 +1150,11 @@ export default function BillingManagement() {
       exchangeSum + (Number(exchange.credit_amount) || 0)
     ), 0);
   }, 0);
-  const fullPaymentAmount = bills.reduce((sum, bill) => (
-    bill.payment_type === "FULL_PAYMENT" ? sum + (Number(bill.paid_amount) || 0) : sum
-  ), 0);
+  const totalDue = bills.reduce((sum, bill) => {
+    const totalAmount = Number(bill.total_amount) || 0;
+    const paidAmount = Number(bill.paid_amount) || 0;
+    return sum + Math.max(0, Math.round((totalAmount - paidAmount) * 100) / 100);
+  }, 0);
   const visibleBills = useMemo(() => {
     const query = billSearch.trim().toLowerCase();
     return bills.filter((bill) => {
@@ -1272,7 +1259,7 @@ export default function BillingManagement() {
       })),
       ...billExchanges.map((exchange) => ({
         name: exchange.product_name || "Exchange item",
-        tamilName: "",
+        tamilName: exchange.product_name_tamil || "",
         category: exchange.category,
         purity: `${exchange.metal_type || ""} ${exchange.purity || ""}`.trim(),
         makingCharge: "—",
@@ -1536,7 +1523,6 @@ export default function BillingManagement() {
     setExchanges(billExchanges.map((exchange) => ({
       ...EMPTY_EXCHANGE,
       ...exchange,
-      category_is_other: !categories.some((category) => category.name === exchange.category),
       weight: String(exchange.weight ?? ""),
       wastage_weight: String(exchange.wastage_weight ?? ""),
       rate_per_unit: String(exchange.rate_per_unit ?? "")
@@ -1734,6 +1720,18 @@ export default function BillingManagement() {
     }));
   };
 
+  const selectExchangeProductName = (index, productName) => {
+    const normalizedName = String(productName || "").trim();
+    const savedName = savedProductNames.find(
+      (item) => item.name_english.toLocaleLowerCase() === normalizedName.toLocaleLowerCase()
+    );
+    setExchanges((rows) => rows.map((row, rowIndex) => rowIndex === index ? {
+      ...row,
+      product_name: savedName?.name_english || productName,
+      product_name_tamil: savedName?.name_tamil || ""
+    } : row));
+  };
+
   const selectManualMetal = (metalType) => {
     const firstRate = metalRates.find((rate) => rate.metal_type === metalType);
     const firstRateValue = firstRate?.rate_per_unit ?? firstRate?.rate_per_gram;
@@ -1749,7 +1747,10 @@ export default function BillingManagement() {
   };
 
   const selectManualPurity = (purity) => {
-    const rate = findItemRate(metalRates, productToAdd.metal_type, purity);
+    const rate = metalRates.find((item) => (
+      String(item.metal_type).toLowerCase() === String(productToAdd.metal_type).toLowerCase()
+      && String(PURITY_LABELS[item.purity] || item.purity).toLowerCase() === String(purity).toLowerCase()
+    ));
     const rateValue = rate?.rate_per_unit ?? rate?.rate_per_gram;
     setProductToAdd((product) => ({
       ...product,
@@ -1853,10 +1854,7 @@ export default function BillingManagement() {
       return;
     }
     if (paymentType === "EXCHANGE_GOLD" && exchanges.some((exchange) => {
-      const currentRate = findItemRate(metalRates, exchange.metal_type, exchange.purity);
-      const rate = exchange.rate_per_unit === "" || exchange.rate_per_unit == null
-        ? Number(currentRate?.rate_per_unit ?? currentRate?.rate_per_gram)
-        : Number(exchange.rate_per_unit);
+      const rate = Number(exchange.rate_per_unit);
       return !Number.isFinite(rate) || rate <= 0;
     })) {
       toast.error("Enter a valid rate for each exchange item.");
@@ -1951,16 +1949,14 @@ export default function BillingManagement() {
         } : {}),
         exchanges: paymentType === "EXCHANGE_GOLD"
           ? exchanges.map((exchange) => ({
-            product_name: `${exchange.metal_type || "Gold"} ${exchange.purity || ""} exchange item`.trim(),
+            product_name: String(exchange.product_name || `${exchange.metal_type || "Gold"} ${exchange.purity || ""} exchange item`).trim(),
+            product_name_tamil: String(exchange.product_name_tamil || "").trim(),
             category: exchange.category,
             metal_type: exchange.metal_type,
             purity: exchange.purity,
             weight: Number(exchange.weight),
             wastage_weight: Number(exchange.wastage_weight || 0),
-            rate_per_unit: Number(exchange.rate_per_unit === "" || exchange.rate_per_unit == null
-              ? findItemRate(metalRates, exchange.metal_type, exchange.purity)?.rate_per_unit
-                ?? findItemRate(metalRates, exchange.metal_type, exchange.purity)?.rate_per_gram
-              : exchange.rate_per_unit)
+            rate_per_unit: Number(exchange.rate_per_unit)
           }))
           : [],
         payment_type: paymentType,
@@ -2059,9 +2055,9 @@ export default function BillingManagement() {
                 detailStyle: "text-amber-700"
               },
               {
-                label: "Full payment collected",
-                value: fullPaymentAmount,
-                detail: "From full-payment invoices",
+                label: "Total due",
+                value: totalDue,
+                detail: "Outstanding across all invoices",
                 icon: <FiCreditCard aria-hidden="true" />,
                 accentStyle: "border-rose-100 border-t-4 border-t-rose-500 bg-gradient-to-br from-white to-rose-50",
                 iconStyle: "bg-rose-600 text-white shadow-lg shadow-rose-900/15",
@@ -2619,7 +2615,7 @@ export default function BillingManagement() {
             {paymentType === "EXCHANGE_GOLD" && (
               <div className="space-y-4 rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50 to-white p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div><h3 className="font-bold text-slate-800">Exchange Gold Items</h3><p className="text-xs text-slate-500">Exchange amount is calculated from net weight and today's rate.</p></div>
+                  <div><h3 className="font-bold text-slate-800">Exchange Gold Items</h3><p className="text-xs text-slate-500">Enter the rate manually; exchange amount is calculated from net weight and your rate.</p></div>
                   <button type="button" onClick={() => setExchanges((rows) => [...rows, { ...EMPTY_EXCHANGE }])} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100"><FiPlus /> Add Multiple Exchange Items</button>
                 </div>
                 {exchanges.map((exchange, index) => (
@@ -2627,15 +2623,13 @@ export default function BillingManagement() {
                     <div className="flex justify-end"><button type="button" onClick={() => setExchanges((rows) => rows.filter((_, rowIndex) => rowIndex !== index))} className="text-rose-500" aria-label={`Remove exchange item ${index + 1}`}><FiTrash2 /></button></div>
                     <ItemFields
                       item={exchange}
-                      categories={categories}
+                      productNames={savedProductNames}
+                      productNamesLoading={productNamesLoading}
+                      productNameListId={`exchange-product-names-${index}`}
                       metalRates={metalRates}
                       exchange
                       onChange={(field, value) => updateRow(setExchanges, exchanges, index, field, value)}
-                      onCategorySelect={(value, isOther) => setExchanges((rows) => rows.map((row, rowIndex) => rowIndex === index ? {
-                        ...row,
-                        category_is_other: isOther,
-                        category: isOther ? "" : value
-                      } : row))}
+                      onProductNameSelect={(value) => selectExchangeProductName(index, value)}
                       onMetalSelect={(metalType, purity) => setExchanges((rows) => rows.map((row, rowIndex) => rowIndex === index ? {
                         ...row,
                         metal_type: metalType,
@@ -2691,6 +2685,12 @@ export default function BillingManagement() {
                     max="100"
                     step="0.01"
                     value={gstRateInput}
+                    onFocus={() => {
+                      if (gstRateInput.trim() !== "" && Number(gstRateInput) === 0) setGstRateInput("");
+                    }}
+                    onBlur={() => {
+                      if (!gstRateInput.trim()) setGstRateInput("0");
+                    }}
                     onChange={(event) => setGstRateInput(event.target.value)}
                     placeholder="0"
                     aria-invalid={!validGst}
@@ -2733,7 +2733,14 @@ export default function BillingManagement() {
                   step="0.01"
                   value={effectiveCashCollectedAmount}
                   onFocus={(event) => {
-                    if (!cashCollectedManuallyEdited) event.currentTarget.select();
+                    if (!cashCollectedManuallyEdited) {
+                      if (Number(effectiveCashCollectedAmount) === 0) {
+                        setCashCollectedAmount("");
+                        setCashCollectedManuallyEdited(true);
+                      } else {
+                        event.currentTarget.select();
+                      }
+                    }
                   }}
                   onChange={(event) => {
                     setCashCollectedAmount(event.target.value);
@@ -2916,7 +2923,10 @@ export default function BillingManagement() {
                   {decodeArray(viewingBill.exchanges).map((exchange, index) => (
                     <tr key={`view-exchange-${index}`} className="text-rose-700">
                       <td className="px-3 py-2 text-slate-500">{decodeArray(viewingBill.products).length + index + 1}</td>
-                      <td className="px-3 py-2">{exchange.product_name || "Exchange item"}</td>
+                      <td className="px-3 py-2">
+                        {exchange.product_name || "Exchange item"}
+                        {exchange.product_name_tamil && <span className="mt-0.5 block text-xs text-slate-500" lang="ta">{exchange.product_name_tamil}</span>}
+                      </td>
                       <td className="px-3 py-2 text-right">1</td>
                       <td className="px-3 py-2">{exchange.category || "—"}</td>
                       <td className="px-3 py-2">{exchange.metal_type} {exchange.purity}</td>

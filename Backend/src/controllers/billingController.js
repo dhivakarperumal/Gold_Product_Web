@@ -499,6 +499,12 @@ function normalizeExchangeItems(value, currentRateSet) {
     const exchangeProductName = typeof item.product_name === 'string' && item.product_name.trim()
       ? item.product_name
       : `${item.metal_type || 'Gold'} ${item.purity || ''} exchange item`.trim();
+    const productNameTamil = normalizeText(
+      item.product_name_tamil,
+      `exchange item ${index + 1} Tamil product name`,
+      150
+    );
+    if (productNameTamil.error) return productNameTamil;
     const details = normalizeItems([{
       product_name: exchangeProductName,
       category: item.category,
@@ -515,22 +521,21 @@ function normalizeExchangeItems(value, currentRateSet) {
 
     const exchange = details.value[0];
     const rate = findGoldRateForPurity(currentRateSet, exchange.purity, exchange.metal_type);
-    const enteredRate = item.rate_per_unit == null || item.rate_per_unit === ''
-      ? null
-      : normalizeMoney(item.rate_per_unit, `exchange item ${index + 1} rate`);
-    if (enteredRate?.error) return enteredRate;
-    if (!rate && !enteredRate) {
-      return { error: `No active daily rate exists for exchange item ${index + 1} (${exchange.metal_type} ${exchange.purity})` };
+    if (item.rate_per_unit == null || item.rate_per_unit === '') {
+      return { error: `Exchange item ${index + 1} rate is required` };
     }
+    const enteredRate = normalizeMoney(item.rate_per_unit, `exchange item ${index + 1} rate`);
+    if (enteredRate.error) return enteredRate;
     if (weight.value <= 0) return { error: `Exchange item ${index + 1} weight must be greater than zero` };
     const netWeight = Math.round((weight.value - wastageWeight.value) * 1000) / 1000;
-    const ratePerUnit = enteredRate?.value ?? Number(rate.rate_per_unit ?? rate.rate_per_gram);
+    const ratePerUnit = enteredRate.value;
     if (!Number.isFinite(ratePerUnit) || ratePerUnit <= 0) {
       return { error: `The rate for exchange item ${index + 1} is invalid` };
     }
     const rateUnit = rate?.rate_unit || (exchange.metal_type === 'Diamond' ? 'carat' : 'gram');
     entries.push({
       ...exchange,
+      ...(productNameTamil.value ? { product_name_tamil: productNameTamil.value } : {}),
       weight: weight.value,
       wastage_weight: wastageWeight.value,
       net_weight: netWeight,
