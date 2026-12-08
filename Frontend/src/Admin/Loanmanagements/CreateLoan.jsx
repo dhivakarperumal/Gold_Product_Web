@@ -1429,13 +1429,14 @@ export default function CreateLoan() {
           {activeLoanTab > 0 && <button type="button" onClick={() => setActiveLoanTab((current) => current - 1)} disabled={saving} className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50">Previous</button>}
           {activeLoanTab < LOAN_FORM_TABS.length - 1 ? (
             <button type="button" onClick={() => {
-              if (validateActiveLoanTab()) setActiveLoanTab((current) => current + 1);
+              if (!validateActiveLoanTab()) return;
+              setActiveLoanTab((current) => current === LOAN_FORM_TABS.length - 2 ? LOAN_FORM_TABS.length - 1 : current + 1);
             }} disabled={saving || compressingGoldImage} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20 disabled:cursor-not-allowed disabled:opacity-50">
-              Continue <FiArrowLeft className="rotate-180" />
+              {activeLoanTab === LOAN_FORM_TABS.length - 2 ? "Preview Loan" : "Continue"} <FiArrowLeft className="rotate-180" />
             </button>
           ) : (
             <button type="submit" disabled={saving || compressingGoldImage || loadingCustomer} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20 disabled:cursor-not-allowed disabled:opacity-50">
-              <FiCheck /> {saving ? (loanRecord ? "Updating Loan..." : "Saving Loan...") : (loanRecord ? "Update Loan" : "Save Loan")}
+              <FiCheck /> {saving ? (loanRecord ? "Updating Loan..." : "Creating Loan...") : (loanRecord ? "Update Loan" : "Create Loan")}
             </button>
           )}
         </div>
