@@ -373,16 +373,11 @@ function ProductDetail() {
             <Link to={`/admin/products/edit/${id}`} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#07564B] px-3 py-3 text-sm font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-[#06463e] hover:shadow-md">
               <FiEdit /> Edit Product
             </Link>
-            <button type="button" onClick={refreshProduct} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-[#07564B]">
-              <FiRefreshCw /> Refresh
+            <button type="button" onClick={handleShare} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-[#07564B]">
+              <FiShare2 /> Share Product
             </button>
             <button type="button" onClick={handleDelete} disabled={deleting} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-rose-100 bg-rose-50 px-3 py-3 text-sm font-bold text-rose-700 transition hover:border-rose-200 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60">
               <FiTrash2 /> {deleting ? "Deleting..." : "Delete"}
-            </button>
-          </div>
-          <div className="mt-2.5 grid grid-cols-1 gap-2.5">
-            <button type="button" onClick={handleShare} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-[#07564B]">
-              <FiShare2 /> Share Product
             </button>
           </div>
         </section>
