@@ -775,7 +775,7 @@ export default function CreateLoan() {
       toast.success(loanRecord
         ? `Loan ${response.data.loan_number} updated successfully.`
         : `Loan ${response.data.loan_number} created successfully.`);
-      navigate(`/admin/loans/details/${response.data.id}`);
+      navigate(loanRecord ? `/admin/loans/details/${response.data.id}` : "/admin/loans/allloans");
     } catch (error) {
       console.error(loanRecord ? "Failed to update loan:" : "Failed to create loan:", error);
       let message = error.response?.data?.message || `Could not ${loanRecord ? "update" : "create"} loan. Please try again.`;
