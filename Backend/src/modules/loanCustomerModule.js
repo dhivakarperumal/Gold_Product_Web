@@ -419,6 +419,189 @@ function normalizeCustomerMobile(value) {
   return String(value || '').replace(/\D/g, '');
 }
 
+async function findBillingCustomerByMobile(mobile, ownerUserId, executor = pool) {
+  const normalizedMobile = normalizeCustomerMobile(mobile);
+  if (!normalizedMobile) return null;
+  const [owners] = await executor.execute(
+    'SELECT user_id, gold_shop_id FROM users WHERE user_id = ?',
+    [ownerUserId]
+  );
+  const owner = owners[0];
+  if (!owner?.gold_shop_id) {
+    const error = new Error('This admin account is not linked to a gold shop');
+    error.code = 'SHOP_NOT_LINKED';
+    throw error;
+  }
+  const [customers] = await executor.execute(
+    `SELECT ${CUSTOMER_COLUMNS}
+     FROM loan_customers customer
+     WHERE customer.canonical_customer_id IS NULL
+       AND REGEXP_REPLACE(customer.mobile, '[^0-9]', '') = ?
+       AND (
+         customer.created_by = ?
+         OR EXISTS (
+           SELECT 1 FROM customer_shops shop_customer
+           WHERE shop_customer.customer_id = customer.id
+             AND shop_customer.shop_id = ? AND shop_customer.status = 'active'
+         )
+       )
+     ORDER BY customer.id
+     LIMIT 1`,
+    [normalizedMobile, ownerUserId, owner.gold_shop_id]
+  );
+  if (customers[0]) return customers[0];
+
+  const [accounts] = await executor.execute(
+    `SELECT account.id, account.name AS full_name, account.phone AS mobile,
+       account.email, account.address
+     FROM users account
+     WHERE account.role = 'user'
+       AND REGEXP_REPLACE(account.phone, '[^0-9]', '') = ?
+       AND (
+         account.created_by = ? OR account.gold_shop_id = ?
+         OR EXISTS (
+           SELECT 1
+           FROM loan_customers customer
+           JOIN customer_shops shop_customer ON shop_customer.customer_id = customer.id
+           WHERE customer.user_id = account.id
+             AND shop_customer.shop_id = ? AND shop_customer.status = 'active'
+         )
+       )
+     ORDER BY account.id
+     LIMIT 1`,
+    [normalizedMobile, ownerUserId, owner.gold_shop_id, owner.gold_shop_id]
+  );
+  if (!accounts[0]) return null;
+  return { ...accounts[0], customer_account_id: accounts[0].id, id: null };
+}
+
+async function resolveBillingCustomerProfile(customer, ownerUserId) {
+  const normalizedMobile = normalizeCustomerMobile(customer.mobile);
+  const connection = await pool.getConnection();
+  let savedCustomer;
+  let created = false;
+  try {
+    await connection.beginTransaction();
+    const [owners] = await connection.execute(
+      'SELECT user_id, gold_shop_id FROM users WHERE user_id = ? FOR UPDATE',
+      [ownerUserId]
+    );
+    const owner = owners[0];
+    if (!owner?.gold_shop_id) {
+      const error = new Error('This admin account is not linked to a gold shop');
+      error.code = 'SHOP_NOT_LINKED';
+      throw error;
+    }
+
+    const [existingCustomers] = await connection.execute(
+      `SELECT ${CUSTOMER_COLUMNS}
+       FROM loan_customers customer
+       WHERE customer.canonical_customer_id IS NULL
+         AND REGEXP_REPLACE(customer.mobile, '[^0-9]', '') = ?
+         AND (
+           customer.created_by = ?
+           OR EXISTS (
+             SELECT 1 FROM customer_shops shop_customer
+             WHERE shop_customer.customer_id = customer.id
+               AND shop_customer.shop_id = ? AND shop_customer.status = 'active'
+           )
+         )
+       ORDER BY customer.id
+       LIMIT 1 FOR UPDATE`,
+      [normalizedMobile, ownerUserId, owner.gold_shop_id]
+    );
+    if (existingCustomers[0]) {
+      savedCustomer = existingCustomers[0];
+      await connection.execute(
+        `INSERT INTO customer_shops (customer_id, shop_id, linked_by)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE status = 'active'`,
+        [savedCustomer.id, owner.gold_shop_id, ownerUserId]
+      );
+    } else {
+      const [accounts] = await connection.execute(
+        `SELECT id, name, phone, email, address FROM users
+         WHERE role = 'user'
+           AND REGEXP_REPLACE(phone, '[^0-9]', '') = ?
+           AND (
+             created_by = ? OR gold_shop_id = ?
+             OR EXISTS (
+               SELECT 1
+               FROM loan_customers customer
+               JOIN customer_shops shop_customer ON shop_customer.customer_id = customer.id
+               WHERE customer.user_id = users.id
+                 AND shop_customer.shop_id = ? AND shop_customer.status = 'active'
+             )
+           )
+         ORDER BY id
+         LIMIT 1 FOR UPDATE`,
+        [normalizedMobile, ownerUserId, owner.gold_shop_id, owner.gold_shop_id]
+      );
+      let linkedUserId = accounts[0]?.id || null;
+      if (linkedUserId) {
+        const [linkedProfiles] = await connection.execute(
+          'SELECT id FROM loan_customers WHERE user_id = ? LIMIT 1 FOR UPDATE',
+          [linkedUserId]
+        );
+        if (linkedProfiles.length) {
+          const error = new Error('This mobile number is linked to a different customer profile');
+          error.code = 'CUSTOMER_CONTACT_CONFLICT';
+          throw error;
+        }
+      }
+
+      const customerCode = await generateEntityCode('customer', ownerUserId, connection);
+      const profile = accounts[0] ? {
+        full_name: accounts[0].name || customer.full_name,
+        mobile: accounts[0].phone || customer.mobile,
+        email: accounts[0].email || customer.email,
+        address: accounts[0].address || customer.address
+      } : customer;
+      const [result] = await connection.execute(
+        `INSERT INTO loan_customers
+          (customer_code, user_id, created_by, updated_by, customer_type,
+           full_name, mobile, email, address)
+         VALUES (?, ?, ?, ?, 'Individual', ?, ?, ?, ?)`,
+        [
+          customerCode,
+          linkedUserId,
+          ownerUserId,
+          ownerUserId,
+          profile.full_name,
+          profile.mobile,
+          profile.email || null,
+          profile.address || null
+        ]
+      );
+      await connection.execute(
+        `INSERT INTO customer_shops (customer_id, shop_id, linked_by)
+         VALUES (?, ?, ?)`,
+        [result.insertId, owner.gold_shop_id, ownerUserId]
+      );
+      savedCustomer = {
+        id: result.insertId,
+        customer_code: customerCode,
+        user_id: linkedUserId,
+        created_by: ownerUserId,
+        updated_by: ownerUserId,
+        customer_type: 'Individual',
+        full_name: profile.full_name,
+        mobile: profile.mobile,
+        email: profile.email || null,
+        address: profile.address || null
+      };
+      created = true;
+    }
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+  return { customer: savedCustomer, created };
+}
+
 function maskCustomerMatch(customer) {
   const mobile = String(customer.mobile || '');
   const email = String(customer.email || '');
@@ -938,10 +1121,12 @@ module.exports = {
   getLoanCustomerDocumentById,
   getLoanCustomerDocumentByRef,
   getLoanCustomerById,
+  findBillingCustomerByMobile,
   initializeLoanCustomerModule,
   linkExistingLoanCustomer,
   listLoanCustomerDocuments,
   listLoanCustomers,
   searchExistingLoanCustomers,
+  resolveBillingCustomerProfile,
   updateLoanCustomer
 };

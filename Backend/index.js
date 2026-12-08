@@ -11,6 +11,7 @@ const {
 const { initializeCategoryModule } = require('./src/modules/categoryModule');
 const { initializeMetalModule } = require('./src/modules/metalModule');
 const { initializeProductModule } = require('./src/modules/productModule');
+const { initializeProductNameModule } = require('./src/modules/productNameModule');
 const { initializeLoanCustomerModule } = require('./src/modules/loanCustomerModule');
 const { initializeLoanModule } = require('./src/modules/loanModule');
 const { initializeBannerModule } = require('./src/modules/bannerModule');
@@ -102,6 +103,7 @@ async function startServer() {
   await initializeCategoryModule();
   await initializeMetalModule();
   await initializeProductModule();
+  await initializeProductNameModule();
   await initializeSuperAdminGoldShopModule();
   await initializeLoanCustomerModule();
   await backfillUserOwnersFromShops();

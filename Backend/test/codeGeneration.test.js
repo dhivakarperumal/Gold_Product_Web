@@ -3,6 +3,8 @@ const test = require('node:test');
 const { pool } = require('../src/config/db');
 const {
   formatCode,
+  formatInvoiceNumber,
+  generateInvoiceNumber,
   getDefaultCodeSettings,
   normalizeCodeSettings,
   readCodeSettings,
@@ -19,6 +21,53 @@ test('defaults all record types to shop-prefixed codes with three digit sequence
   assert.equal(formatCode('customer', settings, 1), 'SR-CUST-001');
   assert.equal(formatCode('category', settings, 1), 'SR-CAT-001');
   assert.equal(formatCode('metal', settings, 1), 'SR-MET-001');
+});
+
+test('formats invoice numbers with the shop prefix, date, and three-digit sequence', () => {
+  assert.equal(formatInvoiceNumber('M.S. Jewellers', new Date(2026, 11, 8), 11), 'MS-20261208-011');
+});
+
+test('generates a locked shop-scoped invoice sequence that continues across dates', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const queries = [];
+  let sequenceValue = 0;
+  let maxInvoiceNumber = 0;
+  const connection = {
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    execute: async (sql, values) => {
+      queries.push({ sql, values });
+      if (sql.includes('FROM users')) return [[{ shop_name: 'M.S. Jewellers' }]];
+      if (sql.includes('SELECT next_number')) return [[{ next_number: sequenceValue }]];
+      if (sql.includes('SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(invoice_no')) {
+        return [[{ max_number: maxInvoiceNumber }]];
+      }
+      if (sql.includes('UPDATE admin_code_sequences')) {
+        sequenceValue = values[0];
+      }
+      return [{ affectedRows: 1 }];
+    }
+  };
+  pool.getConnection = async () => connection;
+  context.after(() => { pool.getConnection = originalGetConnection; });
+
+  const firstInvoiceNumber = await generateInvoiceNumber('shop-owner-id', new Date(2026, 11, 8));
+  maxInvoiceNumber = 7;
+  const nextInvoiceNumber = await generateInvoiceNumber('shop-owner-id', new Date(2026, 11, 9));
+
+  assert.equal(firstInvoiceNumber, 'MS-20261208-001');
+  assert.equal(nextInvoiceNumber, 'MS-20261209-008');
+  assert.ok(queries.some(({ sql, values }) => (
+    sql.includes('FOR UPDATE') && values[1] === 'billingInvoice'
+  )));
+  assert.ok(queries.some(({ sql, values }) => (
+    sql.includes('FROM billings') && values[1] === '^MS-[0-9]{8}-[0-9]+$'
+  )));
+  assert.ok(queries.some(({ sql, values }) => (
+    sql.includes('UPDATE admin_code_sequences') && values[0] === 8
+  )));
 });
 
 test('stores per-admin code settings and reads them back for that shop', async (context) => {

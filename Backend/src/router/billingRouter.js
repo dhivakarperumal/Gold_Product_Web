@@ -1,10 +1,12 @@
 const express = require('express');
 const {
   exportBillingHistory,
+  getBillingCustomerByMobile,
   getBillings,
   getBillingByTackOrder,
   importBillingHistory,
   postBilling,
+  postBillingCustomerProfile,
   postBillingPayment,
   putBilling,
   removeBilling
@@ -16,6 +18,8 @@ const router = express.Router();
 router.use(requireAdmin);
 router.get('/export', exportBillingHistory);
 router.post('/import', importBillingHistory);
+router.get('/customers/lookup', getBillingCustomerByMobile);
+router.post('/customers/resolve', postBillingCustomerProfile);
 router.get('/', getBillings);
 router.get('/by-tack-order/:tackOrderId', getBillingByTackOrder);
 router.post('/', postBilling);

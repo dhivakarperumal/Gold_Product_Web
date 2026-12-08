@@ -46,6 +46,7 @@ const CustomerViewProducts = React.lazy(() => import("./Admin/Products/CustomerV
 const CustomerViewProductDetail = React.lazy(() => import("./Admin/Products/CustomerViewProductDetail.jsx"));
 const AddStock = React.lazy(() => import("./Admin/Products/AddStock.jsx"));
 const ProductDetail = React.lazy(() => import("./Admin/Products/ProductDetail.jsx"));
+const ProductNames = React.lazy(() => import("./Admin/Products/ProductNames.jsx"));
 const StockDetails = React.lazy(() => import("./Admin/Pages/StockDetails.jsx"));
 const LoanCustomerManagement = React.lazy(() => import("./Admin/Loanmanagements/LoanCustomerManagement.jsx"));
 const LoanCustomerDetails = React.lazy(() => import("./Admin/Loanmanagements/LoanCustomerDetails.jsx"));
@@ -153,6 +154,7 @@ const router = createHashRouter([
       { path: "customer-view-products/:id", element: <CustomerViewProductDetail /> },
       { path: "products/stock", element: <StockDetails /> },
       { path: "products/stock/add", element: <AddStock /> },
+      { path: "products/names", element: <ProductNames /> },
       { path: "products/edit/:id", element: <AddProducts /> },
       { path: "products/:id", element: <ProductDetail /> },
       { path: "metals", element: <Metals /> },
