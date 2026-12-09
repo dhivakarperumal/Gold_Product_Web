@@ -1,9 +1,11 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
+  getBillings,
   mapSelectedProducts,
   normalizeBilling,
-  normalizeBillingHistoryImport
+  normalizeBillingHistoryImport,
+  resolveBillingProducts
 } = require('../src/controllers/billingController');
 const { pool } = require('../src/config/db');
 const {
@@ -277,6 +279,124 @@ test('rejects invalid billing quantities', () => {
   assert.match(result.error, /quantity must be between 1 and 10000/i);
 });
 
+test('preserves manually entered product details without requiring a catalog record', async () => {
+  const manualProduct = {
+    product_name: 'Custom gold pendant',
+    category: 'Pendant',
+    purity: '22K',
+    quantity: 2,
+    price: 1250
+  };
+  const resolved = await resolveBillingProducts([manualProduct], 'shop-user-1');
+  assert.deepEqual(resolved.products, [manualProduct]);
+
+  const result = normalizeBilling(billingInput({ products: resolved.products }));
+  assert.equal(result.error, undefined);
+  assert.equal(result.billing.products[0].product_name, 'Custom gold pendant');
+  assert.equal(result.billing.products[0].quantity, 2);
+  assert.equal(result.billing.products[0].price, 1250);
+  assert.equal(result.billing.sub_total, 2500);
+});
+
+test('recalculates manual jewelry pricing and preserves the bilingual product name', () => {
+  const result = normalizeBilling(billingInput({
+    products: [{
+      product_name: 'Gold Necklace',
+      product_name_tamil: 'தங்க நெக்லஸ்',
+      category: 'Manual',
+      metal_type: 'Gold',
+      purity: '22K',
+      gross_weight: 10,
+      stone_weight: 1,
+      making_charge_type: 'Percentage',
+      making_charge: 5,
+      wastage_type: 'Percentage',
+      wastage: 2,
+      rate_per_gram: 1000,
+      quantity: 2,
+      price: 1
+    }]
+  }));
+  assert.equal(result.error, undefined);
+  assert.equal(result.billing.products[0].product_name_tamil, 'தங்க நெக்லஸ்');
+  assert.equal(result.billing.products[0].net_gold_weight, 9);
+  assert.equal(result.billing.products[0].gold_value, 9000);
+  assert.equal(result.billing.products[0].making_charge_amount, 450);
+  assert.equal(result.billing.products[0].wastage_amount, 180);
+  assert.equal(result.billing.products[0].price, 9630);
+  assert.equal(result.billing.products[0].total_price, 19260);
+  assert.equal(result.billing.sub_total, 19260);
+});
+
+test('calculates manual jewelry prices with fixed charges and rejects invalid weights or rates', () => {
+  const fixedCharge = normalizeBilling(billingInput({
+    products: [{
+      product_name: 'Silver Bangle',
+      category: 'Manual',
+      metal_type: 'Silver',
+      purity: '999',
+      gross_weight: 5,
+      stone_weight: 0.5,
+      making_charge_type: 'Fixed Amount',
+      making_charge: 100,
+      wastage_type: 'Fixed Amount',
+      wastage: 25,
+      rate_per_gram: 80
+    }]
+  }));
+  assert.equal(fixedCharge.error, undefined);
+  assert.equal(fixedCharge.billing.products[0].net_gold_weight, 4.5);
+  assert.equal(fixedCharge.billing.products[0].price, 485);
+
+  const invalidJewelryProduct = {
+    product_name: 'Gold Ring',
+    category: 'Manual',
+    metal_type: 'Gold',
+    purity: '22K',
+    gross_weight: 2,
+    stone_weight: 0,
+    making_charge_type: 'Percentage',
+    making_charge: 0,
+    wastage_type: 'Percentage',
+    wastage: 0,
+    rate_per_gram: 100
+  };
+  assert.match(normalizeBilling(billingInput({
+    products: [{ ...invalidJewelryProduct, stone_weight: 3 }]
+  })).error, /stone weight cannot exceed gross weight/i);
+  assert.match(normalizeBilling(billingInput({
+    products: [{ ...invalidJewelryProduct, rate_per_gram: 0 }]
+  })).error, /rate per gram must be greater than zero/i);
+  assert.match(normalizeBilling(billingInput({
+    products: [{ ...invalidJewelryProduct, making_charge: 101 }]
+  })).error, /making charge percentage cannot exceed 100/i);
+});
+
+test('resolves catalog and manual products together without losing line order or quantity', async () => {
+  const originalExecute = pool.execute;
+  pool.execute = async () => [[{
+    id: 12,
+    name: 'Catalog necklace',
+    category: 'Necklace',
+    purity: '22K',
+    status: 'Active',
+    final_selling_price: 500
+  }], []];
+  try {
+    const result = await resolveBillingProducts([
+      { product_name: 'Custom pendant', category: 'Pendant', quantity: 1, price: 250 },
+      { product_id: 12, product_name: 'Forged name', quantity: 3, price: 1 }
+    ], 'shop-user-1');
+    assert.equal(result.error, undefined);
+    assert.equal(result.products[0].product_name, 'Custom pendant');
+    assert.equal(result.products[1].product_name, 'Catalog necklace');
+    assert.equal(result.products[1].quantity, 3);
+    assert.equal(result.products[1].price, 500);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
+
 test('rejects discounts and exchange credits that exceed the products subtotal', () => {
   assert.match(normalizeBilling(billingInput({ discount_amount: 15001 })).error, /discount/i);
   assert.match(normalizeBilling(billingInput({
@@ -362,6 +482,7 @@ test('lists only bills owned by the authenticated user', async () => {
   try {
     const rows = await listBillings('shop-user-1');
     assert.deepEqual(rows, [{ id: 1 }]);
+    assert.match(capturedQuery.query, /GROUP_CONCAT\(DISTINCT p\.payment_method/);
   } finally {
     pool.execute = originalExecute;
   }
@@ -384,6 +505,40 @@ test('filters billing history by registered customer ID or phone within the shop
   assert.match(capturedQuery.query, /JSON_SEARCH\(b\.customers, 'one', \?, NULL, '\$\[\*\]\.customer_id'\)/);
   assert.match(capturedQuery.query, /JSON_SEARCH\(b\.customers, 'one', \?, NULL, '\$\[\*\]\.phone'\)/);
   assert.deepEqual(capturedQuery.values, ['shop-user-1', '42', '9876543210']);
+});
+
+test('allows previous bill lookup by phone when the customer has no profile ID', async () => {
+  const originalExecute = pool.execute;
+  let capturedQuery;
+  pool.execute = async (query, values) => {
+    capturedQuery = { query, values };
+    return [[], []];
+  };
+  const response = {
+    statusCode: 200,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    }
+  };
+  try {
+    await getBillings({
+      query: { phone: '7774411000' },
+      adminUser: { user_id: 'shop-user-1' }
+    }, response, (error) => {
+      throw error;
+    });
+  } finally {
+    pool.execute = originalExecute;
+  }
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.body, []);
+  assert.match(capturedQuery.query, /JSON_SEARCH\(b\.customers, 'one', \?, NULL, '\$\[\*\]\.phone'\)/);
+  assert.deepEqual(capturedQuery.values, ['shop-user-1', '', '7774411000']);
 });
 
 test('exports billing history and payment records only for the authenticated shop', async () => {

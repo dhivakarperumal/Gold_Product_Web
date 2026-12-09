@@ -11,6 +11,7 @@ const {
   getLoanCustomerDocumentById,
   getLoanCustomerDocumentByRef,
   linkExistingLoanCustomer,
+  resolveBillingCustomerProfile,
   listLoanCustomerDocuments,
   listLoanCustomers,
   updateLoanCustomer
@@ -110,6 +111,104 @@ test('stores the creating admin UUID in both customer audit fields', async () =>
   } finally {
     pool.getConnection = originalGetConnection;
     pool.execute = originalExecute;
+  }
+});
+
+test('stores a billing customer profile without creating a login account', async () => {
+  const originalGetConnection = pool.getConnection;
+  const adminUserId = 'shop-admin-id';
+  const queries = [];
+  const codeSequences = new Map();
+  pool.getConnection = async () => ({
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql, values) {
+      queries.push({ sql, values });
+      if (sql.includes('SELECT user_id, gold_shop_id FROM users')) {
+        return [[{ user_id: adminUserId, gold_shop_id: 3 }], []];
+      }
+      if (sql.includes('FROM loan_customers') && sql.includes('FOR UPDATE')) return [[], []];
+      if (sql.includes('FROM users') && sql.includes('REGEXP_REPLACE')) return [[], []];
+      const codeGenerationResult = handleCodeGenerationQuery(sql, values, adminUserId, codeSequences);
+      if (codeGenerationResult) return codeGenerationResult;
+      if (sql.startsWith('INSERT INTO loan_customers')) return [{ insertId: 31 }, []];
+      return [{ affectedRows: 1 }, []];
+    }
+  });
+
+  try {
+    const result = await resolveBillingCustomerProfile({
+      full_name: 'Billing Customer',
+      mobile: '9876543210',
+      email: 'customer@example.com',
+      address: 'Tirupattur'
+    }, adminUserId);
+
+    assert.equal(result.created, true);
+    assert.equal(result.customer.id, 31);
+    assert.equal(result.customer.created_by, adminUserId);
+    assert.ok(queries.some(({ sql }) => sql.startsWith('INSERT INTO loan_customers')));
+    assert.ok(queries.some(({ sql }) => sql.startsWith('INSERT INTO customer_shops')));
+    assert.ok(!queries.some(({ sql }) => sql.startsWith('INSERT INTO users')));
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+});
+
+test('links a billing profile to a matching shop account and uses its saved details', async () => {
+  const originalGetConnection = pool.getConnection;
+  const adminUserId = 'shop-admin-id';
+  const profileValues = [];
+  const codeSequences = new Map();
+  pool.getConnection = async () => ({
+    async beginTransaction() {},
+    async commit() {},
+    async rollback() {},
+    release() {},
+    async execute(sql, values) {
+      if (sql.includes('SELECT user_id, gold_shop_id FROM users')) {
+        return [[{ user_id: adminUserId, gold_shop_id: 3 }], []];
+      }
+      if (sql.includes('FROM users') && sql.includes('REGEXP_REPLACE')) {
+        return [[{
+          id: 45,
+          name: 'Saved Customer',
+          phone: '9876543210',
+          email: 'saved@example.com',
+          address: 'Saved address'
+        }], []];
+      }
+      if (sql.includes('SELECT id FROM loan_customers WHERE user_id')) return [[], []];
+      if (sql.includes('FROM loan_customers') && sql.includes('FOR UPDATE')) return [[], []];
+      const codeGenerationResult = handleCodeGenerationQuery(sql, values, adminUserId, codeSequences);
+      if (codeGenerationResult) return codeGenerationResult;
+      if (sql.startsWith('INSERT INTO loan_customers')) {
+        profileValues.push(...values);
+        return [{ insertId: 32 }, []];
+      }
+      return [{ affectedRows: 1 }, []];
+    }
+  });
+
+  try {
+    const result = await resolveBillingCustomerProfile({
+      full_name: 'Entered Name',
+      mobile: '9876543210',
+      email: '',
+      address: ''
+    }, adminUserId);
+
+    assert.equal(result.customer.user_id, 45);
+    assert.equal(result.customer.full_name, 'Saved Customer');
+    assert.equal(result.customer.email, 'saved@example.com');
+    assert.equal(result.customer.address, 'Saved address');
+    assert.equal(profileValues[1], 45);
+    assert.equal(profileValues[4], 'Saved Customer');
+    assert.equal(profileValues[5], '9876543210');
+  } finally {
+    pool.getConnection = originalGetConnection;
   }
 });
 

@@ -93,7 +93,7 @@ const CodeSettings = () => {
         </Link>
         <p className="mt-4 text-xs font-bold uppercase tracking-[0.18em] text-emerald-200">Admin preferences</p>
         <h1 className="mt-1 text-2xl font-black sm:text-3xl">Code Generation</h1>
-        <p className="mt-2 max-w-2xl text-sm text-white/75">Choose the shop prefix, code for each record type, separator, and sequence length. New records use these saved settings.</p>
+        <p className="mt-2 max-w-2xl text-sm text-white/75">Choose code settings for products, orders, loans, customers, categories, and metals. Billing invoices use the fixed shop-name, date, and continuous sequence format.</p>
       </header>
 
       <form onSubmit={saveSettings} className="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
@@ -137,6 +137,17 @@ const CodeSettings = () => {
               </div>
               {CODE_TYPES.map(({ key, label }) => {
                 const config = settings.codes[key];
+                if (key === "billing") {
+                  return (
+                    <div key={key} className="grid grid-cols-[minmax(100px,1fr)_minmax(90px,1fr)_minmax(90px,1fr)_minmax(150px,1.3fr)] items-center gap-3 border-t border-slate-100 px-4 py-3">
+                      <span className="text-sm font-bold text-slate-800">{label}</span>
+                      <span className="col-span-2 text-xs font-medium text-slate-500">Fixed: shop prefix + YYYYMMDD + continuous sequence</span>
+                      <span className="flex items-center gap-2 truncate rounded-lg bg-emerald-50 px-3 py-2 font-mono text-sm font-bold text-emerald-900">
+                        <FiHash className="shrink-0" /> MS-YYYYMMDD-001
+                      </span>
+                    </div>
+                  );
+                }
                 const preview = [
                   settings.shopPrefix || "SR",
                   config.prefix || "PR",

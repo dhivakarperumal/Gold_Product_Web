@@ -13,9 +13,13 @@ const {
 } = require('../modules/billingModule');
 const { findGoldRateForPurity, getCurrentGoldRates } = require('../modules/goldRateModule');
 const { getTackOrderById } = require('../modules/tackOrderModule');
-const { getLoanCustomerById } = require('../modules/loanCustomerModule');
+const {
+  findBillingCustomerByMobile,
+  getLoanCustomerById,
+  resolveBillingCustomerProfile
+} = require('../modules/loanCustomerModule');
 const { parseDateRange } = require('../utils/dateRange');
-const { generateEntityCode } = require('../modules/codeGenerationModule');
+const { generateInvoiceNumber } = require('../modules/codeGenerationModule');
 
 const PAYMENT_TYPES = new Set(['FULL_PAYMENT', 'EXCHANGE_GOLD']);
 const PAYMENT_METHODS = new Set(['Cash', 'UPI', 'Card', 'Bank Transfer', 'Cheque', 'Other']);
@@ -50,6 +54,60 @@ async function validateRegisteredBillingCustomers(customers, userId) {
     customer.customer_id = String(registeredCustomer.id);
   }
   return null;
+}
+
+function normalizeBillingCustomerProfile(body) {
+  const name = normalizeText(body.full_name, 'Customer name', 150, true);
+  const mobile = normalizeText(body.mobile, 'Customer mobile', 15, true);
+  const email = normalizeText(body.email, 'Customer email', 254);
+  const address = normalizeText(body.address, 'Customer address', 500);
+  const error = name.error || mobile.error || email.error || address.error;
+  if (error) return { error };
+  if (!/^[+\d][\d\s()-]{5,14}$/.test(mobile.value)) {
+    return { error: 'Enter a valid customer mobile number' };
+  }
+  if (email.value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value)) {
+    return { error: 'Enter a valid customer email address' };
+  }
+  return {
+    customer: {
+      full_name: name.value,
+      mobile: mobile.value,
+      email: email.value,
+      address: address.value
+    }
+  };
+}
+
+async function getBillingCustomerByMobile(req, res, next) {
+  const mobile = typeof req.query.phone === 'string' ? req.query.phone.trim() : '';
+  if (!/^[+\d][\d\s()-]{5,14}$/.test(mobile)) {
+    return res.status(400).json({ message: 'Enter a valid customer mobile number' });
+  }
+  try {
+    const customer = await findBillingCustomerByMobile(mobile, req.adminUser.user_id);
+    return res.json({ customer });
+  } catch (error) {
+    if (error.code === 'SHOP_NOT_LINKED') return res.status(403).json({ message: error.message });
+    return next(error);
+  }
+}
+
+async function postBillingCustomerProfile(req, res, next) {
+  const { customer, error } = normalizeBillingCustomerProfile(req.body || {});
+  if (error) return res.status(400).json({ message: error });
+  try {
+    const result = await resolveBillingCustomerProfile(customer, req.adminUser.user_id);
+    return res.status(result.created ? 201 : 200).json(result.customer);
+  } catch (createError) {
+    if (createError.code === 'SHOP_NOT_LINKED') {
+      return res.status(403).json({ message: createError.message });
+    }
+    if (createError.code === 'CUSTOMER_CONTACT_CONFLICT') {
+      return res.status(409).json({ message: createError.message });
+    }
+    return next(createError);
+  }
 }
 
 function normalizeMoney(value, field, required = true) {
@@ -286,6 +344,71 @@ function normalizePeople(value, field) {
   return { value: entries };
 }
 
+function normalizeManualJewelryDetails(item, field, index) {
+  const prefix = `${field} ${index + 1}`;
+  const grossWeight = normalizeWeight(item.gross_weight, `${prefix} gross weight`);
+  const stoneWeight = normalizeWeight(item.stone_weight ?? 0, `${prefix} stone weight`, false);
+  const metalType = normalizeText(item.metal_type, `${prefix} metal type`, 30, true);
+  const purity = normalizeText(item.purity, `${prefix} purity`, 30, true);
+  const rate = normalizeMoney(item.rate_per_gram, `${prefix} rate per gram`);
+  const makingChargeType = normalizeText(item.making_charge_type, `${prefix} making charge type`, 32, true);
+  const makingCharge = normalizeMoney(item.making_charge, `${prefix} making charge`);
+  const wastageType = normalizeText(item.wastage_type, `${prefix} wastage type`, 32, true);
+  const wastage = normalizeMoney(item.wastage, `${prefix} wastage`);
+  const values = [
+    grossWeight, stoneWeight, metalType, purity, rate,
+    makingChargeType, makingCharge, wastageType, wastage
+  ];
+  const error = values.find((value) => value.error)?.error;
+  if (error) return { error };
+  if (grossWeight.value <= 0) return { error: `${prefix} gross weight must be greater than zero` };
+  if (stoneWeight.value > grossWeight.value) {
+    return { error: `${prefix} stone weight cannot exceed gross weight` };
+  }
+  if (rate.value <= 0) return { error: `${prefix} rate per gram must be greater than zero` };
+  if (!['Percentage', 'Fixed Amount'].includes(makingChargeType.value)) {
+    return { error: `${prefix} making charge type is invalid` };
+  }
+  if (!['Percentage', 'Fixed Amount'].includes(wastageType.value)) {
+    return { error: `${prefix} wastage type is invalid` };
+  }
+  if (makingChargeType.value === 'Percentage' && makingCharge.value > 100) {
+    return { error: `${prefix} making charge percentage cannot exceed 100` };
+  }
+  if (wastageType.value === 'Percentage' && wastage.value > 100) {
+    return { error: `${prefix} wastage percentage cannot exceed 100` };
+  }
+
+  const netWeight = Math.round((grossWeight.value - stoneWeight.value + Number.EPSILON) * 1000) / 1000;
+  const goldValue = Math.round((netWeight * rate.value + Number.EPSILON) * 100) / 100;
+  const makingChargeAmount = makingChargeType.value === 'Percentage'
+    ? Math.round((goldValue * makingCharge.value + Number.EPSILON)) / 100
+    : makingCharge.value;
+  const wastageAmount = wastageType.value === 'Percentage'
+    ? Math.round((goldValue * wastage.value + Number.EPSILON)) / 100
+    : wastage.value;
+  const price = Math.round((goldValue + makingChargeAmount + wastageAmount + Number.EPSILON) * 100) / 100;
+  return {
+    value: {
+      metal_type: metalType.value,
+      purity: purity.value,
+      gross_weight: grossWeight.value,
+      stone_weight: stoneWeight.value,
+      net_gold_weight: netWeight,
+      making_charge_type: makingChargeType.value,
+      making_charge: makingCharge.value,
+      making_charge_amount: makingChargeAmount,
+      wastage_type: wastageType.value,
+      wastage: wastage.value,
+      wastage_amount: wastageAmount,
+      rate_per_gram: rate.value,
+      rate_unit: 'gram',
+      gold_value: goldValue,
+      price
+    }
+  };
+}
+
 function normalizeItems(value, field, withCredit = false) {
   if (!Array.isArray(value) || value.length < 1 || value.length > MAX_ITEMS) {
     return { error: `Add between 1 and ${MAX_ITEMS} ${field}` };
@@ -318,8 +441,6 @@ function normalizeItems(value, field, withCredit = false) {
     if (withCredit) {
       entry.metal_type = metalType.value;
     } else {
-      const price = normalizeMoney(item.price, `${field} ${index + 1} price`);
-      if (price.error) return { error: price.error };
       const quantity = Number(item.quantity ?? 1);
       if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 10000) {
         return { error: `${field} ${index + 1} quantity must be between 1 and 10000` };
@@ -337,6 +458,25 @@ function normalizeItems(value, field, withCredit = false) {
           return { error: netWeight.error || `${field} ${index + 1} net weight must be greater than zero` };
         }
         entry.net_gold_weight = netWeight.value;
+      }
+      if (item.product_name_tamil != null) {
+        const tamilName = normalizeText(item.product_name_tamil, `${field} ${index + 1} Tamil product name`, 150);
+        if (tamilName.error) return tamilName;
+        if (tamilName.value) entry.product_name_tamil = tamilName.value;
+      }
+      const hasManualJewelryDetails = !item.product_id && [
+        item.metal_type, item.gross_weight, item.stone_weight, item.rate_per_gram,
+        item.making_charge_type, item.making_charge, item.wastage_type, item.wastage
+      ].some((value) => value != null && value !== '');
+      let price;
+      if (hasManualJewelryDetails) {
+        const jewelryDetails = normalizeManualJewelryDetails(item, field, index);
+        if (jewelryDetails.error) return jewelryDetails;
+        Object.assign(entry, jewelryDetails.value);
+        price = { value: jewelryDetails.value.price };
+      } else {
+        price = normalizeMoney(item.price, `${field} ${index + 1} price`);
+        if (price.error) return price;
       }
       entry.quantity = quantity;
       entry.price = price.value;
@@ -548,6 +688,34 @@ async function resolveSelectedProducts(rawProducts, userId) {
   return mapSelectedProducts(rawProducts, catalogProducts);
 }
 
+async function resolveBillingProducts(rawProducts, userId) {
+  if (!Array.isArray(rawProducts) || rawProducts.length < 1 || rawProducts.length > MAX_ITEMS) {
+    return { error: `Add between 1 and ${MAX_ITEMS} products` };
+  }
+  const catalogEntries = [];
+  for (const [index, product] of rawProducts.entries()) {
+    if (!product || typeof product !== 'object' || Array.isArray(product)) {
+      return { error: `Product ${index + 1} is invalid` };
+    }
+    if (product.product_id != null && product.product_id !== '') {
+      catalogEntries.push({ index, product });
+    }
+  }
+  if (catalogEntries.length === 0) return { products: rawProducts };
+
+  const resolvedCatalog = await resolveSelectedProducts(
+    catalogEntries.map(({ product }) => product),
+    userId
+  );
+  if (resolvedCatalog.error) return resolvedCatalog;
+  const productsByIndex = new Map(catalogEntries.map(({ index }, catalogIndex) => (
+    [index, resolvedCatalog.products[catalogIndex]]
+  )));
+  return {
+    products: rawProducts.map((product, index) => productsByIndex.get(index) || product)
+  };
+}
+
 async function getBillings(req, res, next) {
   const query = req.query || {};
   const range = parseDateRange(query);
@@ -560,6 +728,10 @@ async function getBillings(req, res, next) {
       const customer = await getLoanCustomerById(customerId.value, req.adminUser.user_id);
       if (!customer) return res.status(404).json({ message: 'Customer not found' });
       customerFilter = { customerId: customer.id, phone: customer.mobile };
+    } else if (query.phone != null && query.phone !== '') {
+      const phone = normalizeText(query.phone, 'Customer phone', 32, true);
+      if (phone.error) return res.status(400).json({ message: phone.error });
+      customerFilter = { customerId: '', phone: phone.value };
     }
     return res.json(await listBillings(req.adminUser.user_id, range, customerFilter));
   } catch (error) {
@@ -637,7 +809,7 @@ async function postBilling(req, res, next) {
         price: item.price
       }));
     } else {
-      const resolved = await resolveSelectedProducts(req.body?.products, req.adminUser.user_id);
+      const resolved = await resolveBillingProducts(req.body?.products, req.adminUser.user_id);
       if (resolved.error) return res.status(400).json({ message: resolved.error });
       products = resolved.products;
     }
@@ -674,7 +846,7 @@ async function postBilling(req, res, next) {
     if (cashCollectedAmount > 0 && !PAYMENT_METHODS.has(req.body?.cash_collection_method)) {
       return res.status(400).json({ message: 'Select a valid payment method for the cash collected' });
     }
-    billing.invoice_no = await generateEntityCode('billing', req.adminUser.user_id);
+    billing.invoice_no = await generateInvoiceNumber(req.adminUser.user_id);
     let initialPayment = null;
     if (tackOrder && Number(tackOrder.advance_amount) > 0) {
       if (Number(tackOrder.advance_amount) > billing.total_amount) {
@@ -743,7 +915,7 @@ async function putBilling(req, res, next) {
     if (Number(existing.paid_amount) > 0) {
       return res.status(409).json({ message: 'A bill with recorded payments cannot be edited.' });
     }
-    const { products, error: productsError } = await resolveSelectedProducts(req.body?.products, req.adminUser.user_id);
+    const { products, error: productsError } = await resolveBillingProducts(req.body?.products, req.adminUser.user_id);
     if (productsError) return res.status(400).json({ message: productsError });
     const currentRateSet = req.body?.payment_type === 'EXCHANGE_GOLD'
       ? await getCurrentGoldRates(req.adminUser.user_id)
@@ -832,6 +1004,7 @@ async function postBillingPayment(req, res, next) {
 
 module.exports = {
   exportBillingHistory,
+  getBillingCustomerByMobile,
   getBillings,
   getBillingByTackOrder,
   importBillingHistory,
@@ -840,8 +1013,10 @@ module.exports = {
   normalizeBilling,
   normalizeBillingHistoryImport,
   postBillingPayment,
+  postBillingCustomerProfile,
   putBilling,
   postBilling,
   removeBilling,
+  resolveBillingProducts,
   resolveSelectedProducts
 };

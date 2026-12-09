@@ -189,6 +189,9 @@ async function listBillings(userId, dateRange = {}, customerFilter = null) {
       CASE WHEN b.paid_amount >= b.total_amount THEN 'Paid'
         WHEN b.paid_amount > 0 THEN 'Partial' ELSE 'Pending' END AS payment_status,
       (SELECT COUNT(*) FROM billing_payments p WHERE p.billing_id = b.id) AS payment_count,
+      (SELECT GROUP_CONCAT(DISTINCT p.payment_method ORDER BY p.payment_method SEPARATOR ', ')
+       FROM billing_payments p
+       WHERE p.billing_id = b.id AND p.payment_kind = 'PAYMENT') AS payment_method,
       b.created_at, b.updated_at, b.created_by,
       COALESCE(NULLIF(creator.name, ''), creator.username, b.created_by) AS created_by_name,
       b.updated_by, COALESCE(NULLIF(updater.name, ''), updater.username, b.updated_by) AS updated_by_name
@@ -327,6 +330,9 @@ async function getBillingById(id, userId) {
        CASE WHEN b.paid_amount >= b.total_amount THEN 'Paid'
          WHEN b.paid_amount > 0 THEN 'Partial' ELSE 'Pending' END AS payment_status,
        (SELECT COUNT(*) FROM billing_payments p WHERE p.billing_id = b.id) AS payment_count,
+       (SELECT GROUP_CONCAT(DISTINCT p.payment_method ORDER BY p.payment_method SEPARATOR ', ')
+        FROM billing_payments p
+        WHERE p.billing_id = b.id AND p.payment_kind = 'PAYMENT') AS payment_method,
        b.created_at, b.updated_at, b.created_by,
        COALESCE(NULLIF(creator.name, ''), creator.username, b.created_by) AS created_by_name,
        b.updated_by, COALESCE(NULLIF(updater.name, ''), updater.username, b.updated_by) AS updated_by_name

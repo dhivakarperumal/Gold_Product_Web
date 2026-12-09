@@ -56,10 +56,123 @@ const EMPTY_PRODUCT = {
   quantity: 1,
   price: ""
 };
+const EMPTY_MANUAL_PRODUCT = {
+  product_id: "",
+  product_name: "",
+  product_name_tamil: "",
+  category: "Manual",
+  metal_type: "Gold",
+  purity: "",
+  gross_weight: "",
+  stone_weight: "0",
+  net_gold_weight: null,
+  making_charge_type: "Percentage",
+  making_charge: "0",
+  making_charge_amount: 0,
+  wastage_type: "Percentage",
+  wastage: "0",
+  wastage_amount: 0,
+  rate_per_gram: "",
+  rate_unit: "gram",
+  quantity: 1,
+  price: ""
+};
 const EMPTY_EXCHANGE = { product_name: "", category: "", category_is_other: false, metal_type: "Gold", purity: "22K", weight: "", wastage_weight: "" };
 const PURITY_LABELS = { "999": "24K", "916": "22K", "833": "20K", "750": "18K", "585": "14K" };
 const inputClass = "mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-[#008577] focus:ring-2 focus:ring-emerald-100";
 const labelClass = "block text-xs font-semibold text-slate-600";
+
+function getLocalDateInputValue(date = new Date()) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0")
+  ].join("-");
+}
+
+function calculateManualProductPrice(product) {
+  const grossWeight = Number(product.gross_weight) || 0;
+  const stoneWeight = Number(product.stone_weight) || 0;
+  const netWeight = Math.round(Math.max(0, grossWeight - stoneWeight) * 1000) / 1000;
+  const rate = Number(product.rate_per_gram) || 0;
+  const goldValue = Math.round((netWeight * rate + Number.EPSILON) * 100) / 100;
+  const makingChargeValue = Number(product.making_charge) || 0;
+  const wastageValue = Number(product.wastage) || 0;
+  const makingChargeAmount = product.making_charge_type === "Percentage"
+    ? Math.round(goldValue * makingChargeValue) / 100
+    : makingChargeValue;
+  const wastageAmount = product.wastage_type === "Percentage"
+    ? Math.round(goldValue * wastageValue) / 100
+    : wastageValue;
+  const total = Math.round((goldValue + makingChargeAmount + wastageAmount + Number.EPSILON) * 100) / 100;
+  return { netWeight, goldValue, makingChargeAmount, wastageAmount, total };
+}
+
+function getEmptyManualProduct(metalRates) {
+  const firstGoldRate = metalRates.find((rate) => rate.metal_type === "Gold");
+  const firstRateValue = firstGoldRate?.rate_per_unit ?? firstGoldRate?.rate_per_gram;
+  return {
+    ...EMPTY_MANUAL_PRODUCT,
+    purity: firstGoldRate ? PURITY_LABELS[firstGoldRate.purity] || firstGoldRate.purity : "",
+    rate_per_gram: firstRateValue == null ? "" : String(firstRateValue)
+  };
+}
+
+function buildManualBillProduct(productToAdd, savedProductNames) {
+  const quantity = Number(productToAdd.quantity);
+  const productName = String(productToAdd.product_name || "").trim();
+  const savedName = savedProductNames.find(
+    (item) => item.name_english.toLocaleLowerCase() === productName.toLocaleLowerCase()
+  );
+  const grossWeight = Number(productToAdd.gross_weight);
+  const stoneWeight = Number(productToAdd.stone_weight || 0);
+  const rate = Number(productToAdd.rate_per_gram);
+  const makingCharge = Number(productToAdd.making_charge);
+  const wastage = Number(productToAdd.wastage);
+  if (!productName) return { error: "Enter a product name or choose a saved name." };
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 10000) {
+    return { error: "Enter a valid product quantity between 1 and 10000." };
+  }
+  if (!productToAdd.metal_type || !productToAdd.purity) {
+    return { error: "Choose a metal and purity." };
+  }
+  if (!Number.isFinite(grossWeight) || grossWeight <= 0
+    || !Number.isFinite(stoneWeight) || stoneWeight < 0 || stoneWeight > grossWeight) {
+    return { error: "Enter valid gross and stone weights; stone weight cannot exceed gross weight." };
+  }
+  if (!Number.isFinite(rate) || rate <= 0) return { error: "Enter a valid rate per gram." };
+  if (!Number.isFinite(makingCharge) || makingCharge < 0
+    || (productToAdd.making_charge_type === "Percentage" && makingCharge > 100)) {
+    return { error: "Enter a valid making charge." };
+  }
+  if (!Number.isFinite(wastage) || wastage < 0
+    || (productToAdd.wastage_type === "Percentage" && wastage > 100)) {
+    return { error: "Enter a valid wastage charge." };
+  }
+  const estimate = calculateManualProductPrice(productToAdd);
+  if (!Number.isFinite(estimate.total) || estimate.total <= 0) {
+    return { error: "The item estimate must be greater than zero." };
+  }
+  return {
+    product: {
+      ...productToAdd,
+      product_id: "",
+      product_name: savedName?.name_english || productName,
+      product_name_tamil: savedName?.name_tamil || "",
+      category: "Manual",
+      gross_weight: grossWeight,
+      stone_weight: stoneWeight,
+      net_gold_weight: estimate.netWeight,
+      making_charge: makingCharge,
+      making_charge_amount: estimate.makingChargeAmount,
+      wastage,
+      wastage_amount: estimate.wastageAmount,
+      rate_per_gram: rate,
+      quantity,
+      price: estimate.total
+    }
+  };
+}
 
 function decodeArray(value) {
   if (Array.isArray(value)) return value;
@@ -375,7 +488,7 @@ function getTackOrderPrefill(order) {
   };
 }
 
-function TextField({ label, value, onChange, type = "text", required = false, placeholder = "", min, step, readOnly = false }) {
+function TextField({ label, value, onChange, type = "text", required = false, placeholder = "", min, max, maxLength, step, readOnly = false, onBlur }) {
   return (
     <label className={labelClass}>
       {label}{required && <span className="ml-1 text-rose-500">*</span>}
@@ -387,8 +500,11 @@ function TextField({ label, value, onChange, type = "text", required = false, pl
         required={required}
         placeholder={placeholder}
         min={min}
+        max={max}
+        maxLength={maxLength}
         step={step}
         readOnly={readOnly}
+        onBlur={onBlur}
       />
     </label>
   );
@@ -705,6 +821,99 @@ function CatalogProductFields({ product, catalogProducts, loading, onSelect, sel
   );
 }
 
+function ManualProductFields({
+  product,
+  productNames,
+  productNamesLoading,
+  metalRates,
+  onChange,
+  onProductNameSelect,
+  onMetalSelect,
+  onPuritySelect
+}) {
+  const selectedRates = metalRates.filter((rate) => (
+    String(rate.metal_type).toLowerCase() === String(product.metal_type).toLowerCase()
+  ));
+  const purityLabel = (purity) => product.metal_type === "Gold" ? PURITY_LABELS[purity] || purity : purity;
+  const purityOptions = selectedRates.length
+    ? [...new Set(selectedRates.map((rate) => purityLabel(rate.purity)))]
+    : product.metal_type === "Gold" ? ["14K", "18K", "20K", "22K", "24K"] : [];
+  const availableMetals = [...new Set(metalRates.map((rate) => rate.metal_type))];
+  if (!availableMetals.includes(product.metal_type)) availableMetals.unshift(product.metal_type || "Gold");
+  const estimate = calculateManualProductPrice(product);
+  const weightIsValid = Number(product.gross_weight) > 0
+    && Number(product.stone_weight || 0) >= 0
+    && Number(product.stone_weight || 0) <= Number(product.gross_weight);
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 md:grid-cols-2">
+        <label className={labelClass}>
+          Product Name<span className="ml-1 text-rose-500">*</span>
+          <input
+            className={inputClass}
+            type="text"
+            list="billing-manual-product-names"
+            value={product.product_name}
+            onChange={(event) => onProductNameSelect(event.target.value)}
+            required
+            maxLength={150}
+            placeholder="Type a product name or choose a saved name"
+            autoComplete="off"
+          />
+          <datalist id="billing-manual-product-names">
+            {productNames.map((name) => (
+              <option key={name.id} value={name.name_english} label={name.name_tamil} />
+            ))}
+          </datalist>
+          {productNamesLoading && <span className="mt-1 block font-normal text-slate-500">Loading saved product names...</span>}
+          {!productNamesLoading && <span className="mt-1 block font-normal text-slate-500">Choose a saved name to fill its Tamil translation, or enter a new name directly.</span>}
+        </label>
+        <label className={labelClass}>
+          Metal<span className="ml-1 text-rose-500">*</span>
+          <CustomSelect className={inputClass} value={product.metal_type} onChange={(event) => onMetalSelect(event.target.value)} required>
+            {availableMetals.map((metal) => <option key={metal} value={metal}>{metal}</option>)}
+          </CustomSelect>
+        </label>
+        <label className={labelClass}>
+          Purity<span className="ml-1 text-rose-500">*</span>
+          <CustomSelect className={inputClass} value={product.purity} onChange={(event) => onPuritySelect(event.target.value)} required>
+            <option value="">Select purity</option>
+            {purityOptions.map((purity) => <option key={purity} value={purity}>{purity}</option>)}
+          </CustomSelect>
+        </label>
+        <TextField label="Gross Weight (g)" type="number" value={product.gross_weight} onChange={(value) => onChange("gross_weight", value)} required min="0.001" step="0.001" placeholder="0.000" />
+        <TextField label="Stone Weight (g)" type="number" value={product.stone_weight} onChange={(value) => onChange("stone_weight", value)} min="0" step="0.001" placeholder="0.000" />
+        <TextField label="Net Weight (g)" type="number" value={weightIsValid ? estimate.netWeight.toFixed(3) : ""} onChange={() => {}} readOnly placeholder="Gross weight minus stone weight" />
+        <label className={labelClass}>
+          Making Charge Type
+          <CustomSelect className={inputClass} value={product.making_charge_type} onChange={(event) => onChange("making_charge_type", event.target.value)}>
+            <option value="Percentage">Percentage (%)</option>
+            <option value="Fixed Amount">Fixed Amount (₹)</option>
+          </CustomSelect>
+        </label>
+        <TextField label={`Making Charge (${product.making_charge_type === "Percentage" ? "%" : "₹"})`} type="number" value={product.making_charge} onChange={(value) => onChange("making_charge", value)} required min="0" max={product.making_charge_type === "Percentage" ? "100" : undefined} step="0.01" placeholder="0" />
+        <label className={labelClass}>
+          Wastage Type
+          <CustomSelect className={inputClass} value={product.wastage_type} onChange={(event) => onChange("wastage_type", event.target.value)}>
+            <option value="Percentage">Percentage (%)</option>
+            <option value="Fixed Amount">Fixed Amount (₹)</option>
+          </CustomSelect>
+        </label>
+        <TextField label={`Wastage (${product.wastage_type === "Percentage" ? "%" : "₹"})`} type="number" value={product.wastage} onChange={(value) => onChange("wastage", value)} required min="0" max={product.wastage_type === "Percentage" ? "100" : undefined} step="0.01" placeholder="0" />
+        <TextField label="Rate / Gram (₹)" type="number" value={product.rate_per_gram} onChange={(value) => onChange("rate_per_gram", value)} required min="0.01" step="0.01" placeholder="Enter the selected purity rate" />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-50 px-4 py-3">
+        <div className="text-sm text-slate-600">
+          <p>Gold value: <strong>{currency(estimate.goldValue)}</strong></p>
+          <p className="mt-1 text-xs">Making {currency(estimate.makingChargeAmount)} · Wastage {currency(estimate.wastageAmount)}</p>
+        </div>
+        <p className="text-sm text-slate-600">Estimated item total: <strong className="text-lg font-black text-slate-900">{currency(estimate.total)}</strong></p>
+      </div>
+    </div>
+  );
+}
+
 export default function BillingManagement() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -721,9 +930,12 @@ export default function BillingManagement() {
   const [catalogProducts, setCatalogProducts] = useState([]);
   const [catalogProductDetails, setCatalogProductDetails] = useState([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
+  const [savedProductNames, setSavedProductNames] = useState([]);
+  const [productNamesLoading, setProductNamesLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(() => Boolean(tackOrderPrefill)
-    || new URLSearchParams(window.location.search).get("new") === "1");
+    || new URLSearchParams(location.search).get("new") === "1");
+  const [productEntryMode, setProductEntryMode] = useState("catalog");
   const [editingBillId, setEditingBillId] = useState(null);
   const [tackOrderSourceId, setTackOrderSourceId] = useState(tackOrderPrefill?.sourceId || null);
   const [tackOrderSourceNo, setTackOrderSourceNo] = useState(tackOrderPrefill?.sourceNo || "");
@@ -733,12 +945,16 @@ export default function BillingManagement() {
   const [cashCollectedManuallyEdited, setCashCollectedManuallyEdited] = useState(false);
   const [cashCollectionMethod, setCashCollectionMethod] = useState("Cash");
   const [viewingBill, setViewingBill] = useState(null);
+  const [collectingPayment, setCollectingPayment] = useState(null);
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState("Cash");
+  const [paymentDate, setPaymentDate] = useState(() => getLocalDateInputValue());
+  const [paymentReference, setPaymentReference] = useState("");
+  const [recordingPayment, setRecordingPayment] = useState(false);
   const [billSearch, setBillSearch] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("ALL");
   const [billView, setBillView] = useState("list");
   const [todayKey] = useState(() => new Date().toLocaleDateString("en-CA"));
-  const [registeredCustomers, setRegisteredCustomers] = useState([]);
-  const [registeredCustomersLoading, setRegisteredCustomersLoading] = useState(true);
   const [customers, setCustomers] = useState(() => tackOrderPrefill?.customers || [{ ...EMPTY_CUSTOMER }]);
   const [products, setProducts] = useState(() => tackOrderPrefill?.products || []);
   const [productToAdd, setProductToAdd] = useState({ ...EMPTY_PRODUCT });
@@ -754,6 +970,16 @@ export default function BillingManagement() {
     [currentGoldRates]
   );
   const getProductWithCatalogDetails = (product) => {
+    const savedProductName = savedProductNames.find(
+      (item) => String(item.name_english || "").trim().toLocaleLowerCase()
+        === String(product.product_name || "").trim().toLocaleLowerCase()
+    );
+    const storedTamilName = String(product.product_name_tamil || product.name_tamil || "").trim();
+    const savedTamilName = String(savedProductName?.name_tamil || "").trim();
+    const tamilName = (!storedTamilName || /^[?\uFFFD\s]+$/.test(storedTamilName))
+      && savedTamilName && !/^[?\uFFFD\s]+$/.test(savedTamilName)
+      ? savedTamilName
+      : storedTamilName;
     const catalogProduct = catalogProductDetails.find(
       (item) => String(item.id) === String(product.product_id)
     );
@@ -762,6 +988,7 @@ export default function BillingManagement() {
     const catalogRate = Number(catalogProduct?.gold_rate_per_gram);
     return resolveProductDetails({
       ...product,
+      product_name_tamil: tamilName,
       images: product.images ?? catalogProduct?.images,
       metal_type: product.metal_type || catalogProduct?.metal_type,
       gross_weight: product.gross_weight ?? catalogProduct?.gross_weight,
@@ -828,17 +1055,17 @@ export default function BillingManagement() {
   useEffect(() => { loadCatalogProducts(); }, [loadCatalogProducts]);
   useEffect(() => {
     let active = true;
-    api.get("/customers")
+    api.get("/product-names")
       .then(({ data }) => {
-        if (!Array.isArray(data)) throw new TypeError("The customers response must be an array");
-        if (active) setRegisteredCustomers(data);
+        if (!Array.isArray(data)) throw new TypeError("The product names response must be an array");
+        if (active) setSavedProductNames(data.filter((item) => item.status === "Active"));
       })
       .catch((error) => {
-        console.error("Failed to load registered customers:", error);
-        if (active) toast.error(error.response?.data?.message || "Could not load saved customers.");
+        console.error("Failed to load saved product names:", error);
+        if (active) toast.error(error.response?.data?.message || error.message || "Could not load saved product names.");
       })
       .finally(() => {
-        if (active) setRegisteredCustomersLoading(false);
+        if (active) setProductNamesLoading(false);
       });
     return () => { active = false; };
   }, []);
@@ -849,13 +1076,13 @@ export default function BillingManagement() {
     if (linkedBill) setViewingBill(linkedBill);
   }, [bills, loading, tackOrderPrefill?.sourceId]);
   useEffect(() => {
-    const billId = location.state?.viewBillingId;
+    const billId = location.state?.viewBillingId || new URLSearchParams(location.search).get("billId");
     if (!billId || loading) return;
     const bill = bills.find((item) => String(item.id) === String(billId));
     if (bill) setViewingBill(bill);
     else toast.error("That bill could not be found in this shop.");
     navigate(location.pathname, { replace: true, state: null });
-  }, [bills, loading, location.pathname, location.state, navigate]);
+  }, [bills, loading, location.pathname, location.search, location.state, navigate]);
   useEffect(() => {
     if (location.state?.tackOrderToBill) {
       navigate(location.pathname, { replace: true, state: null });
@@ -1029,12 +1256,13 @@ export default function BillingManagement() {
     const lineItems = [
       ...billProducts.map((product) => ({
         name: product.product_name,
+        tamilName: product.product_name_tamil,
         category: product.category,
         purity: product.purity,
         makingCharge: formatMakingCharge(product),
+        wastageAmount: product.wastage_amount,
         quantity: Number(product.quantity) || 1,
-        weight: null,
-        wastageWeight: null,
+        weight: product.gross_weight,
         netWeight: product.net_gold_weight,
         rate: product.rate_per_gram,
         rateUnit: product.rate_unit || "gram",
@@ -1043,12 +1271,13 @@ export default function BillingManagement() {
       })),
       ...billExchanges.map((exchange) => ({
         name: exchange.product_name || "Exchange item",
+        tamilName: "",
         category: exchange.category,
         purity: `${exchange.metal_type || ""} ${exchange.purity || ""}`.trim(),
         makingCharge: "—",
+        wastageAmount: null,
         quantity: 1,
         weight: exchange.weight,
-        wastageWeight: exchange.wastage_weight,
         netWeight: exchange.net_weight,
         rate: exchange.rate_per_unit,
         rateUnit: exchange.rate_unit || "gram",
@@ -1056,29 +1285,29 @@ export default function BillingManagement() {
         isExchange: true
       }))
     ];
-    const rows = lineItems.map((item, index) => `
-      <tr>
-        <td>${index + 1}</td>
-        <td class="${item.isExchange ? "exchange" : ""}">${escapeHtml(item.name || "—")}</td>
-        <td>${item.quantity}</td>
-        <td>${escapeHtml(item.category || "—")}</td>
-        <td>${escapeHtml(item.purity || "—")}</td>
-        <td>${escapeHtml(item.makingCharge)}</td>
-        <td>${item.isExchange ? formatWeight(item.weight, item.rateUnit === "carat" ? "carat" : "g") : "—"}</td>
-        <td>${item.isExchange ? formatWeight(item.wastageWeight, item.rateUnit === "carat" ? "carat" : "g") : "—"}</td>
-        <td>${item.isExchange ? formatWeight(item.netWeight, item.rateUnit === "carat" ? "carat" : "g") : "—"}</td>
-        <td class="amount">${item.rate == null || item.rate === "" ? "—" : `${currency(item.rate)} / ${escapeHtml(item.rateUnit)}`}</td>
-        <td class="amount ${item.isExchange ? "exchange" : ""}">${item.isExchange ? "−" : ""}${currency(Math.abs(item.amount))}</td>
-      </tr>
-    `).join("");
-    const customerDetails = billCustomers.map((customer) => `
-      <div class="customer">
-        <strong>${escapeHtml(customer.name || "Customer")}</strong>
-        ${customer.phone ? `<div>${escapeHtml(customer.phone)}</div>` : ""}
-        ${customer.email ? `<div>${escapeHtml(customer.email)}</div>` : ""}
-        ${customer.address ? `<div>${escapeHtml(customer.address)}</div>` : ""}
-      </div>
-    `).join("");
+    const rows = lineItems.map((item, index) => {
+      const weightUnit = item.rateUnit === "carat" ? "carat" : "g";
+      const details = [
+        [item.category, item.purity].filter(Boolean).join(" · "),
+        item.weight == null || item.weight === "" ? "" : `Gross ${formatWeight(item.weight, weightUnit)}`,
+        item.netWeight == null || item.netWeight === "" ? "" : `Net ${formatWeight(item.netWeight, weightUnit)}`,
+        item.makingCharge === "—" ? "" : `Making ${item.makingCharge}`,
+        Number(item.wastageAmount) > 0 ? `Wastage ${currency(item.wastageAmount)}` : ""
+      ].filter(Boolean).join(" · ");
+      return `
+        <tr>
+          <td class="serial">${index + 1}</td>
+          <td class="description">
+            <strong>${escapeHtml(item.name || "—")}</strong>
+            ${item.tamilName ? `<br><small lang="ta">${escapeHtml(item.tamilName)}</small>` : ""}
+            ${details ? `<br><small>${escapeHtml(details)}</small>` : ""}
+          </td>
+          <td class="rate">${item.rate == null || item.rate === "" ? "—" : `${currency(item.rate)} / ${escapeHtml(item.rateUnit)}`}</td>
+          <td class="quantity">${Number(item.quantity) || 1}</td>
+          <td class="amount ${item.isExchange ? "exchange" : ""}">${item.isExchange ? "−" : ""}${currency(Math.abs(item.amount))}</td>
+        </tr>
+      `;
+    }).join("");
     const exchangeTotal = billExchanges.reduce((sum, item) => sum + (Number(item.credit_amount) || 0), 0);
     const date = bill.created_at ? new Date(bill.created_at).toLocaleDateString("en-IN") : "—";
     let receiptSettings;
@@ -1112,7 +1341,18 @@ export default function BillingManagement() {
     const shopName = escapeHtml(receiptSettings.shopName);
     const shopAddress = escapeHtml(receiptSettings.address);
     const shopGstNumber = escapeHtml(receiptSettings.gstNumber);
+    const shopPhone = escapeHtml(receiptSettings.phone);
     const footerMessage = escapeHtml(receiptSettings.footerMessage);
+    const customerNames = billCustomers.map((customer) => customer.name).filter(Boolean).join(", ");
+    const customerPhones = billCustomers.map((customer) => customer.phone).filter(Boolean).join(", ");
+    const customerAddresses = billCustomers.map((customer) => customer.address).filter(Boolean).join(", ");
+    const customerEmails = billCustomers.map((customer) => customer.email).filter(Boolean).join(", ");
+    const paymentMethod = escapeHtml(bill.payment_method || "—");
+    const balanceDue = Math.max(0, Number(bill.balance_due) || 0);
+    const paidInFull = balanceDue === 0;
+    const statusStamp = paidInFull
+      ? `<div class="stamp paid"><strong>PAID</strong><small>PAID IN FULL</small></div>`
+      : `<div class="stamp due"><strong>BALANCE DUE</strong><small>Due ${currency(balanceDue)}</small></div>`;
 
     try {
       printWindow.document.open();
@@ -1123,69 +1363,102 @@ export default function BillingManagement() {
           <title>Bill ${escapeHtml(bill.invoice_no)}</title>
           <style>
             * { box-sizing: border-box; }
-            body { margin: 0; padding: 36px; color: #1e293b; font: 14px Arial, sans-serif; }
-            header { display: flex; flex-direction: column; align-items: center; gap: 12px; padding-bottom: 12px; text-align: center; }
-            .brand { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-            .logo { display: block; width: 96px; height: 76px; object-fit: contain; }
-            h1 { margin: 0 0 6px; color: #00695c; font-size: 26px; }
-            .address { max-width: 620px; color: #475569; line-height: 1.5; }
-            .invoice-meta { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 12px 0; border-top: 1px solid #cbd5e1; border-bottom: 2px solid #00695c; }
-            .invoice-meta-right { text-align: right; }
-            h2 { margin: 24px 0 10px; font-size: 16px; }
-            p { margin: 4px 0; }
-            .customers { display: flex; flex-wrap: wrap; gap: 20px; }
-            .customer { min-width: 200px; line-height: 1.6; }
-            table { width: 100%; margin-top: 12px; border-collapse: collapse; }
-            th, td { padding: 10px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; }
-            th { background: #f1f5f9; font-size: 11px; text-transform: uppercase; }
-            .amount { text-align: right; white-space: nowrap; }
-            .exchange { color: #be123c; font-weight: 600; }
-            th.amount { text-align: right; }
-            .totals { width: min(100%, 340px); margin: 20px 0 0 auto; }
-            .total-row { display: flex; justify-content: space-between; gap: 20px; padding: 6px 0; }
-            .grand-total { margin-top: 6px; padding-top: 12px; border-top: 2px solid #cbd5e1; font-size: 18px; font-weight: 700; }
-            footer { margin-top: 36px; padding-top: 16px; border-top: 1px solid #cbd5e1; color: #475569; text-align: center; line-height: 1.6; }
-            footer strong { display: block; margin-bottom: 4px; color: #00695c; font-size: 15px; }
-            footer .thanks { color: #1e293b; font-weight: 600; }
-            @page { margin: 0; }
-            @media print { body { padding: 12mm; } }
+            body { margin: 0; padding: 0; color: #13314c; font: 9px Arial, sans-serif; }
+            .invoice { position: relative; width: calc(100% - 16mm); max-width: 170mm; min-height: 125mm; margin: 8mm auto; padding: 6mm; overflow: hidden; border: 1px solid #3985bd; }
+            .watermark { position: absolute; z-index: 0; top: 50%; left: 50%; width: 80mm; max-height: 80mm; object-fit: contain; opacity: .055; transform: translate(-50%, -50%); pointer-events: none; }
+            .content { position: relative; z-index: 1; }
+            .brand { display: flex; align-items: center; gap: 3mm; min-height: 18mm; padding-bottom: 3mm; border-bottom: 1px solid #c8d8e6; }
+            .logo { flex: 0 0 auto; width: 22mm; height: 17mm; object-fit: contain; }
+            .shop-info { min-width: 0; flex: 1; }
+            .shop-name { margin: 0 0 1mm; color: #123d60; font-size: 14px; font-weight: 800; }
+            .address { margin: 0; color: #526b80; font-size: 8px; line-height: 1.35; }
+            .contact { flex: 0 0 auto; text-align: right; line-height: 1.7; }
+            .invoice-number { color: #b63b00; font-size: 9px; font-weight: 800; }
+            .invoice-title { width: max-content; margin: 2mm auto 3mm; padding: 1mm 4mm; border: 1px solid #12639a; border-radius: 2px; color: #123d60; font-size: 9px; font-weight: 800; letter-spacing: 1px; }
+            .payment-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; padding: 1mm 0 2mm; border-bottom: 1px dashed #9bb5ca; }
+            .payment-meta div { display: flex; justify-content: space-between; gap: 2mm; }
+            .payment-meta span { color: #536c82; }
+            .payment-meta strong { color: #123d60; }
+            .section-title { margin: 3mm 0 1mm; color: #123d60; font-size: 8px; font-weight: 800; letter-spacing: 1px; }
+            .party-row { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; min-height: 6mm; padding: 1.2mm 0; border-bottom: 1px dashed #a9bfd1; }
+            .party-field { display: flex; gap: 2mm; min-width: 0; }
+            .party-field span { flex: 0 0 auto; color: #536c82; }
+            .party-field strong { min-width: 0; overflow-wrap: anywhere; color: #153b5c; }
+            table { width: 100%; margin-top: 3mm; border-collapse: collapse; }
+            th, td { padding: 1.8mm 1.4mm; border: 1px solid #c0d0df; text-align: left; vertical-align: top; }
+            th { background: #123d60; color: white; font-size: 7px; letter-spacing: .2px; text-transform: uppercase; }
+            td { color: #1f3a52; }
+            .serial, .quantity { width: 8mm; text-align: center; }
+            .description { width: 48%; }
+            .description strong { font-size: 8px; }
+            .description small { color: #536c82; font-size: 7px; line-height: 1.45; }
+            .description [lang="ta"] { font-family: "Nirmala UI", "Latha", "Noto Sans Tamil", "Arial Unicode MS", sans-serif; }
+            .rate, .amount { text-align: right; white-space: nowrap; }
+            .exchange { color: #c62828; font-weight: 700; }
+            .summary { display: grid; grid-template-columns: 30mm minmax(0, 1fr); gap: 4mm; align-items: center; margin-top: 3mm; }
+            .stamp { display: flex; min-height: 17mm; flex-direction: column; align-items: center; justify-content: center; gap: 1mm; border: 1.4px solid currentColor; border-radius: 3px; text-align: center; transform: rotate(-8deg); }
+            .stamp strong { font-size: 10px; letter-spacing: 1px; }
+            .stamp small { font-size: 7px; font-weight: 700; }
+            .stamp.paid { color: #125b88; }
+            .stamp.due { color: #b64b0c; }
+            .totals { min-width: 0; }
+            .total-row { display: flex; justify-content: space-between; gap: 4mm; padding: 1mm 0; }
+            .grand-total { margin-top: 1mm; padding: 2mm 0; border-top: 1.5px solid #1b6fa4; border-bottom: 1px solid #c4d4e1; color: #123d60; font-size: 12px; font-weight: 800; }
+            .due-total { font-weight: 800; }
+            footer { margin-top: 4mm; padding-top: 3mm; border-top: 1px solid #c8d8e6; color: #123d60; text-align: center; font-size: 8px; font-weight: 700; }
+            @page { size: A4; margin: 0; }
+            @media print { .invoice { margin: 8mm auto; } }
+            @media screen and (max-width: 520px) { .invoice { width: calc(100% - 16px); margin: 8px auto; padding: 12px; } .logo { width: 18mm; } .shop-name { font-size: 12px; } .contact { max-width: 30%; overflow-wrap: anywhere; } }
           </style>
         </head>
         <body>
-          <header>
-            <div class="brand">
-              ${logoUrl ? `<img id="shop-logo" class="logo" src="${escapeHtml(logoUrl)}" alt="${shopName} logo" />` : ""}
-              <div>
-                <h1>${shopName}</h1>
-                ${shopAddress ? `<p class="address">${shopAddress}</p>` : ""}
-                ${shopGstNumber ? `<p class="address"><strong>GSTIN:</strong> ${shopGstNumber}</p>` : ""}
+          <main class="invoice">
+            ${logoUrl ? `<img class="watermark" src="${escapeHtml(logoUrl)}" alt="" />` : ""}
+            <div class="content">
+              <header class="brand">
+                ${logoUrl ? `<img id="shop-logo" class="logo" src="${escapeHtml(logoUrl)}" alt="${shopName} logo" />` : ""}
+                <div class="shop-info">
+                  <h1 class="shop-name">${shopName}</h1>
+                  ${shopAddress ? `<p class="address">${shopAddress}</p>` : ""}
+                  ${shopGstNumber ? `<p class="address"><strong>GSTIN:</strong> ${shopGstNumber}</p>` : ""}
+                </div>
+                <div class="contact">
+                  ${shopPhone ? `<div><strong>Cell:</strong> ${shopPhone}</div>` : ""}
+                  <div class="invoice-number">Bill No. ${escapeHtml(bill.invoice_no || "—")}</div>
+                </div>
+              </header>
+              <div class="invoice-title">INVOICE</div>
+              <div class="payment-meta">
+                <div><span>Payment</span><strong>${bill.payment_type === "EXCHANGE_GOLD" ? "Exchange Gold" : "Full Payment"}</strong></div>
+                <div><span>Payment Method</span><strong>${paymentMethod}</strong></div>
               </div>
+              <h2 class="section-title">PARTY DETAILS</h2>
+              <div class="party-row">
+                <div class="party-field"><span>Date:</span><strong>${escapeHtml(date)}</strong></div>
+                ${customerPhones ? `<div class="party-field"><span>Cell:</span><strong>${escapeHtml(customerPhones)}</strong></div>` : "<div></div>"}
+              </div>
+              <div class="party-row"><div class="party-field"><span>Party Name:</span><strong>${escapeHtml(customerNames || "—")}</strong></div></div>
+              ${customerAddresses ? `<div class="party-row"><div class="party-field"><span>Party Address:</span><strong>${escapeHtml(customerAddresses)}</strong></div></div>` : ""}
+              ${customerEmails ? `<div class="party-row"><div class="party-field"><span>Party Mail ID:</span><strong>${escapeHtml(customerEmails)}</strong></div></div>` : ""}
+              <table>
+                <thead><tr><th>S.No.</th><th>Description of Goods</th><th class="rate">Rate</th><th class="quantity">Qty</th><th class="amount">Amount</th></tr></thead>
+                <tbody>${rows || '<tr><td colspan="5">No items</td></tr>'}</tbody>
+              </table>
+              <div class="summary">
+                ${statusStamp}
+                <div class="totals">
+                  <div class="total-row"><span>Sub-Total</span><span>${currency(bill.sub_total)}</span></div>
+                  ${Number(bill.discount_amount) > 0 ? `<div class="total-row"><span>Discount</span><span>−${currency(bill.discount_amount)}</span></div>` : ""}
+                  ${exchangeTotal > 0 ? `<div class="total-row"><span>Exchange Amount</span><span>−${currency(exchangeTotal)}</span></div>` : ""}
+                  <div class="total-row"><span>GST</span><span>${currency(bill.gst_amount)}</span></div>
+                  <div class="total-row grand-total"><span>Total</span><span>${currency(bill.total_amount)}</span></div>
+                  <div class="total-row"><span>Paid</span><span>${currency(bill.paid_amount)}</span></div>
+                  <div class="total-row due-total"><span>Balance Due</span><span>${currency(balanceDue)}</span></div>
+                </div>
+              </div>
+              <footer>${footerMessage || ""}</footer>
             </div>
-          </header>
-          <div class="invoice-meta">
-            <p>Invoice No: <strong>${escapeHtml(bill.invoice_no || "—")}</strong></p>
-            <div class="invoice-meta-right">
-              <p>Date: ${escapeHtml(date)}</p>
-              <p>Payment: ${bill.payment_type === "EXCHANGE_GOLD" ? "Exchange Gold" : "Full Payment"}</p>
-            </div>
-          </div>
-          <h2>Customer${billCustomers.length === 1 ? "" : "s"}</h2>
-          <div class="customers">${customerDetails || "<p>No customer details</p>"}</div>
-          <h2>Items</h2>
-          <table>
-            <thead><tr><th>S.No.</th><th>Item</th><th>Qty</th><th>Category</th><th>Purity</th><th>Making Charge</th><th>Weight</th><th>Wastage</th><th>Net Weight</th><th class="amount">Rate</th><th class="amount">Amount</th></tr></thead>
-            <tbody>${rows || '<tr><td colspan="11">No items</td></tr>'}</tbody>
-          </table>
-          <div class="totals">
-            <div class="total-row"><span>Sub-Total</span><span>${currency(bill.sub_total)}</span></div>
-            ${Number(bill.discount_amount) > 0 ? `<div class="total-row"><span>Discount</span><span>−${currency(bill.discount_amount)}</span></div>` : ""}
-            ${exchangeTotal > 0 ? `<div class="total-row"><span>Exchange Amount</span><span>−${currency(exchangeTotal)}</span></div>` : ""}
-            <div class="total-row"><span>GST (${escapeHtml(Number(bill.gst_rate || 0))}%, ${escapeHtml(bill.tax_mode || "Tax Exclusive")})</span><span>${currency(bill.gst_amount)}</span></div>
-            <div class="total-row grand-total"><span>Total</span><span>${currency(bill.total_amount)}</span></div>
-          </div>
-          <footer>
-            ${footerMessage ? `<div class="thanks">${footerMessage}</div>` : ""}
-          </footer>
+          </main>
         </body>
       </html>`);
       printWindow.document.close();
@@ -1221,6 +1494,7 @@ export default function BillingManagement() {
 
   const resetForm = () => {
     setEditingBillId(null);
+    setProductEntryMode("catalog");
     setTackOrderSourceId(null);
     setTackOrderSourceNo("");
     setTackOrderAdvanceAmount("0");
@@ -1242,6 +1516,7 @@ export default function BillingManagement() {
     const billCustomers = decodeArray(bill.customers);
     const billProducts = decodeArray(bill.products);
     const billExchanges = decodeArray(bill.exchanges);
+    setProductEntryMode("catalog");
     setEditingBillId(bill.id);
     setCustomers(billCustomers.length ? billCustomers : [{ ...EMPTY_CUSTOMER }]);
     setProducts(billProducts.map((product) => ({
@@ -1288,44 +1563,133 @@ export default function BillingManagement() {
     }
   };
 
+  const startPaymentCollection = (bill) => {
+    const balanceDue = Number(bill.balance_due);
+    if (!Number.isFinite(balanceDue) || balanceDue <= 0) {
+      toast.error("This bill has no outstanding balance.");
+      return;
+    }
+    setCollectingPayment(bill);
+    setPaymentAmount(balanceDue.toFixed(2));
+    setPaymentMethod("Cash");
+    setPaymentDate(getLocalDateInputValue());
+    setPaymentReference("");
+  };
+
+  const recordPayment = async (event) => {
+    event.preventDefault();
+    if (!collectingPayment) return;
+    const amount = Number(paymentAmount);
+    const balanceDue = Number(collectingPayment.balance_due);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > balanceDue || !paymentDate) {
+      toast.error("Enter a valid payment date and an amount no greater than the remaining balance.");
+      return;
+    }
+    setRecordingPayment(true);
+    try {
+      const { data } = await api.post(`/billings/${collectingPayment.id}/payments`, {
+        payment_kind: "PAYMENT",
+        amount: amount.toFixed(2),
+        payment_method: paymentMethod,
+        payment_date: paymentDate,
+        reference_number: paymentReference.trim(),
+        idempotency_key: `billing-payment:${collectingPayment.id}:${Date.now()}:${Math.random().toString(36).slice(2, 12)}`
+      });
+      if (viewingBill?.id === data.id) setViewingBill(data);
+      setCollectingPayment(null);
+      toast.success("Payment recorded and bill balance updated.");
+      await loadBills();
+    } catch (error) {
+      console.error("Failed to record billing payment:", error);
+      toast.error(error.response?.data?.message || error.message || "Could not record payment.");
+    } finally {
+      setRecordingPayment(false);
+    }
+  };
+
   const updateRow = (setter, rows, index, field, value) => {
     setter(rows.map((row, rowIndex) => rowIndex === index ? { ...row, [field]: value } : row));
   };
 
   const updateBillingCustomer = (index, field, value) => {
     setCustomers((rows) => rows.map((row, rowIndex) => rowIndex === index
-      ? { ...row, [field]: value, customer_id: "" }
+      ? {
+        ...row,
+        [field]: value,
+        customer_id: "",
+        ...(field === "phone" ? {
+          lookup_status: "",
+          previous_due_bills: [],
+          previous_due_lookup_failed: false,
+          ...(row.customer_id || row.lookup_status === "found"
+            ? { name: "", email: "", address: "" }
+            : {})
+        } : {})
+      }
       : row));
   };
 
-  const selectBillingCustomer = (index, customerId) => {
-    if (!customerId) {
-      setCustomers((rows) => rows.map((row, rowIndex) => rowIndex === index
-        ? { ...row, customer_id: "" }
-        : row));
-      return;
-    }
-    const selected = registeredCustomers.find((item) => String(item.id) === customerId);
-    if (!selected) {
-      toast.error("That saved customer could not be found.");
-      return;
-    }
-    const address = [
-      selected.address,
-      selected.city,
-      selected.district,
-      selected.state,
-      selected.pincode
-    ].filter(Boolean).join(", ");
+  const lookupBillingCustomerByPhone = async (index, phone) => {
+    const mobileDigits = String(phone || "").replace(/\D/g, "");
+    if (mobileDigits.length < 6) return;
     setCustomers((rows) => rows.map((row, rowIndex) => rowIndex === index
-      ? {
-        customer_id: String(selected.id),
-        name: selected.full_name || "",
-        phone: selected.mobile || "",
-        email: selected.email || "",
-        address
-      }
+      ? { ...row, lookup_status: "searching" }
       : row));
+    try {
+      const { data } = await api.get("/billings/customers/lookup", { params: { phone } });
+      if (!data || !("customer" in data)) throw new TypeError("The customer lookup response is invalid");
+      const match = data.customer;
+      const address = match
+        ? [match.address, match.city, match.district, match.state, match.pincode].filter(Boolean).join(", ")
+        : "";
+
+      let previousDueBills = [];
+      let previousDueLookupFailed = false;
+      try {
+        const { data: billingHistory } = await api.get("/billings", {
+          params: match?.id ? { customer_id: match.id } : { phone }
+        });
+        if (!Array.isArray(billingHistory)) throw new TypeError("The billing history response must be an array");
+        previousDueBills = billingHistory
+          .filter((bill) => Number(bill.balance_due) > 0)
+          .map((bill) => ({
+            invoice_no: bill.invoice_no,
+            balance_due: Number(bill.balance_due)
+          }));
+      } catch (error) {
+        console.error("Failed to check previous customer balances:", error);
+        previousDueLookupFailed = true;
+      }
+
+      setCustomers((rows) => rows.map((row, rowIndex) => {
+        if (rowIndex !== index || String(row.phone || "").replace(/\D/g, "") !== mobileDigits) return row;
+        return {
+          ...row,
+          ...(match ? {
+            customer_id: match.id ? String(match.id) : "",
+            name: match.full_name || row.name,
+            email: match.email || "",
+            address,
+            lookup_status: "found"
+          } : {
+            customer_id: "",
+            lookup_status: "new"
+          }),
+          previous_due_bills: previousDueBills,
+          previous_due_lookup_failed: previousDueLookupFailed
+        };
+      }));
+      if (previousDueLookupFailed) {
+        toast.error("Could not check previous bill balances. You can still create this bill.");
+      }
+    } catch (error) {
+      console.error("Failed to look up billing customer:", error);
+      setCustomers((rows) => rows.map((row, rowIndex) => rowIndex === index
+        && String(row.phone || "").replace(/\D/g, "") === mobileDigits
+        ? { ...row, lookup_status: "error" }
+        : row));
+      toast.error(error.response?.data?.message || "Could not look up this customer.");
+    }
   };
 
   const selectCatalogProduct = (productId) => {
@@ -1356,23 +1720,121 @@ export default function BillingManagement() {
     }, metalRates, currentGoldRates));
   };
 
+  const selectManualProductName = (productName) => {
+    const normalizedName = String(productName || "").trim();
+    const savedName = savedProductNames.find(
+      (item) => item.name_english.toLocaleLowerCase() === normalizedName.toLocaleLowerCase()
+    );
+    setProductToAdd((product) => ({
+      ...product,
+      product_name: savedName?.name_english || productName,
+      product_name_tamil: savedName?.name_tamil || "",
+      category: "Manual"
+    }));
+  };
+
+  const selectManualMetal = (metalType) => {
+    const firstRate = metalRates.find((rate) => rate.metal_type === metalType);
+    const firstRateValue = firstRate?.rate_per_unit ?? firstRate?.rate_per_gram;
+    const purity = firstRate
+      ? metalType === "Gold" ? PURITY_LABELS[firstRate.purity] || firstRate.purity : firstRate.purity
+      : "";
+    setProductToAdd((product) => ({
+      ...product,
+      metal_type: metalType,
+      purity,
+      rate_per_gram: firstRateValue == null ? "" : String(firstRateValue)
+    }));
+  };
+
+  const selectManualPurity = (purity) => {
+    const rate = findItemRate(metalRates, productToAdd.metal_type, purity);
+    const rateValue = rate?.rate_per_unit ?? rate?.rate_per_gram;
+    setProductToAdd((product) => ({
+      ...product,
+      purity,
+      rate_per_gram: rateValue == null ? "" : String(rateValue)
+    }));
+  };
+
   const addSelectedProduct = () => {
-    if (!productToAdd.product_id) {
-      toast.error("Choose a catalog product before adding it.");
-      return;
+    if (productEntryMode === "catalog") {
+      if (!productToAdd.product_id) {
+        toast.error("Choose a catalog product before adding it.");
+        return;
+      }
+      setProducts((rows) => [...rows, productToAdd]);
+    } else {
+      const { product, error } = buildManualBillProduct(productToAdd, savedProductNames);
+      if (error) {
+        toast.error(error);
+        return;
+      }
+      setProducts((rows) => [...rows, product]);
     }
-    setProducts((rows) => [...rows, productToAdd]);
-    setProductToAdd({ ...EMPTY_PRODUCT });
+    setProductToAdd(productEntryMode === "manual"
+      ? getEmptyManualProduct(metalRates)
+      : { ...EMPTY_PRODUCT });
   };
 
   const saveBill = async (event) => {
     event.preventDefault();
-    if (products.length === 0) {
-      toast.error("Add at least one product.");
-      return;
+    let productsToSave = products;
+    if (productsToSave.length === 0) {
+      if (productEntryMode === "catalog" && productToAdd.product_id) {
+        productsToSave = [productToAdd];
+      } else if (productEntryMode === "manual" && productToAdd.product_name) {
+        const { product, error } = buildManualBillProduct(productToAdd, savedProductNames);
+        if (error) {
+          toast.error(error);
+          return;
+        }
+        productsToSave = [product];
+      }
+      if (productsToSave.length === 0) {
+        toast.error("Choose a product, complete its details, and add it to the bill before saving.");
+        return;
+      }
+      setProducts(productsToSave);
     }
-    if (products.some((product) => !product.product_id)) {
-      toast.error("Select a catalog product for each product row.");
+
+    const subtotalForBill = productsToSave.reduce(
+      (sum, product) => sum + (Number(product.price) || 0) * (Number(product.quantity) || 1),
+      0
+    );
+    const validDiscountForBill = Number.isFinite(discountAmount)
+      && discountAmount >= 0
+      && discountAmount <= subtotalForBill
+      && discountAmount + exchangeCredit <= subtotalForBill;
+    const taxableSubtotalForBill = Math.max(0, subtotalForBill - discountAmount - exchangeCredit);
+    const gstForBill = validGst && validDiscountForBill && gstRate > 0
+      ? taxMode === "Tax Inclusive"
+        ? Math.round((taxableSubtotalForBill * gstRate / (100 + gstRate)) * 100) / 100
+        : Math.round(taxableSubtotalForBill * gstRate) / 100
+      : 0;
+    const totalForBill = roundCurrencyAmount(taxMode === "Tax Inclusive"
+      ? taxableSubtotalForBill
+      : Math.round((taxableSubtotalForBill + gstForBill) * 100) / 100);
+    const advanceAmount = tackOrderSourceId ? Number(tackOrderAdvanceAmount) || 0 : 0;
+    const validAdvanceAmountForBill = Number.isFinite(advanceAmount)
+      && advanceAmount >= 0
+      && advanceAmount <= totalForBill;
+    const maxCashCollectedForBill = Math.max(0, totalForBill - advanceAmount);
+    const cashCollected = Number(cashCollectedManuallyEdited
+      ? cashCollectedAmount
+      : String(maxCashCollectedForBill));
+    const validCashCollectedForBill = Number.isFinite(cashCollected)
+      && cashCollected >= 0
+      && cashCollected <= maxCashCollectedForBill;
+
+    if (productsToSave.some((product) => !product.product_id && (
+      !String(product.product_name || "").trim()
+      || !String(product.category || "").trim()
+      || !Number.isSafeInteger(Number(product.quantity)) || Number(product.quantity) < 1
+      || !String(product.price ?? "").trim()
+      || !Number.isFinite(Number(product.price)) || Number(product.price) < 0
+    ))) {
+      toast.error("Each manual product needs a name, category, valid quantity, and non-negative price.");
       return;
     }
     if (paymentType === "EXCHANGE_GOLD" && exchanges.length === 0) {
@@ -1399,25 +1861,25 @@ export default function BillingManagement() {
       toast.error("Enter a valid rate for each exchange item.");
       return;
     }
-    if (exchangeCredit > subtotal) {
+    if (exchangeCredit > subtotalForBill) {
       toast.error("Exchange amount cannot exceed the purchased products subtotal.");
       return;
     }
-    const advanceAmount = tackOrderSourceId ? Number(tackOrderAdvanceAmount) || 0 : 0;
-    const cashCollected = parsedCashCollected;
-    if (!Number.isFinite(cashCollected) || cashCollected < 0) {
-      toast.error("Enter a valid non-negative cash collected amount.");
+    if (!validCashCollectedForBill) {
+      toast.error(Number.isFinite(cashCollected) && cashCollected >= 0
+        ? "Cash collected cannot exceed the remaining bill balance."
+        : "Enter a valid non-negative cash collected amount.");
       return;
     }
-    if (!validAdvanceAmount) {
+    if (!validAdvanceAmountForBill) {
       toast.error("Take order advance cannot exceed the bill total.");
       return;
     }
-    if (advanceAmount + cashCollected > total) {
+    if (advanceAmount + cashCollected > totalForBill) {
       toast.error("Take order advance and cash collected cannot exceed the bill total.");
       return;
     }
-    if (!validDiscount) {
+    if (!validDiscountForBill) {
       toast.error("Discount and exchange credit cannot exceed the purchased products subtotal.");
       return;
     }
@@ -1427,9 +1889,57 @@ export default function BillingManagement() {
     }
     setSaving(true);
     try {
+      const billingCustomers = await Promise.all(customers.map(async (customer) => {
+        if (customer.customer_id) return customer;
+        const { data } = await api.post("/billings/customers/resolve", {
+          full_name: customer.name.trim(),
+          mobile: customer.phone.trim(),
+          email: customer.email.trim(),
+          address: customer.address.trim()
+        });
+        if (!data?.id) throw new TypeError("The customer profile response is invalid");
+        return {
+          ...customer,
+          customer_id: String(data.id),
+          name: data.full_name || customer.name,
+          phone: data.mobile || customer.phone,
+          email: data.email || "",
+          address: data.address || ""
+        };
+      }));
       const billingPayload = {
-        customers,
-        products: products.map((product) => ({ product_id: Number(product.product_id) })),
+        customers: billingCustomers.map((customer) => {
+          const billingCustomer = { ...customer };
+          delete billingCustomer.lookup_status;
+          delete billingCustomer.previous_due_bills;
+          delete billingCustomer.previous_due_lookup_failed;
+          return billingCustomer;
+        }),
+        products: productsToSave.map((product) => product.product_id
+          ? {
+            product_id: Number(product.product_id),
+            quantity: Number(product.quantity) || 1
+          }
+          : {
+            product_name: String(product.product_name || "").trim(),
+            product_name_tamil: String(product.product_name_tamil || "").trim(),
+            category: String(product.category || "").trim(),
+            metal_type: product.metal_type || "",
+            purity: String(product.purity || "").trim(),
+            gross_weight: product.gross_weight,
+            stone_weight: product.stone_weight,
+            net_gold_weight: product.net_gold_weight,
+            making_charge_type: product.making_charge_type,
+            making_charge: Number(product.making_charge),
+            making_charge_amount: Number(product.making_charge_amount) || 0,
+            wastage_type: product.wastage_type,
+            wastage: Number(product.wastage),
+            wastage_amount: Number(product.wastage_amount) || 0,
+            rate_per_gram: Number(product.rate_per_gram),
+            rate_unit: product.rate_unit || "gram",
+            quantity: Number(product.quantity),
+            price: Number(product.price)
+          }),
         ...(tackOrderSourceId ? { tack_order_id: tackOrderSourceId } : {}),
         ...(tackOrderSourceId && Number(tackOrderAdvanceAmount) > 0
           ? { advance_payment_method: advancePaymentMethod || "Other" }
@@ -1696,6 +2206,11 @@ export default function BillingManagement() {
                         <td className="px-4 py-4 text-right">
                           <span className="block font-bold text-emerald-700">{currency(bill.paid_amount)}</span>
                           <span className={`mt-1 block text-xs font-medium ${Number(bill.balance_due) > 0 ? "text-rose-600" : "text-slate-400"}`}>Due {currency(bill.balance_due)}</span>
+                          {Number(bill.balance_due) > 0 && (
+                            <button type="button" onClick={() => startPaymentCollection(bill)} className="mt-2 inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-800 transition hover:bg-sky-100" aria-label={`Collect ${currency(bill.balance_due)} for ${bill.invoice_no}`}>
+                              <FiDollarSign size={13} /> Collect
+                            </button>
+                          )}
                         </td>
                         <td className="px-4 py-4">
                           <div className="flex justify-end gap-0.5">
@@ -1764,6 +2279,7 @@ export default function BillingManagement() {
                           <div className="flex shrink-0 items-center gap-1 border-l border-slate-100 pl-2">
                             <button type="button" onClick={() => setViewingBill(bill)} className="rounded-lg p-2 text-sky-700 transition hover:bg-sky-50" aria-label={`View bill ${bill.invoice_no}`} title="View"><FiEye /></button>
                             <button type="button" onClick={() => printBill(bill)} className="rounded-lg p-2 text-[#00695C] transition hover:bg-emerald-50" aria-label={`Print bill ${bill.invoice_no}`} title="Print"><FiPrinter /></button>
+                            {Number(bill.balance_due) > 0 && <button type="button" onClick={() => startPaymentCollection(bill)} className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-2 text-xs font-bold text-sky-800 transition hover:bg-sky-100" aria-label={`Collect ${currency(bill.balance_due)} for ${bill.invoice_no}`}><FiDollarSign size={13} />Collect</button>}
                             {Number(bill.paid_amount) === 0 && <button type="button" onClick={() => editBill(bill)} className="rounded-lg p-2 text-amber-700 transition hover:bg-amber-50" aria-label={`Edit bill ${bill.invoice_no}`} title="Edit"><FiEdit2 /></button>}
                             <button type="button" onClick={() => deleteBill(bill)} disabled={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0} className="rounded-lg p-2 text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40" aria-label={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0 ? `Cannot delete ${bill.invoice_no}; payment history exists` : `Delete bill ${bill.invoice_no}`} title={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0 ? "Payment history is preserved; this bill cannot be deleted" : "Delete"}><FiTrash2 /></button>
                           </div>
@@ -1844,25 +2360,52 @@ export default function BillingManagement() {
               {customers.map((customer, index) => (
                 <div key={`customer-${index}`} className="space-y-3 rounded-xl border border-slate-100 bg-slate-50/60 p-4">
                   {customers.length > 1 && <div className="flex justify-end"><button type="button" onClick={() => setCustomers((rows) => rows.filter((_, rowIndex) => rowIndex !== index))} className="text-rose-500" aria-label={`Remove customer ${index + 1}`}><FiTrash2 /></button></div>}
-                  <label className={labelClass}>
-                    Saved customer (optional)
-                    <CustomSelect
-                      className={inputClass}
-                      value={customer.customer_id || ""}
-                      onChange={(event) => selectBillingCustomer(index, event.target.value)}
-                      disabled={registeredCustomersLoading}
-                    >
-                      <option value="">{registeredCustomersLoading ? "Loading saved customers..." : "Manual entry / choose later"}</option>
-                      {registeredCustomers.map((registeredCustomer) => (
-                        <option key={registeredCustomer.id} value={String(registeredCustomer.id)}>
-                          {registeredCustomer.full_name} · {registeredCustomer.mobile}
-                        </option>
-                      ))}
-                    </CustomSelect>
-                  </label>
                   <div className="grid gap-3 md:grid-cols-2">
                     <TextField label="Customer Name" value={customer.name} onChange={(value) => updateBillingCustomer(index, "name", value)} required placeholder="Enter customer name" />
-                    <TextField label="Phone Number" value={customer.phone} onChange={(value) => updateBillingCustomer(index, "phone", value)} type="tel" required placeholder="Enter phone number" />
+                    <div>
+                      <TextField
+                        label="Phone Number"
+                        value={customer.phone}
+                        onChange={(value) => updateBillingCustomer(index, "phone", value)}
+                        onBlur={() => lookupBillingCustomerByPhone(index, customer.phone)}
+                        type="tel"
+                        required
+                        maxLength={15}
+                        placeholder="Enter phone number"
+                      />
+                      {customer.lookup_status && (
+                        <p role="status" className={`mt-1 text-[11px] ${customer.lookup_status === "error" ? "text-rose-600" : "text-slate-500"}`}>
+                          {customer.lookup_status === "searching" && "Checking saved customer details…"}
+                          {customer.lookup_status === "found" && "Customer details matched and filled."}
+                          {customer.lookup_status === "new" && "New customer details will be saved with this bill."}
+                          {customer.lookup_status === "error" && "Lookup failed. You can retry by leaving the phone field."}
+                        </p>
+                      )}
+                      {(customer.previous_due_bills || []).length > 0 && (
+                        <div role="status" className="mt-2 space-y-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-950">
+                          <p className="font-bold">
+                            Outstanding due: {currency(customer.previous_due_bills.reduce(
+                              (total, bill) => total + (Number(bill.balance_due) || 0),
+                              0
+                            ))}
+                          </p>
+                          <p>This customer has unpaid previous bill(s). You can still create this new bill; collect these balances separately.</p>
+                          {customer.previous_due_bills.slice(0, 3).map((bill) => (
+                            <p key={bill.invoice_no} className="font-medium">
+                              {bill.invoice_no}: {currency(bill.balance_due)} due
+                            </p>
+                          ))}
+                          {customer.previous_due_bills.length > 3 && (
+                            <p>+{customer.previous_due_bills.length - 3} more unpaid bill(s)</p>
+                          )}
+                        </div>
+                      )}
+                      {customer.previous_due_lookup_failed && (
+                        <p role="status" className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                          Could not check previous bill balances. You can still create this bill.
+                        </p>
+                      )}
+                    </div>
                     <TextField label="Email Address" value={customer.email} onChange={(value) => updateBillingCustomer(index, "email", value)} type="email" placeholder="Enter email address" />
                     <label className={labelClass}>
                       Address
@@ -1887,18 +2430,52 @@ export default function BillingManagement() {
                   <div>
                     <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-sky-700">Step 2 · Products</p>
                     <h2 className="mt-0.5 text-base font-extrabold text-slate-900">Add a product</h2>
-                    <p className="mt-0.5 text-xs text-slate-500">Choose a catalog product, then add it to this bill.</p>
+                    <p className="mt-0.5 text-xs text-slate-500">Choose a catalog product or enter an item manually.</p>
                   </div>
                 </div>
-                <CatalogProductFields
-                  product={productToAdd}
-                  catalogProducts={catalogProducts}
-                  loading={catalogLoading}
-                  selectionId="new"
-                  onSelect={selectCatalogProduct}
-                />
+                <div className="flex w-full rounded-lg border border-slate-200 bg-slate-50 p-1" role="group" aria-label="Product entry method">
+                  {[
+                    { value: "catalog", label: "Catalog Product" },
+                    { value: "manual", label: "Manual Entry" }
+                  ].map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => {
+                        setProductEntryMode(option.value);
+                        setProductToAdd(option.value === "manual"
+                          ? getEmptyManualProduct(metalRates)
+                          : { ...EMPTY_PRODUCT });
+                      }}
+                      aria-pressed={productEntryMode === option.value}
+                      className={`flex-1 rounded-md px-4 py-2 text-sm font-semibold transition ${productEntryMode === option.value ? "bg-[#00695C] text-white shadow-sm" : "text-slate-600 hover:bg-white"}`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+                {productEntryMode === "catalog" ? (
+                  <CatalogProductFields
+                    product={productToAdd}
+                    catalogProducts={catalogProducts}
+                    loading={catalogLoading}
+                    selectionId="new"
+                    onSelect={selectCatalogProduct}
+                  />
+                ) : (
+                  <ManualProductFields
+                    product={productToAdd}
+                    productNames={savedProductNames}
+                    productNamesLoading={productNamesLoading}
+                    metalRates={metalRates}
+                    onChange={(field, value) => setProductToAdd((item) => ({ ...item, [field]: value }))}
+                    onProductNameSelect={selectManualProductName}
+                    onMetalSelect={selectManualMetal}
+                    onPuritySelect={selectManualPurity}
+                  />
+                )}
                 <div className="mt-auto flex justify-end">
-                  <button type="button" onClick={addSelectedProduct} disabled={!productToAdd.product_id} className="inline-flex items-center gap-1.5 rounded-lg bg-[#00695C] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#008577] disabled:cursor-not-allowed disabled:opacity-50">
+                  <button type="button" onClick={addSelectedProduct} disabled={productEntryMode === "catalog" && !productToAdd.product_id} className="inline-flex items-center gap-1.5 rounded-lg bg-[#00695C] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#008577] disabled:cursor-not-allowed disabled:opacity-50">
                     <FiPlus /> Add Product
                   </button>
                 </div>
@@ -1961,7 +2538,10 @@ export default function BillingManagement() {
                                 />
                               )}
                             </div>
-                            <span className="text-sm font-medium text-slate-800">{product.product_name}</span>
+                            <span className="text-sm font-medium text-slate-800">
+                              {product.product_name}
+                              {product.product_name_tamil && <span className="mt-0.5 block text-xs font-normal text-slate-500" lang="ta">{product.product_name_tamil}</span>}
+                            </span>
                           </div>
                         </td>
                         <td className="px-4 py-3 text-sm text-slate-700">{product.category || "—"}</td>
@@ -2008,39 +2588,17 @@ export default function BillingManagement() {
               </label>
             )}
             {!editingBillId && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className={labelClass}>
-                  Amount collected now (₹)
-                  <input
-                    className={inputClass}
-                    type="number"
-                    min="0"
-                    max={maxCashCollected}
-                    step="0.01"
-                    value={effectiveCashCollectedAmount}
-                    onFocus={(event) => {
-                      if (!cashCollectedManuallyEdited) event.currentTarget.select();
-                    }}
-                    onChange={(event) => {
-                      setCashCollectedAmount(event.target.value);
-                      setCashCollectedManuallyEdited(true);
-                    }}
-                    aria-invalid={!validCashCollected}
-                  />
-                  <span className="mt-1 block text-xs font-normal text-slate-500">Prefilled with the remaining balance; enter the actual amount received (0 if none).</span>
-                </label>
-                <label className={labelClass}>
-                  Payment method
-                  <CustomSelect
-                    className={inputClass}
-                    value={cashCollectionMethod}
-                    onChange={(event) => setCashCollectionMethod(event.target.value)}
-                  >
-                    {PAYMENT_METHOD_OPTIONS.map((method) => <option key={method} value={method}>{method}</option>)}
-                  </CustomSelect>
-                </label>
-                {!validCashCollected && <p className="text-xs font-semibold text-rose-600 sm:col-span-2">Collected amount cannot exceed the remaining bill balance.</p>}
-              </div>
+              <label className={labelClass}>
+                Cash collection method
+                <CustomSelect
+                  className={inputClass}
+                  value={cashCollectionMethod}
+                  onChange={(event) => setCashCollectionMethod(event.target.value)}
+                >
+                  {PAYMENT_METHOD_OPTIONS.map((method) => <option key={method} value={method}>{method}</option>)}
+                </CustomSelect>
+                <span className="mt-1 block text-xs font-normal text-slate-500">Used for the amount entered in the bill summary.</span>
+              </label>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
               {[["FULL_PAYMENT", "Full payment", "Record payment without gold exchange."], ["EXCHANGE_GOLD", "Exchange gold", "Apply gold exchange credit to the bill."]].map(([value, label, description]) => (
@@ -2163,7 +2721,27 @@ export default function BillingManagement() {
               <div className="flex justify-between text-sm text-emerald-700"><span>Advance Paid</span><span>−{currency(tackOrderAdvanceAmount)}</span></div>
             )}
             {!editingBillId && <>
-              <div className="flex justify-between text-sm text-emerald-700"><span>Cash collected now</span><span>{currency(parsedCashCollected || 0)}</span></div>
+              <label className="flex items-center justify-between gap-4 text-sm font-medium text-slate-600">
+                <span>Cash collected now</span>
+                <input
+                  className={`${inputClass} mt-0 max-w-56 text-right`}
+                  type="number"
+                  min="0"
+                  max={maxCashCollected}
+                  step="0.01"
+                  value={effectiveCashCollectedAmount}
+                  onFocus={(event) => {
+                    if (!cashCollectedManuallyEdited) event.currentTarget.select();
+                  }}
+                  onChange={(event) => {
+                    setCashCollectedAmount(event.target.value);
+                    setCashCollectedManuallyEdited(true);
+                  }}
+                  aria-label="Cash collected now"
+                  aria-invalid={!validCashCollected}
+                />
+              </label>
+              {!validCashCollected && <p className="text-right text-xs font-semibold text-rose-600">Collected amount cannot exceed the remaining bill balance.</p>}
               <div className="flex justify-between text-sm font-bold text-slate-800"><span>Balance Due</span><span>{validDiscount && validGst && validCashCollected ? currency(Math.max(0, total - advanceAmount - parsedCashCollected)) : "—"}</span></div>
             </>}
             {paymentType === "EXCHANGE_GOLD" && exchangeCredit > subtotal && <p className="text-xs font-semibold text-rose-600">Exchange amount cannot exceed subtotal.</p>}
@@ -2172,9 +2750,74 @@ export default function BillingManagement() {
           </div>
           <footer className="flex flex-col-reverse items-stretch justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:px-5">
             <p className="text-center text-xs text-slate-500 sm:text-left">Please review customer, item, tax, and payment details before saving.</p>
-            <button type="submit" disabled={saving || !validGst || !validDiscount || !validAdvanceAmount || !validCashCollected || (paymentType === "EXCHANGE_GOLD" && exchangeCredit > subtotal)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00695C] to-[#008577] px-6 py-3 text-sm font-extrabold text-white shadow-sm transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"><FiSave />{saving ? (editingBillId ? "Updating Bill..." : "Saving Bill...") : (editingBillId ? "Update Bill" : "Save Bill")}</button>
+            <button type="submit" disabled={saving || (products.length > 0 && (!validGst || !validDiscount || !validAdvanceAmount || !validCashCollected || (paymentType === "EXCHANGE_GOLD" && exchangeCredit > subtotal)))} className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00695C] to-[#008577] px-6 py-3 text-sm font-extrabold text-white shadow-sm transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"><FiSave />{saving ? (editingBillId ? "Updating Bill..." : "Saving Bill...") : (editingBillId ? "Update Bill" : "Save Bill")}</button>
           </footer>
         </form>
+      )}
+      {collectingPayment && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !recordingPayment) setCollectingPayment(null);
+        }}>
+          <form onSubmit={recordPayment} role="dialog" aria-modal="true" aria-labelledby="collect-payment-title" className="w-full max-w-xl space-y-5 rounded-2xl bg-white p-6 shadow-2xl">
+            <header className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="collect-payment-title" className="text-xl font-extrabold text-slate-900">Collect Due Payment</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  {collectingPayment.invoice_no} · {decodeArray(collectingPayment.customers).map((customer) => customer.name).filter(Boolean).join(", ") || "Customer"}
+                </p>
+              </div>
+              <button type="button" disabled={recordingPayment} onClick={() => setCollectingPayment(null)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50" aria-label="Close payment form"><FiX /></button>
+            </header>
+            <div className="rounded-xl bg-rose-50 px-4 py-4">
+              <span className="block text-xs font-bold uppercase tracking-wide text-rose-700">Current amount due</span>
+              <span className="mt-1 block text-2xl font-black text-rose-800">{currency(collectingPayment.balance_due)}</span>
+            </div>
+            <label className={labelClass}>
+              Collection Amount (₹)
+              <input
+                className={inputClass}
+                type="number"
+                min="0.01"
+                max={collectingPayment.balance_due}
+                step="0.01"
+                required
+                value={paymentAmount}
+                onChange={(event) => setPaymentAmount(event.target.value)}
+              />
+            </label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className={labelClass}>
+                Payment Date
+                <input
+                  className={inputClass}
+                  type="date"
+                  required
+                  value={paymentDate}
+                  onChange={(event) => setPaymentDate(event.target.value)}
+                />
+              </label>
+              <label className={labelClass}>
+                Payment Method
+                <CustomSelect className={inputClass} value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
+                  {PAYMENT_METHOD_OPTIONS.map((method) => <option key={method} value={method}>{method}</option>)}
+                </CustomSelect>
+              </label>
+            </div>
+            <label className={labelClass}>
+              Reference Number (optional)
+              <input className={inputClass} value={paymentReference} maxLength={100} onChange={(event) => setPaymentReference(event.target.value)} placeholder="UPI / cheque reference" />
+            </label>
+            <p className="text-xs leading-relaxed text-slate-500">
+              The payment will be posted to the default active fund account, and the bill’s due amount will update automatically.
+            </p>
+            <footer className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+              <button type="button" disabled={recordingPayment} onClick={() => setCollectingPayment(null)} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
+              <button type="submit" disabled={recordingPayment || !paymentAmount || !paymentDate || Number(paymentAmount) <= 0 || Number(paymentAmount) > Number(collectingPayment.balance_due)} className="inline-flex items-center gap-2 rounded-lg bg-[#00695C] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#008577] disabled:cursor-not-allowed disabled:opacity-50">
+                <FiDollarSign />{recordingPayment ? "Recording..." : "Record Payment"}
+              </button>
+            </footer>
+          </form>
+        </div>
       )}
       {viewingBill && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onMouseDown={(event) => {
@@ -2186,7 +2829,14 @@ export default function BillingManagement() {
                 <p className="text-xs font-medium text-slate-500">Bill Details</p>
                 <h2 id="bill-view-title" className="mt-1 text-xl font-extrabold text-slate-900">{viewingBill.invoice_no}</h2>
               </div>
-              <button type="button" onClick={() => setViewingBill(null)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close bill details"><FiX /></button>
+              <div className="flex items-center gap-2">
+                {Number(viewingBill.balance_due) > 0 && (
+                  <button type="button" onClick={() => startPaymentCollection(viewingBill)} className="inline-flex items-center gap-1.5 rounded-lg bg-[#00695C] px-3 py-2 text-xs font-bold text-white hover:bg-[#008577]">
+                    <FiDollarSign /> Collect Payment
+                  </button>
+                )}
+                <button type="button" onClick={() => setViewingBill(null)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close bill details"><FiX /></button>
+              </div>
             </header>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="rounded-lg bg-slate-50 p-4">
@@ -2243,15 +2893,18 @@ export default function BillingManagement() {
                                 />
                               )}
                             </div>
-                            <span>{product.product_name}</span>
+                            <span>
+                              {product.product_name}
+                              {product.product_name_tamil && <span className="mt-0.5 block text-xs text-slate-500" lang="ta">{product.product_name_tamil}</span>}
+                            </span>
                           </div>
                         </td>
                         <td className="px-3 py-2 text-right">{Number(product.quantity) || 1}</td>
                         <td className="px-3 py-2">{product.category || "—"}</td>
                         <td className="px-3 py-2">{product.purity || "—"}</td>
                         <td className="px-3 py-2 text-right">{formatMakingCharge(product)}</td>
-                        <td className="px-3 py-2 text-right">—</td>
-                        <td className="px-3 py-2 text-right">—</td>
+                        <td className="px-3 py-2 text-right">{formatWeight(product.gross_weight, "g")}</td>
+                        <td className="px-3 py-2 text-right">{formatWeight(product.stone_weight, "g")}</td>
                         <td className="px-3 py-2 text-right">{product.net_gold_weight == null ? "—" : formatWeight(product.net_gold_weight, "g")}</td>
                         <td className="px-3 py-2 text-right">{product.rate_per_gram == null ? "—" : `${currency(product.rate_per_gram)} / ${product.rate_unit || "gram"}`}</td>
                         <td className="px-3 py-2 text-right">{currency((Number(product.price) || 0) * (Number(product.quantity) || 1))}</td>

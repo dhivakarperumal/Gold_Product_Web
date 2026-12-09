@@ -112,6 +112,7 @@ const navItems = [
         label: "Stock Details",
         icon: Archive
       },
+      { path: "/admin/products/names", label: "Product Names", icon: Tag },
       { path: "/admin/products/category", label: "Categories", icon: Layers },
       { path: "/admin/metals", label: "Add Metal", icon: Gem },
     ],
