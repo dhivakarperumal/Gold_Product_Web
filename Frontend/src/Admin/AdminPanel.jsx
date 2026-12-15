@@ -7,6 +7,9 @@ const AdminLayout = () => {
     const { pathname } = useLocation();
     const isTackOrdersPage = pathname === "/admin/tack-orders";
     const isLoanDetailsPage = pathname.startsWith("/admin/loans/details/");
+    const isLoanCustomerManagementPage = pathname === "/admin/loans/customermanagement";
+    const isLoanFormPage = pathname === "/admin/loans/createloan" || pathname.startsWith("/admin/loans/edit/");
+    const isViewportBoundedPage = isLoanDetailsPage || isLoanCustomerManagementPage || isLoanFormPage;
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [tackOrdersSearch, setTackOrdersSearch] = useState("");
@@ -35,7 +38,7 @@ const AdminLayout = () => {
     }, []);
 
     return (
-        <div className={`admin-root flex ${isLoanDetailsPage ? "h-screen min-h-0 overflow-hidden" : "min-h-screen"} bg-[#F4F7F6] text-slate-900`}>
+        <div className={`admin-root flex ${isViewportBoundedPage ? "h-screen min-h-0 overflow-hidden" : "min-h-screen"} bg-[#F4F7F6] text-slate-900`}>
 
             {/* Sidebar */}
             <Sidebar
@@ -48,7 +51,7 @@ const AdminLayout = () => {
             {/* Main Content */}
             <div
                 className={`
-          flex flex-col flex-1 min-w-0 ${isLoanDetailsPage ? "h-full min-h-0" : "min-h-screen"}
+          flex flex-col flex-1 min-w-0 ${isViewportBoundedPage ? "h-full min-h-0" : "min-h-screen"}
           transition-all duration-300 ease-in-out
           ${isLargeScreen ? (sidebarCollapsed ? "lg:ml-20" : "lg:ml-72") : ""}
         `}
@@ -62,7 +65,7 @@ const AdminLayout = () => {
                 />
 
                 {/* Page Content */}
-                <main id="admin-page-scroll" className={`flex-1 overflow-y-auto ${isTackOrdersPage ? "flex min-h-0 flex-col p-0" : isLoanDetailsPage ? "px-4 pt-0 pb-1 sm:px-5 lg:px-6" : "p-4 sm:p-5 lg:p-6"} ${isLoanDetailsPage ? "flex min-h-0 flex-col" : ""}`}>
+                <main id="admin-page-scroll" className={`flex-1 overflow-y-auto ${isViewportBoundedPage ? "min-h-0" : ""} ${isTackOrdersPage ? "flex min-h-0 flex-col p-0" : isLoanDetailsPage ? "px-4 pt-0 pb-1 sm:px-5 lg:px-6" : "p-4 sm:p-5 lg:p-6"} ${isLoanDetailsPage ? "flex min-h-0 flex-col" : ""}`}>
                     <div className={`glass-container ${isTackOrdersPage ? "flex min-h-0 flex-1 flex-col" : ""} ${isLoanDetailsPage ? "flex min-h-0 flex-1 flex-col" : ""}`}>
                         <Outlet context={{ tackOrdersSearch, setTackOrdersSearch, setHeaderTitle }} />
                     </div>
@@ -70,7 +73,7 @@ const AdminLayout = () => {
 
                 {/* Footer */}
                 {!isTackOrdersPage && (
-                    <footer className={`glass-footer border-t border-slate-200 bg-white/80 px-4 py-4 text-center text-xs font-medium text-slate-500 ${isLoanDetailsPage ? "shrink-0" : "mt-10"}`}>
+                    <footer className={`glass-footer border-t border-slate-200 bg-white/80 px-4 py-4 text-center text-xs font-medium text-slate-500 ${isViewportBoundedPage ? "shrink-0" : "mt-10"}`}>
                         © {new Date().getFullYear()} Q-Techx Solutions. All rights reserved.
                     </footer>
                 )}

@@ -47,6 +47,9 @@ const PAYMENT_FREQUENCIES = new Set([
 const DAY_COUNT_CONVENTIONS = new Set(['actual_365', 'actual_360', '30_360']);
 const LOAN_STATUSES = new Set(['Active', 'Pending', 'Inactive', 'Completed']);
 const METAL_TYPES = new Set(['Gold', 'Silver', 'Platinum', 'Diamond']);
+const METAL_TYPES_BY_NORMALIZED_NAME = new Map(
+  Array.from(METAL_TYPES, (metalType) => [metalType.toLowerCase(), metalType])
+);
 const INTEREST_TYPES = new Set([
   'simple', 'compound', 'flat', 'reducing_balance', 'daily', 'monthly',
   'annual', 'fixed', 'slab_based', 'custom'
@@ -91,12 +94,23 @@ function calculateMetalValuation(netWeight, ratePerUnit) {
   return (Number(netWeight) * Number(ratePerUnit)).toFixed(2);
 }
 
+function normalizeMetalType(value) {
+  if (value == null) return 'Gold';
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim().toLowerCase();
+  return normalized ? METAL_TYPES_BY_NORMALIZED_NAME.get(normalized) || null : 'Gold';
+}
+
 function normalizeLoan(body) {
   const loanAmountMode = body.loan_amount_mode == null ? 'manual' : body.loan_amount_mode;
   if (!['auto', 'manual'].includes(loanAmountMode)) return { error: 'Select a valid loan amount mode' };
   if (!validId(body.customer_id)) return { error: 'Select a valid customer' };
-  const metalType = body.metal_type == null || body.metal_type === '' ? 'Gold' : body.metal_type;
-  if (!METAL_TYPES.has(metalType)) return { error: 'Select a valid metal type' };
+  const metalType = normalizeMetalType(body.metal_type);
+  if (!metalType) return { error: 'Select a valid metal type' };
+  const manualBillNo = body.manual_bill_no == null ? '' : body.manual_bill_no;
+  if (typeof manualBillNo !== 'string' || manualBillNo.trim().length > 100) {
+    return { error: 'Manual bill number must be 100 characters or fewer' };
+  }
   for (const field of REQUIRED_TEXT) {
     if (typeof body[field] !== 'string' || !body[field].trim() || body[field].trim().length > 100) {
       return { error: `${field.replaceAll('_', ' ')} is required and must be 100 characters or fewer` };
@@ -179,6 +193,7 @@ function normalizeLoan(body) {
     loanAmountMode,
     loan: {
       customer_id: String(body.customer_id),
+      manual_bill_no: manualBillNo.trim() || null,
       jewellery_type: body.jewellery_type.trim(),
       metal_type: metalType,
       gold_purity: body.gold_purity.trim(),
@@ -327,6 +342,11 @@ async function postLoanRenewal(req, res, next) {
   if (!validId(req.params.id)) return res.status(400).json({ message: 'Loan ID is invalid' });
   const amount = parseAmount(req.body?.payment_amount, 'Payment amount', { min: 0.01 });
   if (amount.error) return res.status(400).json({ message: amount.error });
+  const rawInterestDiscount = req.body?.interest_discount == null || req.body.interest_discount === ''
+    ? '0'
+    : req.body.interest_discount;
+  const interestDiscount = parseAmount(rawInterestDiscount, 'Interest discount');
+  if (interestDiscount.error) return res.status(400).json({ message: interestDiscount.error });
   if (!PAYMENT_METHODS.has(req.body?.payment_method)) {
     return res.status(400).json({ message: 'Select a valid payment method' });
   }
@@ -348,6 +368,7 @@ async function postLoanRenewal(req, res, next) {
     return res.json(await renewLoan(req.params.id, amount.value, req.adminUser.id, {
       payment_method: req.body.payment_method,
       payment_date: paymentDate,
+      interest_discount: Number(interestDiscount.value),
       reference_number: referenceNumber,
       idempotency_key: idempotencyKey,
       created_by_user_id: req.adminUser.user_id,
@@ -369,7 +390,8 @@ async function postLoanRenewal(req, res, next) {
     if ([
       'INVALID_RENEWAL_PAYMENT',
       'RENEWAL_PAYMENT_BELOW_INTEREST',
-      'RENEWAL_PAYMENT_EXCEEDS_DUE'
+      'RENEWAL_PAYMENT_EXCEEDS_DUE',
+      'INVALID_INTEREST_DISCOUNT'
     ].includes(error.code)) {
       return res.status(400).json({ message: error.message });
     }

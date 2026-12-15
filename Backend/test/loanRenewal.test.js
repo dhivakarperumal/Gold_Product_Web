@@ -3,6 +3,7 @@ const test = require('node:test');
 const { postLoanRenewal } = require('../src/controllers/loanController');
 const {
   allocateRenewalPayment,
+  applyRenewalInterestDiscount,
   buildLoanInstallmentSchedule,
   isLoanReviewDue,
   makeRenewalPreview
@@ -339,6 +340,42 @@ test('fully settles a loan only when payment covers principal and all accrued in
   assert.equal(payment.principalAfter, 0);
 });
 
+test('discounts regular interest only and keeps late fees due', () => {
+  const regularInterestPreview = applyRenewalInterestDiscount({
+    current_principal: 38000,
+    regular_interest: 25,
+    late_payment_fee: 0,
+    accrued_interest: 25,
+    total_due: 38025,
+    minimum_payment: 25
+  }, 10);
+
+  assert.equal(regularInterestPreview.interest_due_after_discount, 15);
+  assert.equal(regularInterestPreview.minimum_payment, 15);
+  assert.equal(regularInterestPreview.total_due, 38015);
+  assert.deepEqual(allocateRenewalPayment(regularInterestPreview, 15), {
+    paymentAmount: 15,
+    interestPaid: 15,
+    principalPaid: 0,
+    principalAfter: 38000
+  });
+
+  const overduePreview = applyRenewalInterestDiscount({
+    current_principal: 38000,
+    regular_interest: 25,
+    late_payment_fee: 5,
+    accrued_interest: 30,
+    total_due: 38030,
+    minimum_payment: 30
+  }, 25);
+  assert.equal(overduePreview.interest_due_after_discount, 5);
+  assert.equal(overduePreview.total_due, 38005);
+  assert.throws(
+    () => applyRenewalInterestDiscount(overduePreview, 25.01),
+    { code: 'INVALID_INTEREST_DISCOUNT' }
+  );
+});
+
 test('does not charge minimum interest for a period with no elapsed time', () => {
   const loan = {
     principal_amount: '50000.00',
@@ -377,6 +414,34 @@ test('returns a validation response when the renewal payment method is missing',
 
   assert.equal(response.statusCode, 400);
   assert.equal(response.body.message, 'Select a valid payment method');
+});
+
+test('rejects a malformed interest discount before recording a renewal', async () => {
+  const response = {
+    statusCode: 200,
+    body: null,
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    }
+  };
+
+  await postLoanRenewal({
+    params: { id: '5' },
+    body: {
+      payment_amount: '100',
+      interest_discount: 'not-an-amount',
+      payment_method: 'Cash'
+    },
+    adminUser: { user_id: 'admin-user-uuid' }
+  }, response, () => assert.fail('Unexpected error handler call'));
+
+  assert.equal(response.statusCode, 400);
+  assert.match(response.body.message, /^Interest discount must be between/);
 });
 
 test('rejects an invalid selected payment date', async () => {

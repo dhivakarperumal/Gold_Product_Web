@@ -26,6 +26,7 @@ async function initializeLoanModule() {
     CREATE TABLE IF NOT EXISTS loans (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       loan_number VARCHAR(40) NOT NULL UNIQUE,
+      manual_bill_no VARCHAR(100) NULL,
       customer_id BIGINT UNSIGNED NOT NULL,
       gold_shop_id INT UNSIGNED NULL,
       gold_pledge_number VARCHAR(60) NOT NULL,
@@ -113,6 +114,7 @@ async function initializeLoanModule() {
     'UPDATE loans SET updated_by = created_by WHERE updated_by IS NULL AND created_by IS NOT NULL'
   );
   const loanColumnMigrations = {
+    manual_bill_no: 'VARCHAR(100) NULL AFTER loan_number',
     outstanding_principal: 'DECIMAL(14,2) NULL AFTER principal_amount',
     release_status: "VARCHAR(30) NOT NULL DEFAULT 'Not Ready' AFTER loan_status",
     gold_released_at: 'DATETIME NULL AFTER release_status',
@@ -193,6 +195,7 @@ async function initializeLoanModule() {
       principal_before DECIMAL(14,2) NOT NULL,
       principal_after DECIMAL(14,2) NOT NULL,
       accrued_interest DECIMAL(14,2) NOT NULL,
+      interest_discount DECIMAL(14,2) NOT NULL DEFAULT 0,
       payment_method VARCHAR(40) NULL,
       reference_number VARCHAR(100) NULL,
       idempotency_key VARCHAR(150) NULL,
@@ -207,6 +210,7 @@ async function initializeLoanModule() {
   const existingRenewalColumns = new Set(renewalColumns.map((column) => column.Field));
   const renewalColumnMigrations = {
     late_payment_fee: 'DECIMAL(14,2) NOT NULL DEFAULT 0 AFTER interest_paid',
+    interest_discount: 'DECIMAL(14,2) NOT NULL DEFAULT 0 AFTER accrued_interest',
     payment_method: 'VARCHAR(40) NULL AFTER accrued_interest',
     reference_number: 'VARCHAR(100) NULL AFTER payment_method',
     idempotency_key: 'VARCHAR(150) NULL AFTER reference_number'
@@ -674,9 +678,32 @@ function makeRenewalPreview(loan, renewalDate) {
     regular_interest: regularInterest,
     late_payment_fee: latePaymentFee,
     accrued_interest: accruedInterest,
+    interest_discount: 0,
+    interest_due_after_discount: accruedInterest,
     total_due: Math.round((principal + accruedInterest) * 100) / 100,
     minimum_payment: accruedInterest,
     next_maturity_date: addLoanTerm(renewalDate, periodStartDate, maturityDate)
+  };
+}
+
+function applyRenewalInterestDiscount(preview, interestDiscount = 0) {
+  const discountCents = Math.round(Number(interestDiscount) * 100);
+  const regularInterestCents = Math.round(Number(preview.regular_interest) * 100);
+  if (!Number.isSafeInteger(discountCents) || discountCents < 0
+    || !Number.isSafeInteger(regularInterestCents) || discountCents > regularInterestCents) {
+    const error = new Error('Interest discount cannot exceed regular interest accrued');
+    error.code = 'INVALID_INTEREST_DISCOUNT';
+    throw error;
+  }
+  const accruedInterestCents = Math.round(Number(preview.accrued_interest) * 100);
+  const interestDueCents = accruedInterestCents - discountCents;
+  const principalCents = Math.round(Number(preview.current_principal) * 100);
+  return {
+    ...preview,
+    interest_discount: discountCents / 100,
+    interest_due_after_discount: interestDueCents / 100,
+    total_due: (principalCents + interestDueCents) / 100,
+    minimum_payment: interestDueCents / 100
   };
 }
 
@@ -742,6 +769,10 @@ function buildLoanInstallmentSchedule(loan, renewals, today) {
       (total, renewal) => total + Math.round(Number(renewal.payment_amount || 0) * 100),
       0
     );
+    const discountedInterestCents = rowRenewals.reduce(
+      (total, renewal) => total + Math.round(Number(renewal.interest_discount || 0) * 100),
+      0
+    );
     totalInterestCents += interestCents;
 
     const totalPayableCents = openingBalanceCents + interestCents;
@@ -756,7 +787,7 @@ function buildLoanInstallmentSchedule(loan, renewals, today) {
     let status;
     if (closedBeforePeriod || closesInPeriod || (totalPayableCents === 0 && payoffDate)) {
       status = 'Paid';
-    } else if (actualPaymentCents >= totalPayableCents && totalPayableCents > 0) {
+    } else if (actualPaymentCents + discountedInterestCents >= totalPayableCents && totalPayableCents > 0) {
       status = 'Paid';
     } else if (actualPaymentCents > 0) {
       status = 'Partially Paid';
@@ -812,7 +843,8 @@ function buildLoanInstallmentSchedule(loan, renewals, today) {
 
 function allocateRenewalPayment(preview, paymentAmount) {
   const amount = Math.round(Number(paymentAmount) * 100) / 100;
-  const interestPaid = Math.min(amount, preview.accrued_interest);
+  const interestDue = Number(preview.interest_due_after_discount ?? preview.accrued_interest);
+  const interestPaid = Math.min(amount, interestDue);
   const principalPaid = Math.min(
     preview.current_principal,
     Math.max(0, Math.round((amount - interestPaid) * 100) / 100)
@@ -837,7 +869,7 @@ async function getLoanRenewal(id, ownerShopId, paymentDate) {
     const [history] = await connection.execute(
       `SELECT id, renewal_date, period_start_date, previous_maturity_date, new_maturity_date,
         payment_amount, interest_paid, late_payment_fee, principal_paid, principal_before, principal_after,
-        accrued_interest, created_at
+        accrued_interest, interest_discount, created_at
        FROM loan_renewals WHERE loan_id = ? ORDER BY renewal_date DESC, id DESC`,
       [id]
     );
@@ -981,6 +1013,7 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerSh
     payment_method: paymentDetails?.payment_method || 'Cash',
     reference_number: paymentDetails?.reference_number || null,
     payment_date: paymentDetails?.payment_date || null,
+    interest_discount: paymentDetails?.interest_discount ?? 0,
     idempotency_key: paymentDetails?.idempotency_key || crypto.randomUUID(),
     created_by_user_id: paymentDetails?.created_by_user_id || null,
     admin_name: paymentDetails?.admin_name || null
@@ -1015,7 +1048,10 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerSh
       "SELECT DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS renewal_date"
     );
     const renewalDate = validateLoanPaymentDate(loan, renewalDetails.payment_date || dateRow.renewal_date);
-    const preview = makeRenewalPreview(loan, renewalDate);
+    const preview = applyRenewalInterestDiscount(
+      makeRenewalPreview(loan, renewalDate),
+      renewalDetails.interest_discount
+    );
     const amount = Math.round(Number(paymentAmount) * 100) / 100;
     if (loan.release_status === 'Released') {
       const error = new Error('Gold has already been released and this loan is completed');
@@ -1056,14 +1092,14 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerSh
       `INSERT INTO loan_renewals (
         loan_id, renewal_date, period_start_date, previous_maturity_date, new_maturity_date,
         payment_amount, interest_paid, late_payment_fee, principal_paid, principal_before,
-        principal_after, accrued_interest, payment_method, reference_number,
+        principal_after, accrued_interest, interest_discount, payment_method, reference_number,
         idempotency_key, created_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? )`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? )`,
       [
         id, preview.renewal_date, preview.period_start_date, previousMaturityDate, newMaturityDate,
         amount.toFixed(2), interestPaid.toFixed(2), latePaymentFee.toFixed(2), principalPaid.toFixed(2),
         preview.current_principal.toFixed(2), principalAfter.toFixed(2),
-        preview.accrued_interest.toFixed(2), renewalDetails.payment_method,
+        preview.accrued_interest.toFixed(2), preview.interest_discount.toFixed(2), renewalDetails.payment_method,
         renewalDetails.reference_number || null, renewalDetails.idempotency_key, adminUserId || null
       ]
     );
@@ -1111,7 +1147,7 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerSh
     const [history] = await connection.execute(
       `SELECT id, renewal_date, period_start_date, previous_maturity_date, new_maturity_date,
         payment_amount, interest_paid, late_payment_fee, principal_paid, principal_before, principal_after,
-        accrued_interest, created_at
+        accrued_interest, interest_discount, created_at
        FROM loan_renewals WHERE loan_id = ? ORDER BY renewal_date DESC, id DESC`,
       [id]
     );
@@ -1120,6 +1156,7 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerSh
       renewal_id: renewal.id,
       payment_amount: amount,
       interest_paid: interestPaid,
+      interest_discount: preview.interest_discount,
       principal_paid: principalPaid,
       principal_after: principalAfter,
       renewal_date: preview.renewal_date,
@@ -1143,7 +1180,7 @@ async function getLoanRenewalHistory(id, ownerShopId) {
   const [rows] = await pool.execute(
     `SELECT r.id, r.renewal_date, r.period_start_date, r.previous_maturity_date, r.new_maturity_date,
       r.payment_amount, r.interest_paid, r.late_payment_fee, r.principal_paid, r.principal_before, r.principal_after,
-      r.accrued_interest, r.created_at
+      r.accrued_interest, r.interest_discount, r.created_at
      FROM loan_renewals r
      JOIN loans l ON l.id = r.loan_id
      JOIN loan_customers c ON c.id = l.customer_id
@@ -1161,7 +1198,7 @@ async function getLoanInstallmentSchedule(id, ownerShopId) {
     if (!loan) return null;
     const [renewals] = await connection.execute(
       `SELECT id, renewal_date, previous_maturity_date, new_maturity_date,
-        payment_amount, principal_paid, principal_before, principal_after, accrued_interest
+        payment_amount, principal_paid, principal_before, principal_after, accrued_interest, interest_discount
        FROM loan_renewals WHERE loan_id = ? ORDER BY renewal_date, id`,
       [id]
     );
@@ -1433,6 +1470,7 @@ async function setInterestType(typeKey, enabled) {
 module.exports = {
   createLoan,
   allocateRenewalPayment,
+  applyRenewalInterestDiscount,
   calculateRenewalInterest,
   buildLoanInstallmentSchedule,
   canAccessLoanGoldImage,

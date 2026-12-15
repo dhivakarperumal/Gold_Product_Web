@@ -27,6 +27,37 @@ test('accepts a manually entered loan amount without tying it to the gold valuat
   assert.equal(loan.principal_amount, '4200.0000');
 });
 
+test('normalizes the optional manual bill number and rejects oversized values', () => {
+  const loanDetails = {
+    customer_id: '1',
+    jewellery_type: 'Bangle',
+    gold_purity: '22K',
+    metal_type: 'Gold',
+    gross_weight: '10',
+    stone_weight: '0',
+    principal_amount: '4200',
+    loan_amount_mode: 'manual',
+    interest_type: 'simple',
+    interest_rate: '12',
+    interest_frequency: 'monthly',
+    interest_calculation_start_date: '2026-10-17',
+    day_count_convention: 'actual_365',
+    loan_date: '2026-10-17',
+    maturity_date: '2027-10-17',
+    payment_frequency: 'monthly',
+    loan_status: 'Active'
+  };
+  const { loan, error } = normalizeLoan({ ...loanDetails, manual_bill_no: '  MB-001  ' });
+
+  assert.equal(error, undefined);
+  assert.equal(loan.manual_bill_no, 'MB-001');
+  assert.equal(normalizeLoan({ ...loanDetails }).loan.manual_bill_no, null);
+  assert.match(
+    normalizeLoan({ ...loanDetails, manual_bill_no: 'x'.repeat(101) }).error,
+    /^Manual bill number must be 100 characters or fewer$/
+  );
+});
+
 test('normalizes a manually entered collateral rate and rejects invalid rates', () => {
   const loanDetails = {
     customer_id: '1',
@@ -134,4 +165,39 @@ test('normalizes supported precious-metal collateral types', () => {
     assert.equal(loan.metal_type, metal);
   }
   assert.equal(calculateMetalValuation(2, 250000), '500000.00');
+});
+
+test('normalizes supported metal names and rejects unsupported loan metal types', () => {
+  const loanDetails = {
+    customer_id: '1',
+    jewellery_type: 'Other',
+    gold_purity: '999',
+    gross_weight: '2',
+    stone_weight: '0',
+    principal_amount: '100',
+    interest_type: 'simple',
+    interest_rate: '12',
+    interest_frequency: 'monthly',
+    interest_calculation_start_date: '2026-10-17',
+    day_count_convention: 'actual_365',
+    loan_date: '2026-10-17',
+    maturity_date: '2027-10-17',
+    payment_frequency: 'monthly',
+    loan_status: 'Active'
+  };
+
+  for (const [metalType, expected] of [
+    [' gold ', 'Gold'],
+    ['SILVER', 'Silver'],
+    ['PlAtInUm', 'Platinum']
+  ]) {
+    const { loan, error } = normalizeLoan({ ...loanDetails, metal_type: metalType });
+    assert.equal(error, undefined);
+    assert.equal(loan.metal_type, expected);
+  }
+
+  assert.equal(
+    normalizeLoan({ ...loanDetails, metal_type: 'Copper' }).error,
+    'Select a valid metal type'
+  );
 });

@@ -219,6 +219,29 @@ test('records the loan disbursement as one owner-scoped fund debit', async (cont
   assert.equal(state.committed, true);
 });
 
+test('persists the manual bill number with the loan record', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const { connection, state } = fakeConnection();
+  pool.getConnection = async () => connection;
+  context.after(() => { pool.getConnection = originalGetConnection; });
+
+  await createLoan({
+    ...loanDetails(),
+    manual_bill_no: 'MB-2026-001'
+  }, {
+    idempotencyKey: 'loan-manual-bill',
+    fundCreatedByUserId: 'admin-user-uuid',
+    fundAdminName: 'Admin One'
+  });
+
+  const insertStatement = state.statements.find((statement) => statement.startsWith('INSERT INTO loans'));
+  const columns = insertStatement.match(/^INSERT INTO loans \(([^)]+)\)/)[1].split(', ');
+  const manualBillIndex = columns.indexOf('`manual_bill_no`');
+
+  assert.notEqual(manualBillIndex, -1);
+  assert.equal(state.loanInsertParams[manualBillIndex], 'MB-2026-001');
+});
+
 test('stores simple-interest maturity amount in fixed_interest_amount at loan creation', async (context) => {
   const originalGetConnection = pool.getConnection;
   const { connection, state } = fakeConnection({ balance: '50000.00' });
