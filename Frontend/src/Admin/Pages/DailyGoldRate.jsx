@@ -66,8 +66,8 @@ const localDate = (date) => {
 };
 
 const localDateTime = (date) => {
-  const offset = date.getTimezoneOffset() * 60000;
-  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 };
 
 function getRateFields(metals) {
@@ -320,6 +320,7 @@ export default function DailyGoldRate() {
 
   const requestBody = () => ({
     ...form,
+    effective_from: new Date(form.effective_from).toISOString(),
     making_charge_value: Number(form.making_charge_value),
     wastage_percentage: Number(form.wastage_percentage),
     rates: rateFields.filter(({ key }) => String(form.rates[key] ?? "").trim() !== "")

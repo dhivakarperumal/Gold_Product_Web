@@ -66,6 +66,7 @@ async function initializeLoanModule() {
       gold_released_to VARCHAR(150) NULL,
       notes TEXT NULL,
       gold_image_url VARCHAR(255) NULL,
+      pledged_products JSON NULL,
       created_by VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,
       updated_by VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -125,7 +126,8 @@ async function initializeLoanModule() {
     metal_type: "ENUM('Gold', 'Silver', 'Platinum', 'Diamond') NOT NULL DEFAULT 'Gold' AFTER jewellery_type",
     rate_unit: "ENUM('gram', 'carat') NOT NULL DEFAULT 'gram' AFTER gold_rate_per_gram",
     gold_rate_date: 'DATE NULL AFTER gold_rate_per_gram',
-    gold_image_url: 'VARCHAR(255) NULL AFTER notes'
+    gold_image_url: 'VARCHAR(255) NULL AFTER notes',
+    pledged_products: 'JSON NULL AFTER gold_image_url'
   };
   for (const [column, definition] of Object.entries(loanColumnMigrations)) {
     if (!existingColumns.has(column)) {
@@ -275,6 +277,25 @@ async function initializeLoanModule() {
       await pool.query('ALTER TABLE loans ADD UNIQUE KEY uq_loans_gold_pledge_number (gold_pledge_number)');
     } else {
       console.warn('Skipped unique gold pledge number index migration because duplicate existing values need manual review.');
+    }
+  }
+  const [manualBillIndex] = await pool.query(
+    "SHOW INDEX FROM loans WHERE Key_name = 'uq_loans_creator_manual_bill'"
+  );
+  if (manualBillIndex.length === 0) {
+    const [[{ duplicateCount }]] = await pool.query(`
+      SELECT COUNT(*) AS duplicateCount FROM (
+        SELECT created_by, manual_bill_no FROM loans
+        WHERE manual_bill_no IS NOT NULL
+        GROUP BY created_by, manual_bill_no HAVING COUNT(*) > 1
+      ) duplicates
+    `);
+    if (duplicateCount === 0) {
+      await pool.query(
+        'ALTER TABLE loans ADD UNIQUE KEY uq_loans_creator_manual_bill (created_by, manual_bill_no)'
+      );
+    } else {
+      console.warn('Skipped unique manual bill number index migration because duplicate existing values need manual review.');
     }
   }
   await pool.query(`

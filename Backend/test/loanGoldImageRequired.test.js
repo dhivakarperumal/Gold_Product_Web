@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { postLoan } = require('../src/controllers/loanController');
 
-test('loan creation requires a pledged gold image', async () => {
+test('loan creation does not require a pledged gold image', async () => {
   const response = {
     statusCode: null,
     body: null,
@@ -21,5 +21,5 @@ test('loan creation requires a pledged gold image', async () => {
   });
 
   assert.equal(response.statusCode, 400);
-  assert.equal(response.body.message, 'A pledged gold image is required to create a loan');
+  assert.equal(response.body.message, 'Select a valid customer');
 });

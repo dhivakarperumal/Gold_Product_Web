@@ -81,6 +81,52 @@ test('normalizes a manually entered collateral rate and rejects invalid rates', 
     gold_rate_per_gram: '8123.45'
   });
 
+  test('normalizes multiple pledged products with optional purity', () => {
+    const { loan, error } = normalizeLoan({
+      customer_id: '1',
+      jewellery_type: 'Gold Bangle',
+      metal_type: 'Gold',
+      pledged_products: [
+        {
+          product_name: 'Gold Bangle',
+          gold_purity: '',
+          gross_weight: '10',
+          stone_weight: '0',
+          gold_rate_per_gram: '7000'
+        },
+        {
+          product_name: 'Gold Chain',
+          gold_purity: '22K',
+          gross_weight: '5',
+          stone_weight: '1',
+          gold_rate_per_gram: '6500'
+        }
+      ],
+      principal_amount: '4200',
+      loan_amount_mode: 'manual',
+      interest_type: 'simple',
+      interest_rate: '12',
+      interest_frequency: 'monthly',
+      interest_calculation_start_date: '2026-10-17',
+      day_count_convention: 'actual_365',
+      loan_date: '2026-10-17',
+      maturity_date: '2027-10-17',
+      payment_frequency: 'monthly',
+      loan_status: 'Active'
+    });
+
+    assert.equal(error, undefined);
+    assert.equal(loan.jewellery_type, 'Gold Bangle');
+    assert.equal(loan.gold_purity, '');
+    assert.equal(loan.gross_weight, '15.000');
+    assert.equal(loan.stone_weight, '1.000');
+    assert.equal(loan.net_gold_weight, '14.000');
+    assert.deepEqual(JSON.parse(loan.pledged_products).map((product) => product.product_name), [
+      'Gold Bangle',
+      'Gold Chain'
+    ]);
+  });
+
   assert.equal(error, undefined);
   assert.equal(loan.gold_rate_per_gram, '8123.4500');
   assert.match(normalizeLoan({ ...loanDetails, gold_rate_per_gram: '0' }).error, /^Gold rate per gram must be between 0\.01 and/);

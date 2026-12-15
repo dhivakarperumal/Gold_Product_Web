@@ -214,6 +214,10 @@
   #admin-page-scroll,
   #superadmin-page-scroll {
     min-width: 0;
+  }
+
+  #admin-page-scroll.admin-page-scroll-bounded,
+  #superadmin-page-scroll {
     overscroll-behavior-y: contain;
   }
 }
