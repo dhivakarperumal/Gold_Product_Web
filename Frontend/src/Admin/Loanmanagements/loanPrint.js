@@ -1,6 +1,5 @@
 import { toast } from "react-hot-toast";
 import api, { getPrivateFile } from "../../api";
-import { loanReviewDate } from "./loanPolicy";
 import { formatCurrency as money } from "../../utils/currency";
 import { printHtmlDocument } from "../printerAgent";
 import { getReceiptSettings } from "../Pages/receiptSettings";
@@ -171,36 +170,30 @@ function createDocument(loan, settings) {
     loan.customer_state,
     loan.customer_pincode
   ].filter(Boolean).join(", ") || "—";
-  const guarantorAddress = loan.guarantor_address || "—";
+  let pledgedProducts = [];
+  if (typeof loan.pledged_products === "string") {
+    try {
+      pledgedProducts = JSON.parse(loan.pledged_products);
+    } catch {
+      pledgedProducts = [];
+    }
+  } else if (Array.isArray(loan.pledged_products)) {
+    pledgedProducts = loan.pledged_products;
+  }
+  const pledgedProductNames = pledgedProducts
+    .map((product) => String(product?.product_name || "").trim())
+    .filter(Boolean);
+  const jewelleryType = pledgedProductNames.length
+    ? pledgedProductNames.join(", ")
+    : loan.jewellery_type || "—";
   const rateSnapshot = loan.gold_rate_per_gram == null
     ? "Not recorded"
     : `${money(loan.gold_rate_per_gram)} / ${unit}`;
   const rateSnapshotTamil = loan.gold_rate_per_gram == null ? "பதிவு செய்யப்படவில்லை" : rateSnapshot;
-  const fixedInterest = loan.fixed_interest_amount == null
-    ? "—"
-    : money(loan.fixed_interest_amount);
-  const latePaymentTerms = loan.late_payment_interest_rate == null
-    ? "No late-payment rate is configured for this loan."
-    : `${rateText(loan.late_payment_interest_rate)}% of outstanding principal per ${titleCase(loan.interest_frequency)} period, applied as a simple, non-compounding charge from the day after maturity.`;
-  const latePaymentTermsTamil = loan.late_payment_interest_rate == null
-    ? "இந்தக் கடனுக்கு தாமதக் கட்டண வட்டி விகிதம் அமைக்கப்படவில்லை."
-    : `நிலுவையில் உள்ள அசல் தொகைக்கு ${titleCase(loan.interest_frequency)} காலத்திற்கு ${rateText(loan.late_payment_interest_rate)}% எளிய, கூட்டு சேராத தாமதக் கட்டணம் முதிர்வு தேதிக்கு அடுத்த நாளிலிருந்து விதிக்கப்படும்.`;
-  const reviewDate = loanReviewDate(loan);
   const manualBillNumber = loan.manual_bill_no || loan.manual_bill_number || "—";
-  const investorShop = loan.investor_shop_name || loan.investor_shop || loan.gold_shop_code || loan.gold_shop_name || "—";
-  const optionalTerms = [
-    ["Fixed Interest Amount", fixedInterest, fixedInterest],
-    ["Custom Interest Period", loan.custom_period_days == null ? "—" : `${loan.custom_period_days} days`, loan.custom_period_days == null ? "—" : `${loan.custom_period_days} நாட்கள்`],
-    ["Compounding Frequency", loan.compounding_frequency ? titleCase(loan.compounding_frequency) : "—", loan.compounding_frequency ? tamilFrequency(loan.compounding_frequency) : "—"],
-    ["Grace Period", `${loan.grace_period_days || 0} days`, `${loan.grace_period_days || 0} நாட்கள்`],
-    ["Interest-Free Period", `${loan.interest_free_days || 0} days`, `${loan.interest_free_days || 0} நாட்கள்`],
-    ["Late Payment Rate", loan.late_payment_interest_rate == null ? "Not set" : `${rateText(loan.late_payment_interest_rate)}% per ${titleCase(loan.interest_frequency)} period`, loan.late_payment_interest_rate == null ? "அமைக்கப்படவில்லை" : `${rateText(loan.late_payment_interest_rate)}% · ${tamilFrequency(loan.interest_frequency)} காலத்திற்கு`],
-    ["Minimum Interest", loan.minimum_interest_amount == null ? "—" : money(loan.minimum_interest_amount), loan.minimum_interest_amount == null ? "—" : money(loan.minimum_interest_amount)],
-    ["Maximum Interest", loan.maximum_interest_amount == null ? "—" : money(loan.maximum_interest_amount), loan.maximum_interest_amount == null ? "—" : money(loan.maximum_interest_amount)]
-  ];
   const isDraft = !loan.id;
 
-  return `<!doctype html>
+  const html = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -217,18 +210,18 @@ function createDocument(loan, settings) {
     body.tamil .translation-en { display: none !important; }
     body.english .translation-ta { display: none !important; }
     .detail .translation-en, .detail .translation-ta { display: inline; }
-    .page { display: flex; width: 210mm; max-width: 100%; min-height: 285mm; flex-direction: column; margin: auto; padding: 6mm; border: 3px double #17508d; background: white; box-shadow: 0 8px 28px #17314f20; }
-    .shop { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 6px; border-bottom: 2px solid #173f73; }
+    .page { display: flex; width: 100%; max-width: 210mm; height: 138mm; min-height: 138mm; flex-direction: column; margin: 0 auto 1mm; padding: 4mm 5mm; border: 2px solid #17508d; background: white; box-shadow: 0 8px 28px #17314f20; overflow: hidden; break-inside: avoid; page-break-inside: avoid; }
+    .shop { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 4px; border-bottom: 2px solid #173f73; }
     .brand-identity { display: flex; min-width: 0; align-items: center; gap: 7px; }
-    .brand-logo { width: 38px; height: 38px; flex: 0 0 auto; object-fit: contain; }
+    .brand-logo { width: 38px; height: 38px; flex: 0 0 auto; object-fit: contain; background: transparent; border: 0; box-shadow: none; mix-blend-mode: multiply; }
     .brand { margin: 0; color: #173f73; font: 700 20px Georgia, serif; }
     .shop p, .meta p { margin: 2px 0 0; color: #4b617a; font-size: 8px; }
     .doc-title { max-width: 55%; text-align: right; }
     .copy-line, .pledge-line { color: #173f73; font-size: 7px; font-weight: 700; letter-spacing: .04em; }
     .doc-title h2 { margin: 2px 0; color: #123f78; font-size: 12px; text-transform: uppercase; }
     .doc-title p { margin: 0; font-size: 8px; font-weight: 700; }
-    .meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin: 5px 0; padding: 5px 7px; border: 1px solid #c4d2e0; border-left: 3px solid #c69741; background: #f5f8fb; }
-    .section { margin-top: 5px; break-inside: avoid; page-break-inside: avoid; }
+    .meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 3px 0; padding: 3px 5px; border: 1px solid #c4d2e0; border-left: 3px solid #c69741; background: #f5f8fb; }
+    .section { margin-top: 3px; break-inside: avoid; page-break-inside: avoid; }
     .section h3 { margin: 0 0 3px; padding-bottom: 2px; border-bottom: 1px solid #b6c8d9; color: #123f78; font-size: 9px; text-transform: uppercase; }
     .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px 7px; }
     .detail { min-width: 0; padding: 1px 0; }
@@ -241,10 +234,10 @@ function createDocument(loan, settings) {
     .pledge-table th { background: #f0f5f9; color: #34516e; font-size: 6.5px; text-transform: uppercase; }
     .pledge-table td { color: #17314f; font-size: 8px; font-weight: 700; }
     .pledge-meta { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 8px; margin-top: 4px; }
-    .pledge-layout { display: grid; grid-template-columns: minmax(0, 1fr) 30mm; gap: 6px; margin-top: 4px; }
-    .photo-box { display: flex; min-height: 25mm; align-items: center; justify-content: center; gap: 7px; border: 1px solid #b6c8d9; background: #f8fafc; }
+    .pledge-layout { display: grid; grid-template-columns: minmax(0, 1fr) 28mm; gap: 4px; margin-top: 3px; }
+    .photo-box { display: flex; min-height: 18mm; align-items: center; justify-content: center; gap: 7px; border: 1px solid #b6c8d9; background: #f8fafc; }
     .photo-label { color: #60738a; font-size: 7px; text-transform: uppercase; }
-    .pledged-image { display: block; max-width: 55mm; max-height: 24mm; object-fit: contain; }
+    .pledged-image { display: block; max-width: 55mm; max-height: 17mm; object-fit: contain; }
     .no-photo { color: #60738a; font-size: 8px; }
     .valuation-summary { padding: 3px 5px; border: 1px solid #b6c8d9; background: #f8fafc; }
     .valuation-summary .detail + .detail { margin-top: 4px; padding-top: 3px; border-top: 1px solid #d6e0e9; }
@@ -252,18 +245,18 @@ function createDocument(loan, settings) {
     .terms-banner { margin: 4px 0; padding: 4px 6px; border: 1px solid #8da9c5; color: #173f73; font-size: 7px; font-weight: 700; text-align: center; }
     .terms-review { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 4px; }
     .terms-review > div { padding: 4px; border: 1px solid #c4d2e0; }
-    .acknowledgment { margin: 5px 0 0; padding: 5px 7px; border: 1px solid #c4d2e0; color: #34516e; font-size: 7px; line-height: 1.2; }
+    .acknowledgment { margin: 3px 0 0; padding: 3px 5px; border: 1px solid #c4d2e0; color: #34516e; font-size: 7px; line-height: 1.2; }
     .draft { margin: 5px 0; padding: 5px 7px; border: 1px solid #e8c36c; background: #fff9e9; color: #805400; font-weight: 700; text-align: center; }
-    .signatures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 10px; break-inside: avoid; page-break-inside: avoid; }
+    .signatures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 6px; break-inside: avoid; page-break-inside: avoid; }
     .signature { min-width: 0; padding-top: 3px; border-top: 1px solid #173f73; }
     .signature strong { display: block; overflow-wrap: anywhere; color: #17314f; font-size: 8px; }
     .signature span { display: block; margin-top: 2px; color: #60738a; font-size: 6.5px; }
     .footer { margin-top: auto; padding-top: 5px; border-top: 1px solid #c4d2e0; color: #60738a; text-align: center; font-size: 6.5px; }
-    @page { size: A4 portrait; margin: 4mm; }
+    @page { size: A4 portrait; margin: 0; }
     @media print {
       body { padding: 0; background: white; font-size: 9px; line-height: 1.15; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
       .toolbar { display: none !important; }
-      .page { width: 100%; max-width: none; min-height: 285mm; margin: 0; padding: 5mm; box-shadow: none; }
+      .page { width: 210mm; max-width: 210mm; height: 138mm; min-height: 138mm; margin: 0 auto 1mm; padding: 4mm 5mm; border: 0; box-shadow: none; overflow: hidden; break-after: avoid; page-break-after: avoid; }
       .pledge-table, .meta, .photo-box, .valuation-summary, .terms-banner, .terms-review, .acknowledgment { break-inside: avoid; page-break-inside: avoid; }
       body.tamil .detail-label, body.tamil .section h3 { letter-spacing: 0; text-transform: none; }
     }
@@ -301,7 +294,7 @@ function createDocument(loan, settings) {
         </div>
       </div>
       <div class="doc-title">
-        <div class="copy-line">${translated("GOLD LOAN AGREEMENT · BORROWER COPY", "தங்கக் கடன் ஒப்பந்தம் · கடன் பெறுபவர் நகல்")}</div>
+        <div class="copy-line">${translated("GOLD LOAN AGREEMENT", "தங்கக் கடன் ஒப்பந்தம்")}</div>
         <div class="pledge-line">${translated("PLEDGE FORM", "அடகு படிவம்")}</div>
         <h2>${isDraft ? translated("GOLD LOAN PLEDGE FORM · DRAFT", "தங்கக் கடன் அடகு படிவம் · வரைவு") : translated("GOLD LOAN PLEDGE FORM", "தங்கக் கடன் அடகு படிவம்")}</h2>
         <p>${escapeHtml(loan.loan_number || "Number assigned after saving")}</p>
@@ -319,18 +312,7 @@ function createDocument(loan, settings) {
         ${detail("Customer name", loan.customer_name)}
         ${detail("Customer ID", loan.customer_code || loan.customer_id)}
         ${detail("Mobile number", loan.customer_mobile)}
-        ${detail("Alternate mobile", loan.customer_alternate_mobile)}
-        ${detail("Email", loan.customer_email)}
-        ${detail("Date of birth", dateText(loan.customer_date_of_birth))}
-        ${detail("Gender", titleCase(loan.customer_gender))}
-        ${detail("Occupation", loan.customer_occupation)}
-        ${detail("KYC status", titleCase(loan.customer_kyc_status))}
         <div class="wide">${detail("Address", customerAddress)}</div>
-        ${detail("Guarantor name", loan.guarantor_name)}
-        ${detail("Guarantor mobile", loan.guarantor_mobile)}
-        ${detail("Guarantor email", loan.guarantor_email)}
-        ${detail("Guarantor relationship", loan.guarantor_relationship)}
-        <div class="wide">${detail("Guarantor address", guarantorAddress)}</div>
       </div>
     </section>
     <section class="section">
@@ -345,7 +327,7 @@ function createDocument(loan, settings) {
           <th>${translated("Valuation", "மதிப்பீடு")}</th>
         </tr></thead>
         <tbody><tr>
-          <td>${escapeHtml(loan.jewellery_type)}</td>
+          <td>${escapeHtml(jewelleryType)}</td>
           <td>${escapeHtml(`${loan.metal_type || "Gold"} · ${loan.gold_purity || "—"}`)}</td>
           <td>${escapeHtml(loan.gross_weight == null ? "—" : `${loan.gross_weight} ${unit}`)}</td>
           <td>${escapeHtml(`${loan.stone_weight || 0} ${unit}`)}</td>
@@ -357,13 +339,12 @@ function createDocument(loan, settings) {
         ${detail("Rate snapshot", rateSnapshot, rateSnapshotTamil)}
         ${detail("Rate effective date", dateText(loan.gold_rate_date))}
         ${detail("Manual bill number", manualBillNumber)}
-        ${detail("Investor shop", investorShop)}
       </div>
       <div class="pledge-layout">
         <div class="photo-box">
           <span class="photo-label">${translated("Pledged gold image", "அடகு நகை படம்")}</span>
           ${loan.gold_image_data_url
-            ? `<img class="pledged-image" src="${escapeHtml(loan.gold_image_data_url)}" alt="${escapeHtml(`Pledged ${loan.jewellery_type || "gold"} item`)}">`
+            ? `<img class="pledged-image" src="${escapeHtml(loan.gold_image_data_url)}" alt="${escapeHtml(`Pledged ${jewelleryType} item`)}">`
             : `<span class="no-photo">${translated("No image attached", "படம் இணைக்கப்படவில்லை")}</span>`}
         </div>
         <aside class="valuation-summary">
@@ -374,8 +355,7 @@ function createDocument(loan, settings) {
       </div>
     </section>
     <section class="section">
-      <h3>${translated("Loan conditions", "கடன் நிபந்தனைகள்")}</h3>
-      <div class="terms-banner">${translated("The loan is subject to the recorded interest, repayment, maturity, and pledged-item terms below.", "பதிவு செய்யப்பட்ட வட்டி, திருப்பிச் செலுத்துதல், முதிர்வு மற்றும் அடகு பொருள் விதிமுறைகள் இந்தக் கடனுக்குப் பொருந்தும்.")}</div>
+      <h3>${translated("Loan details", "கடன் விவரங்கள்")}</h3>
       <div class="grid">
         ${detail("Principal amount", money(loan.principal_amount))}
         ${detail("Interest method", titleCase(loan.interest_type), ({
@@ -389,25 +369,13 @@ function createDocument(loan, settings) {
         }[String(loan.interest_type || "").toLowerCase()] || titleCase(loan.interest_type)))}
         ${detail("Interest rate", `${rateText(loan.interest_rate)}% per ${titleCase(loan.interest_frequency)}`, `${rateText(loan.interest_rate)}% · ${tamilFrequency(loan.interest_frequency)}`)}
         ${detail("Calculation start date", dateText(loan.interest_calculation_start_date))}
-        ${detail("Day-count convention", titleCase(loan.day_count_convention))}
         ${detail("Payment frequency", titleCase(loan.payment_frequency), tamilFrequency(loan.payment_frequency))}
-        ${detail("Initial loan term", "11 months; renewals set a new 11-month term from the recorded renewal date", "ஆரம்ப கடன் காலம் 11 மாதங்கள்; புதுப்பித்தால் பதிவு செய்யப்பட்ட புதுப்பிப்பு தேதியிலிருந்து புதிய 11 மாத காலம் தொடங்கும்")}
         ${detail("Loan date", dateText(loan.loan_date))}
         ${detail("Maturity date", dateText(loan.maturity_date))}
-        ${detail("Processing fee", money(loan.processing_fee))}
-        ${detail("Other authorized charges", money(loan.other_charges))}
-        ${optionalTerms.map(([label, value, tamilValue]) => detail(label, value, tamilValue)).join("")}
       </div>
       ${loan.notes ? `<div class="notes">${detail("Notes", loan.notes)}</div>` : ""}
-      <div class="terms-review">
-        <div>${detail("Late-payment terms", latePaymentTerms, latePaymentTermsTamil)}</div>
-        <div>
-          ${detail("15-month review date", dateText(reviewDate))}
-          ${detail("Review process", "If a balance remains after maturity, the account is flagged for authorized manual review 15 months after the original loan date. This does not authorize automatic seizure or forfeiture. Any collateral handling must follow the signed agreement, applicable law, required notice, and authorized review.", "முதிர்வுக்குப் பிறகும் நிலுவை இருந்தால், அசல் கடன் தேதியிலிருந்து 15 மாதங்களில் கணக்கு அங்கீகரிக்கப்பட்ட கைமுறை மதிப்பாய்வுக்காக குறிக்கப்படும். இதனால் தானாகப் பறிமுதல் செய்யவோ உரிமை இழக்கச் செய்யவோ அனுமதி கிடையாது. அடகு பொருள் தொடர்பான நடவடிக்கைகள் கையொப்பமிட்ட ஒப்பந்தம், பொருந்தும் சட்டம், தேவையான அறிவிப்பு மற்றும் அங்கீகரிக்கப்பட்ட மதிப்பாய்வின்படி மட்டுமே நடைபெறும்.")}
-        </div>
-      </div>
     </section>
-    <p class="acknowledgment">${translated("The borrower confirms these customer and pledged-item details and accepts the loan amount, interest and repayment terms, charges, maturity date, late-payment terms, and review process. Both parties should review and sign this agreement and keep a signed copy.", "வாடிக்கையாளர் மற்றும் அடகு நகை விவரங்கள் சரியானவை என்றும், கடன் தொகை, வட்டி மற்றும் திருப்பிச் செலுத்தும் விதிமுறைகள், கட்டணங்கள், முதிர்வு தேதி, தாமதக் கட்டண விதிமுறைகள் மற்றும் மதிப்பாய்வு நடைமுறை ஆகியவற்றை ஏற்றுக்கொள்வதாகவும் கடன் பெறுபவர் உறுதிப்படுத்துகிறார். இரு தரப்பினரும் இந்த ஒப்பந்தத்தைச் சரிபார்த்துக் கையொப்பமிட்டு, கையொப்பமிட்ட பிரதியை வைத்திருக்க வேண்டும்.")}</p>
+    <p class="acknowledgment">${translated("The borrower confirms the saved customer, pledged-item, loan, and repayment details. Both parties should sign and keep a copy.", "சேமிக்கப்பட்ட வாடிக்கையாளர், அடகு பொருள், கடன் மற்றும் திருப்பிச் செலுத்தும் விவரங்களை கடன் பெறுபவர் உறுதிப்படுத்துகிறார். இரு தரப்பினரும் கையொப்பமிட்டு ஒரு பிரதியை வைத்திருக்க வேண்டும்.")}</p>
     <div class="signatures">
       <div class="signature"><strong>${escapeHtml(loan.customer_name)}</strong><span>${translated("Borrower signature / thumb impression", "கடன் பெறுபவர் கையொப்பம் / விரல் ரேகை")}</span><span>${translated("Date:", "தேதி:")} ____________________</span></div>
       <div class="signature"><strong>${shopName}</strong><span>${translated("Authorized shop representative signature", "அங்கீகரிக்கப்பட்ட கடை பிரதிநிதி கையொப்பம்")}</span><span>${translated("Date:", "தேதி:")} ____________________</span></div>
@@ -426,6 +394,18 @@ function createDocument(loan, settings) {
   </script>
 </body>
 </html>`;
+
+  const articleStart = html.indexOf('<article class="page">');
+  const articleEnd = html.indexOf("</article>", articleStart);
+  if (articleStart < 0 || articleEnd < 0) return html;
+  const article = html.slice(articleStart, articleEnd + "</article>".length);
+  const shopCopy = article
+    .replaceAll("GOLD LOAN AGREEMENT", "SHOP COPY")
+    .replaceAll("தங்கக் கடன் ஒப்பந்தம்", "கடை நகல்");
+  const clientCopy = article
+    .replaceAll("GOLD LOAN AGREEMENT", "CLIENT COPY")
+    .replaceAll("தங்கக் கடன் ஒப்பந்தம்", "வாடிக்கையாளர் நகல்");
+  return `${html.slice(0, articleStart)}${shopCopy}${clientCopy}${html.slice(articleEnd + "</article>".length)}`;
 }
 
 export async function printLoanAgreement(loanId) {

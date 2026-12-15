@@ -83,7 +83,8 @@ export async function printHtmlDocument(htmlOrFactory, { context, title }) {
         const result = await callPrinterAgent("/api/v1/print-html", {
             html,
             baseUrl: `${window.location.origin}/`,
-            printer: job.printer
+            printer: job.printer,
+            ...(context === "loan" ? { copies: 1 } : {})
         });
         if (result.printed !== true) {
             throw new Error(result.message || "Printer did not accept the document");
