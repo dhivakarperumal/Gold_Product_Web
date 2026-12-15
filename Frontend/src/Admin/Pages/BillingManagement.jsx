@@ -69,6 +69,7 @@ const EMPTY_MANUAL_PRODUCT = {
   making_charge_type: "Fixed Amount",
   making_charge: "0",
   making_charge_amount: 0,
+  coolie: "0",
   wastage_type: "Fixed Amount",
   wastage: "0",
   wastage_amount: 0,
@@ -98,13 +99,14 @@ function calculateManualProductPrice(product) {
   const goldValue = Math.round((netWeight * rate + Number.EPSILON) * 100) / 100;
   const makingChargeValue = Number(product.making_charge) || 0;
   const wastageValue = Number(product.wastage) || 0;
+  const coolieValue = Number(product.coolie) || 0;
   const makingChargeAmount = product.making_charge_type === "Percentage"
     ? Math.round(goldValue * makingChargeValue) / 100
     : makingChargeValue;
   const wastageAmount = product.wastage_type === "Percentage"
     ? Math.round(goldValue * wastageValue) / 100
     : wastageValue;
-  const total = Math.round((goldValue + makingChargeAmount + wastageAmount + Number.EPSILON) * 100) / 100;
+  const total = Math.round((goldValue + makingChargeAmount + wastageAmount + coolieValue + Number.EPSILON) * 100) / 100;
   return { netWeight, goldValue, makingChargeAmount, wastageAmount, total };
 }
 
@@ -129,12 +131,13 @@ function buildManualBillProduct(productToAdd, savedProductNames) {
   const rate = Number(productToAdd.rate_per_gram);
   const makingCharge = Number(productToAdd.making_charge);
   const wastage = Number(productToAdd.wastage);
+  const coolie = Number(productToAdd.coolie);
   if (!productName) return { error: "Enter a product name or choose a saved name." };
   if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 10000) {
     return { error: "Enter a valid product quantity between 1 and 10000." };
   }
-  if (!productToAdd.metal_type || !productToAdd.purity) {
-    return { error: "Choose a metal and purity." };
+  if (!productToAdd.metal_type) {
+    return { error: "Choose a metal." };
   }
   if (!Number.isFinite(grossWeight) || grossWeight <= 0
     || !Number.isFinite(stoneWeight) || stoneWeight < 0 || stoneWeight > grossWeight) {
@@ -149,8 +152,13 @@ function buildManualBillProduct(productToAdd, savedProductNames) {
     || (productToAdd.wastage_type === "Percentage" && wastage > 100)) {
     return { error: "Enter a valid wastage charge." };
   }
+  if (!Number.isFinite(coolie) || coolie < 0) {
+    return { error: "Enter a valid coolie amount." };
+  }
   const estimate = calculateManualProductPrice(productToAdd);
-  if (!Number.isFinite(estimate.total) || estimate.total <= 0) {
+  const enteredTotal = String(productToAdd.price ?? "").trim();
+  const finalTotal = enteredTotal === "" ? estimate.total : Number(enteredTotal);
+  if (!Number.isFinite(finalTotal) || finalTotal <= 0) {
     return { error: "The item estimate must be greater than zero." };
   }
   return {
@@ -167,9 +175,10 @@ function buildManualBillProduct(productToAdd, savedProductNames) {
       making_charge_amount: estimate.makingChargeAmount,
       wastage,
       wastage_amount: estimate.wastageAmount,
+      coolie,
       rate_per_gram: rate,
       quantity,
-      price: estimate.total
+      price: finalTotal
     }
   };
 }
@@ -880,9 +889,9 @@ function ManualProductFields({
           </CustomSelect>
         </label>
         <label className={labelClass}>
-          Purity{requiredFields && <span className="ml-1 text-rose-500">*</span>}
-          <CustomSelect className={inputClass} value={product.purity} onChange={(event) => onPuritySelect(event.target.value)} required={requiredFields}>
-            <option value="">Select purity</option>
+          Purity
+          <CustomSelect className={inputClass} value={product.purity} onChange={(event) => onPuritySelect(event.target.value)}>
+            <option value="">Not required</option>
             {purityOptions.map((purity) => <option key={purity} value={purity}>{purity}</option>)}
           </CustomSelect>
         </label>
@@ -905,6 +914,7 @@ function ManualProductFields({
           </CustomSelect>
         </label>
         <TextField label={`Wastage (${product.wastage_type === "Percentage" ? "%" : "₹"})`} type="number" value={product.wastage} onChange={(value) => onChange("wastage", value)} required={requiredFields} min={requiredFields ? "0" : undefined} max={requiredFields && product.wastage_type === "Percentage" ? "100" : undefined} step={requiredFields ? "0.01" : "any"} placeholder="0" />
+        <TextField label="Coolie (₹)" type="number" value={product.coolie} onChange={(value) => onChange("coolie", value)} required={requiredFields} min={requiredFields ? "0" : undefined} step={requiredFields ? "0.01" : "any"} placeholder="0" />
         <TextField label="Rate / Gram (₹)" type="number" value={product.rate_per_gram} onChange={(value) => onChange("rate_per_gram", value)} required={requiredFields} min={requiredFields ? "0.01" : undefined} step={requiredFields ? "0.01" : "any"} placeholder="Enter the selected purity rate" helperText="Auto-filled for the selected purity; you can edit this rate." />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-50 px-4 py-3">
@@ -912,7 +922,16 @@ function ManualProductFields({
           <p>Gold value: <strong>{currency(estimate.goldValue)}</strong></p>
           <p className="mt-1 text-xs">Making {currency(estimate.makingChargeAmount)} · Wastage {currency(estimate.wastageAmount)}</p>
         </div>
-        <p className="text-sm text-slate-600">Estimated item total: <strong className="text-lg font-black text-slate-900">{currency(estimate.total)}</strong></p>
+        <label className="text-sm text-slate-600">
+          Estimated item total
+          <input
+            className="mt-1 block w-36 rounded-lg border border-slate-200 bg-white px-3 py-2 text-right text-lg font-black text-slate-900 outline-none focus:border-[#008577] focus:ring-2 focus:ring-emerald-100"
+            type="number"
+            step="0.01"
+            value={product.price === "" ? estimate.total.toFixed(2) : product.price}
+            onChange={(event) => onChange("price", event.target.value)}
+          />
+        </label>
       </div>
     </div>
   );
@@ -938,7 +957,7 @@ export default function BillingManagement() {
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(() => Boolean(tackOrderPrefill)
     || new URLSearchParams(location.search).get("new") === "1");
-  const [productEntryMode, setProductEntryMode] = useState("catalog");
+  const [productEntryMode, setProductEntryMode] = useState("manual");
   const [editingBillId, setEditingBillId] = useState(null);
   const [tackOrderSourceId, setTackOrderSourceId] = useState(tackOrderPrefill?.sourceId || null);
   const [tackOrderSourceNo, setTackOrderSourceNo] = useState(tackOrderPrefill?.sourceNo || "");
@@ -960,7 +979,7 @@ export default function BillingManagement() {
   const [todayKey] = useState(() => new Date().toLocaleDateString("en-CA"));
   const [customers, setCustomers] = useState(() => tackOrderPrefill?.customers || [{ ...EMPTY_CUSTOMER }]);
   const [products, setProducts] = useState(() => tackOrderPrefill?.products || []);
-  const [productToAdd, setProductToAdd] = useState({ ...EMPTY_PRODUCT });
+  const [productToAdd, setProductToAdd] = useState({ ...EMPTY_MANUAL_PRODUCT });
   const [gstRateInput, setGstRateInput] = useState(() => (
     tackOrderPrefill?.gstEnabled ? String(tackOrderPrefill.gstRate) : "0"
   ));
@@ -972,6 +991,15 @@ export default function BillingManagement() {
     () => currentGoldRates?.rates || [],
     [currentGoldRates]
   );
+
+  useEffect(() => {
+    if (productEntryMode !== "manual"
+      || productToAdd.product_name
+      || productToAdd.purity
+      || productToAdd.rate_per_gram
+      || metalRates.length === 0) return;
+    setProductToAdd(getEmptyManualProduct(metalRates));
+  }, [metalRates, productEntryMode, productToAdd.product_name, productToAdd.purity, productToAdd.rate_per_gram]);
   const getProductWithCatalogDetails = (product) => {
     const savedProductName = savedProductNames.find(
       (item) => String(item.name_english || "").trim().toLocaleLowerCase()
@@ -1482,7 +1510,7 @@ export default function BillingManagement() {
 
   const resetForm = () => {
     setEditingBillId(null);
-    setProductEntryMode("catalog");
+    setProductEntryMode("manual");
     setTackOrderSourceId(null);
     setTackOrderSourceNo("");
     setTackOrderAdvanceAmount("0");
@@ -1492,7 +1520,7 @@ export default function BillingManagement() {
     setCashCollectionMethod("Cash");
     setCustomers([{ ...EMPTY_CUSTOMER }]);
     setProducts([]);
-    setProductToAdd({ ...EMPTY_PRODUCT });
+    setProductToAdd(getEmptyManualProduct(metalRates));
     setDiscountInput("");
     setGstRateInput("0");
     setTaxMode("Tax Exclusive");
@@ -1504,7 +1532,8 @@ export default function BillingManagement() {
     const billCustomers = decodeArray(bill.customers);
     const billProducts = decodeArray(bill.products);
     const billExchanges = decodeArray(bill.exchanges);
-    setProductEntryMode("catalog");
+    const manualBill = billProducts.length > 0 && billProducts.every((product) => !product.product_id);
+    setProductEntryMode(manualBill ? "manual" : "catalog");
     setEditingBillId(bill.id);
     setCustomers(billCustomers.length ? billCustomers : [{ ...EMPTY_CUSTOMER }]);
     setProducts(billProducts.map((product) => ({
@@ -1519,7 +1548,7 @@ export default function BillingManagement() {
     setCashCollectedAmount("0");
     setCashCollectedManuallyEdited(false);
     setCashCollectionMethod("Cash");
-    setProductToAdd({ ...EMPTY_PRODUCT });
+    setProductToAdd(manualBill ? getEmptyManualProduct(metalRates) : { ...EMPTY_PRODUCT });
     setExchanges(billExchanges.map((exchange) => ({
       ...EMPTY_EXCHANGE,
       ...exchange,

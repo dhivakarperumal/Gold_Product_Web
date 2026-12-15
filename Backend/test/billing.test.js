@@ -341,8 +341,7 @@ test('recalculates manual jewelry pricing and preserves the bilingual product na
       wastage_type: 'Percentage',
       wastage: 2,
       rate_per_gram: 1000,
-      quantity: 2,
-      price: 1
+      quantity: 2
     }]
   }));
   assert.equal(result.error, undefined);
@@ -398,6 +397,32 @@ test('calculates manual jewelry prices with fixed charges and rejects invalid we
   assert.match(normalizeBilling(billingInput({
     products: [{ ...invalidJewelryProduct, making_charge: 101 }]
   })).error, /making charge percentage cannot exceed 100/i);
+});
+
+test('allows optional manual purity, adds coolie, and accepts an edited item total', () => {
+  const result = normalizeBilling(billingInput({
+    products: [{
+      product_name: 'Custom gold item',
+      category: 'Manual',
+      metal_type: 'Gold',
+      purity: '',
+      gross_weight: 10,
+      stone_weight: 1,
+      making_charge_type: 'Fixed Amount',
+      making_charge: 100,
+      wastage_type: 'Fixed Amount',
+      wastage: 50,
+      coolie: 25,
+      rate_per_gram: 1000,
+      price: 9999
+    }]
+  }));
+
+  assert.equal(result.error, undefined);
+  assert.equal(result.billing.products[0].purity, '');
+  assert.equal(result.billing.products[0].coolie, 25);
+  assert.equal(result.billing.products[0].price, 9999);
+  assert.equal(result.billing.products[0].total_price, 9999);
 });
 
 test('resolves catalog and manual products together without losing line order or quantity', async () => {

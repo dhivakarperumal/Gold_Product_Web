@@ -349,15 +349,16 @@ function normalizeManualJewelryDetails(item, field, index) {
   const grossWeight = normalizeWeight(item.gross_weight, `${prefix} gross weight`);
   const stoneWeight = normalizeWeight(item.stone_weight ?? 0, `${prefix} stone weight`, false);
   const metalType = normalizeText(item.metal_type, `${prefix} metal type`, 30, true);
-  const purity = normalizeText(item.purity, `${prefix} purity`, 30, true);
+  const purity = normalizeText(item.purity, `${prefix} purity`, 30);
   const rate = normalizeMoney(item.rate_per_gram, `${prefix} rate per gram`);
   const makingChargeType = normalizeText(item.making_charge_type, `${prefix} making charge type`, 32, true);
   const makingCharge = normalizeMoney(item.making_charge, `${prefix} making charge`);
   const wastageType = normalizeText(item.wastage_type, `${prefix} wastage type`, 32, true);
   const wastage = normalizeMoney(item.wastage, `${prefix} wastage`);
+  const coolie = normalizeMoney(item.coolie ?? 0, `${prefix} coolie`);
   const values = [
     grossWeight, stoneWeight, metalType, purity, rate,
-    makingChargeType, makingCharge, wastageType, wastage
+    makingChargeType, makingCharge, wastageType, wastage, coolie
   ];
   const error = values.find((value) => value.error)?.error;
   if (error) return { error };
@@ -387,7 +388,15 @@ function normalizeManualJewelryDetails(item, field, index) {
   const wastageAmount = wastageType.value === 'Percentage'
     ? Math.round((goldValue * wastage.value + Number.EPSILON)) / 100
     : wastage.value;
-  const price = Math.round((goldValue + makingChargeAmount + wastageAmount + Number.EPSILON) * 100) / 100;
+  const calculatedPrice = Math.round(
+    (goldValue + makingChargeAmount + wastageAmount + coolie.value + Number.EPSILON) * 100
+  ) / 100;
+  const enteredPrice = item.price == null || item.price === ''
+    ? null
+    : normalizeMoney(item.price, `${prefix} estimated item total`);
+  if (enteredPrice?.error) return enteredPrice;
+  const price = enteredPrice?.value ?? calculatedPrice;
+  if (price <= 0) return { error: `${prefix} estimated item total must be greater than zero` };
   return {
     value: {
       metal_type: metalType.value,
@@ -401,6 +410,7 @@ function normalizeManualJewelryDetails(item, field, index) {
       wastage_type: wastageType.value,
       wastage: wastage.value,
       wastage_amount: wastageAmount,
+      coolie: coolie.value,
       rate_per_gram: rate.value,
       rate_unit: 'gram',
       gold_value: goldValue,
@@ -466,7 +476,7 @@ function normalizeItems(value, field, withCredit = false) {
       }
       const hasManualJewelryDetails = !item.product_id && [
         item.metal_type, item.gross_weight, item.stone_weight, item.rate_per_gram,
-        item.making_charge_type, item.making_charge, item.wastage_type, item.wastage
+        item.making_charge_type, item.making_charge, item.wastage_type, item.wastage, item.coolie
       ].some((value) => value != null && value !== '');
       let price;
       if (hasManualJewelryDetails) {
