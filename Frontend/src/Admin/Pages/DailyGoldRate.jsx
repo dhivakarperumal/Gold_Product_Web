@@ -1,5 +1,6 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { FiActivity, FiCalendar, FiCheckCircle, FiChevronLeft, FiChevronRight, FiClock, FiEdit2, FiEye, FiLayers, FiPlus, FiSave, FiTrash2, FiX } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -153,9 +154,9 @@ function formFromBatch(batch, rateFields = []) {
   };
 }
 
-function newRateFormFromBatch(batch) {
-  const form = formFromBatch(batch);
-  const freshForm = blankForm();
+function newRateFormFromBatch(batch, rateFields = []) {
+  const form = formFromBatch(batch, rateFields);
+  const freshForm = blankForm(rateFields);
   return {
     ...form,
     id: null,
@@ -308,7 +309,11 @@ export default function DailyGoldRate() {
 
   const openNewRateSet = () => {
     const draft = batches.find((batch) => batch.status === "Draft");
-    setForm(draft ? formFromBatch(draft) : current ? newRateFormFromBatch(current) : blankForm());
+    setForm(draft
+      ? formFromBatch(draft, rateFields)
+      : current
+        ? newRateFormFromBatch(current, rateFields)
+        : blankForm(rateFields));
     setReasonOption("");
     setFormOpen(true);
   };
@@ -670,8 +675,9 @@ export default function DailyGoldRate() {
         </div>
       </section>
 
-      {formOpen && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setFormOpen(false); }}>
-      <form noValidate onSubmit={handleSave} className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/70 bg-white shadow-2xl">
+      {formOpen && createPortal(
+      <div className="fixed inset-0 z-[100] flex h-[100dvh] max-h-[100dvh] items-center justify-center overflow-hidden bg-slate-950/60 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setFormOpen(false); }}>
+      <form noValidate onSubmit={handleSave} className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/70 bg-white shadow-2xl sm:max-h-[calc(100dvh-3rem)]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-5 py-5 sm:px-7">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#008577]">{form.id ? "Draft rate set" : "New rate set"}</p>
@@ -781,7 +787,7 @@ export default function DailyGoldRate() {
 
         <div className="flex shrink-0 flex-col gap-4 border-t border-slate-100 bg-slate-50/95 px-5 py-5 sm:px-7">
           <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-500">
-            <span>Rate status: <strong className="text-slate-700">{form.id ? form.status : "Unsaved"}</strong></span>
+            <span>Rate status: <strong className="text-slate-700">{form.status || "Draft"}</strong></span>
             {form.id && <span>Created at: <strong>{form.created_at ? new Date(form.created_at).toLocaleString() : "Unavailable"}</strong></span>}
             {form.id && <span>Created by: <strong>{form.created_by_name || form.created_by || "Unknown"}{form.created_by_name && form.created_by ? ` (${form.created_by})` : ""}</strong></span>}
             {form.id && <span>Last updated: <strong>{new Date(form.updated_at || form.expected_updated_at).toLocaleString()}</strong></span>}
@@ -793,7 +799,9 @@ export default function DailyGoldRate() {
           </div>
         </div>
       </form>
-      </div>}
+      </div>,
+      document.body
+      )}
 
       {historyOpen && <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
         <div><p className="text-xs font-bold uppercase tracking-[0.14em] text-[#008577]">Audit log</p><h2 className="mt-1 text-xl font-extrabold text-slate-900">Rate Sets & Change History</h2></div>

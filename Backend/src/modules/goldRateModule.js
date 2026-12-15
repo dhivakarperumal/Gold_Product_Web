@@ -614,17 +614,30 @@ async function activateRateBatch(id, reason, actorUserId, numericUserId) {
       'SELECT effective_from <= UTC_TIMESTAMP() AS effective_now FROM gold_rates WHERE batch_id = ? AND user_id = ? LIMIT 1',
       [batch.batch_id, actorUserId]
     );
+    await connection.commit();
+    const activatedBatch = await getRateBatchById(batch.batch_id, pool, actorUserId);
     let priceRecalculation = null;
     if (Number(effectiveRow.effective_now) === 1) {
-      priceRecalculation = await recalculateProductPrices(connection, batch.rates, {
-        reason: `Daily rate activated: ${reason}`,
-        rateDate: batch.rate_date,
-        userId: numericUserId,
-        createdByUserId: actorUserId
-      });
+      let pricingConnection = null;
+      try {
+        pricingConnection = await pool.getConnection();
+        await pricingConnection.query('SET SESSION innodb_lock_wait_timeout = 5');
+        await pricingConnection.beginTransaction();
+        priceRecalculation = await recalculateProductPrices(pricingConnection, batch.rates, {
+          reason: `Daily rate activated: ${reason}`,
+          rateDate: batch.rate_date,
+          userId: numericUserId,
+          createdByUserId: actorUserId
+        });
+        await pricingConnection.commit();
+      } catch (error) {
+        if (pricingConnection) await pricingConnection.rollback();
+        console.error('Gold rate activated, but product prices could not be recalculated:', error);
+      } finally {
+        if (pricingConnection) pricingConnection.release();
+      }
     }
-    await connection.commit();
-    return { batch: await getRateBatchById(batch.batch_id, pool, actorUserId), priceRecalculation };
+    return { batch: activatedBatch, priceRecalculation };
   } catch (error) {
     await connection.rollback();
     throw error;

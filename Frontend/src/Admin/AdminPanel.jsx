@@ -6,10 +6,11 @@ import Header from "./Header";
 const AdminLayout = () => {
     const { pathname } = useLocation();
     const isTackOrdersPage = pathname === "/admin/tack-orders";
+    const isDashboardPage = pathname === "/admin";
     const isLoanDetailsPage = pathname.startsWith("/admin/loans/details/");
     const isLoanCustomerManagementPage = pathname === "/admin/loans/customermanagement";
     const isLoanFormPage = pathname === "/admin/loans/createloan" || pathname.startsWith("/admin/loans/edit/");
-    const isViewportBoundedPage = isLoanDetailsPage || isLoanCustomerManagementPage || isLoanFormPage;
+    const isViewportBoundedPage = isDashboardPage || isLoanDetailsPage || isLoanCustomerManagementPage || isLoanFormPage;
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [tackOrdersSearch, setTackOrdersSearch] = useState("");
