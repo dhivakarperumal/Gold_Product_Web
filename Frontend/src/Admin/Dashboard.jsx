@@ -502,7 +502,7 @@ const Dashboard = () => {
   }));
 
   return (
-    <div className="min-h-screen space-y-6 bg-gradient-to-br from-slate-50 via-[#F8FAFC] to-emerald-50/40 pb-12">
+    <div className="min-h-0 space-y-6 bg-gradient-to-br from-slate-50 via-[#F8FAFC] to-emerald-50/40 pb-12">
       <Toaster position="top-right" />
 
       <section aria-label="Dashboard overview" className="flex flex-col gap-3 rounded-2xl border border-slate-200/70 bg-white/85 p-3.5 shadow-sm backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between sm:px-4">

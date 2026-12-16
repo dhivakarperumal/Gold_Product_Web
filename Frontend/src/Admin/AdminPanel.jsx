@@ -27,6 +27,21 @@ const AdminLayout = () => {
         document.getElementById("admin-page-scroll")?.scrollTo({ top: 0, behavior: "instant" });
     }, [pathname]);
 
+    useLayoutEffect(() => {
+        if (!isDashboardPage) return undefined;
+
+        const documentElementOverflow = document.documentElement.style.overflow;
+        const bodyOverflow = document.body.style.overflow;
+        document.documentElement.style.overflow = "hidden";
+        document.body.style.overflow = "hidden";
+        window.scrollTo(0, 0);
+
+        return () => {
+            document.documentElement.style.overflow = documentElementOverflow;
+            document.body.style.overflow = bodyOverflow;
+        };
+    }, [isDashboardPage]);
+
     useEffect(() => {
         const handleResize = () => {
             const isLg = window.innerWidth >= 1024;
