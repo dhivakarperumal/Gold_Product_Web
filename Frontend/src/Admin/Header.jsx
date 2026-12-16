@@ -543,7 +543,7 @@ const Header = ({
 
           {/* SEARCH */}
           {productSearch !== undefined && (
-            <div className="relative w-36 sm:w-56 lg:w-72">
+            <div className="relative hidden w-72 lg:block">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input
                 type="search"
@@ -954,6 +954,21 @@ const Header = ({
           </div>
         </div>
       </div>
+      {productSearch !== undefined && (
+        <div className="border-t border-slate-100 px-4 pb-3 pt-2 sm:px-6 lg:hidden">
+          <div className="relative w-full">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input
+              type="search"
+              value={productSearch}
+              onChange={(event) => onProductSearchChange(event.target.value)}
+              placeholder="Search products..."
+              aria-label="Search products"
+              className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none transition focus:border-[#008577] focus:ring-2 focus:ring-[#008577]/20"
+            />
+          </div>
+        </div>
+      )}
       {showLogoutConfirmation && createPortal(
         <div
           className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
