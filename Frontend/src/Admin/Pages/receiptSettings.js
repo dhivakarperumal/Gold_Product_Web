@@ -5,6 +5,7 @@ export const DEFAULT_RECEIPT_SETTINGS = {
   logoUrl: "/images/logo.png",
   address: "Tirupattur – Singarapet Road, Tirupattur, Tirupathur, Tirupattur, Tamil Nadu, 635600, India",
   gstNumber: "",
+  licenseNumber: "",
   phone: "",
   email: "",
   footerMessage: "Thank you for choosing us. We value your trust and look forward to serving you again."

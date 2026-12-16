@@ -88,8 +88,11 @@ function normalizeBatch(body, configuredRateSpecs = RATE_SPECS) {
   if (!submittedRateSpecs.length) {
     return { error: 'Enter at least one valid rate' };
   }
-  if (typeof body.reason !== 'string' || !body.reason.trim() || body.reason.trim().length > 500) {
-    return { error: 'A reason of 1 to 500 characters is required' };
+  const reason = typeof body.reason === 'string' && body.reason.trim()
+    ? body.reason.trim()
+    : 'Daily market price update';
+  if (reason.length > 500) {
+    return { error: 'A reason must not exceed 500 characters' };
   }
   return {
     batch: {
@@ -100,7 +103,7 @@ function normalizeBatch(body, configuredRateSpecs = RATE_SPECS) {
       wastage_percentage: wastagePercentage,
       rates,
       rateSpecs: submittedRateSpecs,
-      reason: body.reason.trim()
+      reason
     }
   };
 }
@@ -174,9 +177,11 @@ async function putRates(req, res, next) {
 }
 
 async function activateRates(req, res, next) {
-  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
-  if (!reason || reason.length > 500) {
-    return res.status(400).json({ message: 'A reason of 1 to 500 characters is required' });
+  const reason = typeof req.body?.reason === 'string' && req.body.reason.trim()
+    ? req.body.reason.trim()
+    : 'Daily market price update';
+  if (reason.length > 500) {
+    return res.status(400).json({ message: 'A reason must not exceed 500 characters' });
   }
   try {
     const result = await activateRateBatch(

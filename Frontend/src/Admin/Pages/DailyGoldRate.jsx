@@ -124,7 +124,7 @@ function blankForm(rateFields = []) {
     making_charge_type: "Percentage",
     making_charge_value: "",
     wastage_percentage: "",
-    reason: "",
+    reason: "Daily market price update",
     rates: Object.fromEntries(rateFields.map(({ key, price }) => [key, price]))
   };
 }
@@ -147,6 +147,7 @@ function formFromBatch(batch, rateFields = []) {
     making_charge_type: batch.making_charge_type,
     making_charge_value: String(batch.making_charge_value),
     wastage_percentage: String(batch.wastage_percentage),
+    reason: String(batch.reason || "Daily market price update"),
     rates: Object.fromEntries(rateFields.map(({ key, metal, purity, price }) => {
       const rate = batch.rates.find((item) => item.metal_type.toLowerCase() === metal.toLowerCase() && item.purity === purity);
       return [key, rate ? String(rate.rate_per_unit ?? rate.rate_per_gram) : price];
@@ -170,8 +171,7 @@ function newRateFormFromBatch(batch, rateFields = []) {
     updated_by_name: "",
     updated_at: null,
     rate_date: freshForm.rate_date,
-    effective_from: freshForm.effective_from,
-    reason: ""
+    effective_from: freshForm.effective_from
   };
 }
 
@@ -226,7 +226,6 @@ export default function DailyGoldRate() {
   const [deletingBatchId, setDeletingBatchId] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingActiveRates, setEditingActiveRates] = useState(false);
-  const [reasonOption, setReasonOption] = useState("");
   const [batchPage, setBatchPage] = useState(1);
   const [changePage, setChangePage] = useState(1);
 
@@ -266,7 +265,6 @@ export default function DailyGoldRate() {
     if (metalsLoading || !location.state?.openRateForm) return;
     setForm(blankForm(rateFields));
     setEditingActiveRates(false);
-    setReasonOption("");
     setFormOpen(true);
     navigate(location.pathname, { replace: true, state: null });
   }, [location.pathname, location.state, metalsLoading, navigate, rateFields]);
@@ -314,7 +312,6 @@ export default function DailyGoldRate() {
       : current
         ? newRateFormFromBatch(current, rateFields)
         : blankForm(rateFields));
-    setReasonOption("");
     setFormOpen(true);
   };
 
@@ -346,10 +343,6 @@ export default function DailyGoldRate() {
     event.preventDefault();
     if (!form.rate_date || !form.effective_from) {
       toast.error("Choose a rate date and effective date/time.");
-      return;
-    }
-    if (!form.reason.trim()) {
-      toast.error("Select or enter a reason for this rate change.");
       return;
     }
     const enteredRates = rateFields.filter(({ key }) => String(form.rates[key] ?? "").trim() !== "");
@@ -397,11 +390,9 @@ export default function DailyGoldRate() {
       id: batch.status === "Draft" ? batchForm.id : null,
       expected_updated_at: batch.status === "Draft" ? batchForm.expected_updated_at : null,
       expected_version: batch.status === "Draft" ? batchForm.expected_version : null,
-      status: "Draft",
-      reason: ""
+      status: "Draft"
     });
     setEditingActiveRates(batch.status === "Active");
-    setReasonOption("");
     setFormOpen(true);
   };
 
@@ -505,7 +496,7 @@ export default function DailyGoldRate() {
             </button>
             <button
               type="button"
-              onClick={() => { setForm(blankForm(rateFields)); setEditingActiveRates(false); setReasonOption(""); setFormOpen(true); }}
+              onClick={openNewRateSet}
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 to-yellow-400 px-4 py-3 text-sm font-extrabold text-[#3d2c0d] shadow-[0_8px_22px_rgba(245,190,75,0.25)] transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-200 sm:flex-none"
             >
               <FiPlus aria-hidden="true" /> {draftCount ? "Continue Draft" : "New Rate Set"}
@@ -666,7 +657,7 @@ export default function DailyGoldRate() {
               <p className="mt-1 text-sm text-slate-500">Create a rate set to start applying precious metal prices to new calculations.</p>
               <button
                 type="button"
-                onClick={() => { setForm(blankForm(rateFields)); setEditingActiveRates(false); setReasonOption(""); setFormOpen(true); }}
+                onClick={() => { setForm(blankForm(rateFields)); setEditingActiveRates(false); setFormOpen(true); }}
                 className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#14534a] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#0f4039]"
               >
                 <FiPlus aria-hidden="true" /> Create Rate Set
@@ -747,39 +738,8 @@ export default function DailyGoldRate() {
           <section className="border-t border-slate-100 pt-6">
             <div className="mb-4 flex items-center gap-3">
               <span className="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-sm font-black text-sky-700">03</span>
-              <div><h3 className="font-bold text-slate-900">Audit & activation</h3><p className="text-xs text-slate-500">Record why the rate set is changing for a clear audit trail.</p></div>
+              <div><h3 className="font-bold text-slate-900">Audit & activation</h3><p className="text-xs text-slate-500">Review the activation details before applying the rate set.</p></div>
             </div>
-            <label className="block text-xs font-bold text-slate-600">
-              Reason for change
-              <CustomSelect
-                className={inputClassName}
-                required
-                value={reasonOption}
-                onChange={(event) => {
-                  const option = event.target.value;
-                  setReasonOption(option);
-                  setField("reason", option === "Other" ? "" : option);
-                }}
-              >
-                <option value="">Select a reason</option>
-                <option value="Daily market price update">Daily market price update</option>
-                <option value="Market price correction">Market price correction</option>
-                <option value="Other">Other</option>
-              </CustomSelect>
-            </label>
-            {reasonOption === "Other" && (
-              <label className="mt-4 block text-xs font-bold text-slate-600">
-                Enter reason
-                <input
-                  className={inputClassName}
-                  maxLength="500"
-                  required
-                  value={form.reason}
-                  onChange={(event) => setField("reason", event.target.value)}
-                  placeholder="Enter the reason for this rate change"
-                />
-              </label>
-            )}
             <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-950">
               Review pending work before activation. The system cannot identify open transactions automatically. Previously saved product and loan valuations are not recalculated.
             </p>

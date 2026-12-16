@@ -1357,6 +1357,7 @@ export default function BillingManagement() {
     const shopName = escapeHtml(receiptSettings.shopName);
     const shopAddress = escapeHtml(receiptSettings.address);
     const shopGstNumber = escapeHtml(receiptSettings.gstNumber);
+    const shopLicenseNumber = escapeHtml(receiptSettings.licenseNumber);
     const shopPhone = escapeHtml(receiptSettings.phone);
     const footerMessage = escapeHtml(receiptSettings.footerMessage);
     const customerNames = billCustomers.map((customer) => customer.name).filter(Boolean).join(", ");
@@ -1437,6 +1438,7 @@ export default function BillingManagement() {
                   <h1 class="shop-name">${shopName}</h1>
                   ${shopAddress ? `<p class="address">${shopAddress}</p>` : ""}
                   ${shopGstNumber ? `<p class="address"><strong>GSTIN:</strong> ${shopGstNumber}</p>` : ""}
+                  ${shopLicenseNumber ? `<p class="address"><strong>License No:</strong> ${shopLicenseNumber}</p>` : ""}
                 </div>
                 <div class="contact">
                   ${shopPhone ? `<div><strong>Cell:</strong> ${shopPhone}</div>` : ""}

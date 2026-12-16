@@ -2,16 +2,65 @@ import { useEffect, useState } from "react";
 import { FiArrowLeft, FiImage, FiSave, FiRotateCcw, FiUpload, FiX } from "react-icons/fi";
 import { Link } from "react-router-dom";
 import { toast } from "react-hot-toast";
+import imageCompression from "browser-image-compression";
 import {
   DEFAULT_RECEIPT_SETTINGS,
   getReceiptSettings,
   saveReceiptSettings
 } from "./receiptSettings";
 
+const MAX_EMBEDDED_LOGO_SIZE = 256 * 1024;
+const LOGO_COMPRESSION_ATTEMPTS = [
+  { maxSizeMB: 0.25, maxWidthOrHeight: 1200, initialQuality: 0.85 },
+  { maxSizeMB: 0.2, maxWidthOrHeight: 900, initialQuality: 0.75 },
+  { maxSizeMB: 0.18, maxWidthOrHeight: 640, initialQuality: 0.65 },
+  { maxSizeMB: 0.15, maxWidthOrHeight: 480, initialQuality: 0.55 },
+  { maxSizeMB: 0.1, maxWidthOrHeight: 320, initialQuality: 0.45 },
+  { maxSizeMB: 0.08, maxWidthOrHeight: 256, initialQuality: 0.35 }
+];
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") resolve(reader.result);
+      else reject(new Error("Could not read the processed receipt logo."));
+    };
+    reader.onerror = () => reject(reader.error || new Error("Could not read the processed receipt logo."));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function optimizeLogoFile(file) {
+  for (const options of LOGO_COMPRESSION_ATTEMPTS) {
+    const compressed = await imageCompression(file, {
+      ...options,
+      useWebWorker: true,
+      fileType: "image/webp"
+    });
+    if (compressed.size <= MAX_EMBEDDED_LOGO_SIZE) {
+      return readFileAsDataUrl(compressed);
+    }
+  }
+  throw new Error("Could not compress this image enough to save it as a receipt logo.");
+}
+
+async function optimizeEmbeddedLogo(logoUrl) {
+  if (!/^data:image\/(?:png|jpeg|webp);base64,/i.test(logoUrl)) return logoUrl;
+
+  const response = await fetch(logoUrl);
+  if (!response.ok) throw new Error("Could not read the saved receipt logo.");
+  const blob = await response.blob();
+  if (blob.size <= MAX_EMBEDDED_LOGO_SIZE) return logoUrl;
+
+  return optimizeLogoFile(new File([blob], "receipt-logo", { type: blob.type }));
+}
+
 const fields = [
   { key: "shopName", label: "Shop Name", placeholder: "Sri Golds", required: true },
   { key: "address", label: "Shop Address", placeholder: "Enter the address printed on receipts", multiline: true },
   { key: "gstNumber", label: "GST Number", placeholder: "Enter GSTIN" },
+  { key: "licenseNumber", label: "License Number", placeholder: "Enter License Number" },
   { key: "phone", label: "Contact Phone", placeholder: "Enter shop phone number", type: "tel" },
   { key: "email", label: "Contact Email", placeholder: "Enter shop email", type: "email" },
   { key: "footerMessage", label: "Receipt Footer Message", placeholder: "Thank you for shopping with us", multiline: true }
@@ -21,6 +70,7 @@ const ReceiptSettings = () => {
   const [settings, setSettings] = useState({ ...DEFAULT_RECEIPT_SETTINGS });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [processingLogo, setProcessingLogo] = useState(false);
   const [previewDate] = useState(() => new Date().toLocaleDateString("en-IN"));
   const [previewInvoiceNumber] = useState(() => (
     `BILL-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
@@ -46,7 +96,7 @@ const ReceiptSettings = () => {
     setSettings((current) => ({ ...current, [key]: value }));
   };
 
-  const uploadLogo = (event) => {
+  const uploadLogo = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
@@ -54,25 +104,16 @@ const ReceiptSettings = () => {
       toast.error("Choose a PNG, JPG, or WebP logo image.");
       return;
     }
-    if (file.size > 1024 * 1024) {
-      toast.error("Logo image must be 1 MB or smaller.");
-      return;
+    setProcessingLogo(true);
+    try {
+      updateField("logoUrl", await optimizeLogoFile(file));
+      toast.success("Logo optimized. Save receipt settings to apply it.");
+    } catch (error) {
+      console.error("Failed to optimize receipt logo:", error);
+      toast.error(error.message || "Could not process the selected logo image.");
+    } finally {
+      setProcessingLogo(false);
     }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== "string") {
-        toast.error("Could not read the selected logo image.");
-        return;
-      }
-      updateField("logoUrl", reader.result);
-      toast.success("Logo uploaded. Save receipt settings to apply it.");
-    };
-    reader.onerror = () => {
-      console.error("Failed to read receipt logo file:", reader.error);
-      toast.error("Could not read the selected logo image.");
-    };
-    reader.readAsDataURL(file);
   };
 
   const removeLogo = () => updateField("logoUrl", "");
@@ -89,9 +130,10 @@ const ReceiptSettings = () => {
       const savedSettings = await saveReceiptSettings({
         ...settings,
         shopName: settings.shopName.trim(),
-        logoUrl: settings.logoUrl.trim(),
+        logoUrl: await optimizeEmbeddedLogo(settings.logoUrl.trim()),
         address: settings.address.trim(),
         gstNumber: settings.gstNumber.trim(),
+        licenseNumber: settings.licenseNumber.trim(),
         phone: settings.phone.trim(),
         email: settings.email.trim(),
         footerMessage: settings.footerMessage.trim()
@@ -100,7 +142,7 @@ const ReceiptSettings = () => {
       toast.success("Receipt settings saved.");
     } catch (error) {
       console.error("Failed to save receipt settings:", error);
-      toast.error(error.response?.data?.message || "Could not save receipt settings.");
+      toast.error(error.response?.data?.message || error.message || "Could not save receipt settings.");
     } finally {
       setSaving(false);
     }
@@ -129,7 +171,7 @@ const ReceiptSettings = () => {
         </Link>
         <p className="mt-4 text-xs font-bold uppercase tracking-[0.18em] text-emerald-200">Print preferences</p>
         <h1 className="mt-1 text-2xl font-black sm:text-3xl">Receipt Settings</h1>
-        <p className="mt-2 max-w-2xl text-sm text-white/75">Set the shop logo, name, contact details, address, and footer shown on printed bills.</p>
+        <p className="mt-2 max-w-2xl text-sm text-white/75">Set the shop logo, name, license, contact details, address, and footer shown on printed bills.</p>
       </header>
 
       <div className="grid items-start gap-6 xl:grid-cols-2">
@@ -146,16 +188,16 @@ const ReceiptSettings = () => {
                 </span>
               )}
               <div className="flex flex-wrap items-center gap-2">
-                <label htmlFor="receipt-logo-upload" className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-[#00695C] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#008577]">
-                  <FiUpload /> Upload Logo
+                <label htmlFor="receipt-logo-upload" className={`inline-flex items-center gap-2 rounded-lg bg-[#00695C] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#008577] ${processingLogo ? "cursor-wait opacity-60" : "cursor-pointer"}`}>
+                  <FiUpload /> {processingLogo ? "Optimizing..." : "Upload Logo"}
                 </label>
-                <input id="receipt-logo-upload" type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadLogo} disabled={loading || saving} className="sr-only" />
+                <input id="receipt-logo-upload" type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadLogo} disabled={loading || saving || processingLogo} className="sr-only" />
                 {settings.logoUrl && (
-                  <button type="button" onClick={removeLogo} disabled={loading || saving} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2.5 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                  <button type="button" onClick={removeLogo} disabled={loading || saving || processingLogo} className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2.5 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
                     <FiX /> Remove
                   </button>
                 )}
-                <p className="basis-full text-xs text-slate-500">PNG, JPG, or WebP · maximum 1 MB. Uploading a file replaces the current logo path.</p>
+                <p className="basis-full text-xs text-slate-500">PNG, JPG, or WebP · any image size is optimized automatically. Uploading a file replaces the current logo.</p>
               </div>
             </div>
           </div>
@@ -178,7 +220,7 @@ const ReceiptSettings = () => {
                   onChange={(event) => updateField(field.key, event.target.value)}
                   placeholder={field.placeholder}
                   required={field.required}
-                  maxLength={field.key === "shopName" ? 120 : 500}
+                  maxLength={field.key === "shopName" ? 120 : ["gstNumber", "licenseNumber"].includes(field.key) ? 100 : 500}
                   disabled={loading || saving}
                   className="mt-2 block w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-normal text-slate-800 outline-none transition focus:border-[#008577] focus:bg-white focus:ring-2 focus:ring-emerald-100"
                 />
@@ -188,10 +230,10 @@ const ReceiptSettings = () => {
         </section>
 
         <div className="flex flex-wrap justify-end gap-3 border-t border-slate-100 pt-5">
-          <button type="button" onClick={resetSettings} disabled={saving || loading} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50">
+          <button type="button" onClick={resetSettings} disabled={saving || loading || processingLogo} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50">
             <FiRotateCcw /> Restore Defaults
           </button>
-          <button type="submit" disabled={saving || loading} className="inline-flex items-center gap-2 rounded-xl bg-[#00695C] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#008577] disabled:opacity-50">
+          <button type="submit" disabled={saving || loading || processingLogo} className="inline-flex items-center gap-2 rounded-xl bg-[#00695C] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#008577] disabled:opacity-50">
             <FiSave /> {loading ? "Loading..." : saving ? "Saving..." : "Save Receipt Settings"}
           </button>
         </div>
@@ -212,6 +254,7 @@ const ReceiptSettings = () => {
               <h3 className="text-2xl font-black text-[#00695C]">{settings.shopName || "Shop Name"}</h3>
               {settings.address && <p className="max-w-lg whitespace-pre-line text-xs leading-relaxed text-slate-600">{settings.address}</p>}
               {settings.gstNumber && <p className="text-xs text-slate-600"><strong>GSTIN:</strong> {settings.gstNumber}</p>}
+              {settings.licenseNumber && <p className="text-xs text-slate-600"><strong>License No:</strong> {settings.licenseNumber}</p>}
               <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-slate-600">
                 {settings.phone && <span>Phone: {settings.phone}</span>}
                 {settings.email && <span>Email: {settings.email}</span>}

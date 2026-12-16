@@ -9,6 +9,7 @@ const FIELD_LIMITS = {
   logoUrl: 1500000,
   address: 2000,
   gstNumber: 100,
+  licenseNumber: 100,
   phone: 50,
   email: 254,
   footerMessage: 1000

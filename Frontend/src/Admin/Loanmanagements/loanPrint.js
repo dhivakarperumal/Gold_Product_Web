@@ -161,6 +161,7 @@ function createDocument(loan, settings) {
   const shopPhone = escapeHtml(settings.phone || SHOP_PHONE);
   const shopEmail = escapeHtml(settings.email || "");
   const shopGstNumber = escapeHtml(settings.gstNumber || "");
+  const shopLicenseNumber = escapeHtml(settings.licenseNumber || "");
   const shopLogo = receiptLogoUrl(settings.logoUrl || "");
   const shopFooter = escapeHtml(settings.footerMessage || "");
   const customerAddress = [
@@ -213,7 +214,7 @@ function createDocument(loan, settings) {
     .page { display: flex; width: 100%; max-width: 210mm; height: 138mm; min-height: 138mm; flex-direction: column; margin: 0 auto 1mm; padding: 4mm 5mm; border: 2px solid #17508d; background: white; box-shadow: 0 8px 28px #17314f20; overflow: hidden; break-inside: avoid; page-break-inside: avoid; }
     .shop { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 4px; border-bottom: 2px solid #173f73; }
     .brand-identity { display: flex; min-width: 0; align-items: center; gap: 7px; }
-    .brand-logo { width: 38px; height: 38px; flex: 0 0 auto; object-fit: contain; background: transparent; border: 0; box-shadow: none; mix-blend-mode: multiply; }
+    .brand-logo { width: 56px; height: 56px; flex: 0 0 auto; padding: 3px; object-fit: contain; background: #fff; border: 1px solid #d7e0eb; border-radius: 6px; }
     .brand { margin: 0; color: #173f73; font: 700 20px Georgia, serif; }
     .shop p, .meta p { margin: 2px 0 0; color: #4b617a; font-size: 8px; }
     .doc-title { max-width: 55%; text-align: right; }
@@ -263,7 +264,7 @@ function createDocument(loan, settings) {
     @media (max-width: 650px) {
       body { padding: 8px; }
       .page { width: 100%; min-height: 0; padding: 10px; }
-      .brand-logo { width: 30px; height: 30px; }
+      .brand-logo { width: 44px; height: 44px; }
       .shop { align-items: flex-start; }
       .meta, .grid, .pledge-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .pledge-layout { grid-template-columns: minmax(0, 1fr) 25mm; }
@@ -290,7 +291,7 @@ function createDocument(loan, settings) {
           <h1 class="brand">${shopName}</h1>
           ${shopAddress ? `<p>${shopAddress}</p>` : ""}
           ${shopPhone ? `<p>${translated("Phone:", "தொலைபேசி:")} ${shopPhone}</p>` : ""}
-          ${shopEmail || shopGstNumber ? `<p>${shopEmail}${shopEmail && shopGstNumber ? " · " : ""}${shopGstNumber ? `GSTIN: ${shopGstNumber}` : ""}</p>` : ""}
+          ${shopEmail || shopGstNumber || shopLicenseNumber ? `<p>${[shopEmail, shopGstNumber && `GSTIN: ${shopGstNumber}`, shopLicenseNumber && `License No: ${shopLicenseNumber}`].filter(Boolean).join(" · ")}</p>` : ""}
         </div>
       </div>
       <div class="doc-title">

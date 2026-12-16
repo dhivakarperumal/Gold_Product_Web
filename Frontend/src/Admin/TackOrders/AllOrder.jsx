@@ -147,6 +147,7 @@ async function printTackOrder(order) {
   const shopName = escapeHtml(receiptSettings.shopName);
   const shopAddress = escapeHtml(receiptSettings.address);
   const shopGstNumber = escapeHtml(receiptSettings.gstNumber);
+  const shopLicenseNumber = escapeHtml(receiptSettings.licenseNumber);
   const footerMessage = escapeHtml(receiptSettings.footerMessage);
   const shopPhone = escapeHtml(receiptSettings.phone);
   const shopEmail = escapeHtml(receiptSettings.email);
@@ -194,6 +195,7 @@ async function printTackOrder(order) {
                 <h1>${shopName}</h1>
                 ${shopAddress ? `<p class="address">${shopAddress}</p>` : ""}
                 ${shopGstNumber ? `<p class="address"><strong>GSTIN:</strong> ${shopGstNumber}</p>` : ""}
+                ${shopLicenseNumber ? `<p class="address"><strong>License No:</strong> ${shopLicenseNumber}</p>` : ""}
                 ${shopPhone || shopEmail ? `<p class="address">${shopPhone ? `Phone: ${shopPhone}` : ""}${shopPhone && shopEmail ? " · " : ""}${shopEmail ? `Email: ${shopEmail}` : ""}</p>` : ""}
               </div>
             </div>

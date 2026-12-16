@@ -16,6 +16,7 @@ test('normalizes receipt settings and fills omitted values with defaults', () =>
   assert.equal(result.error, undefined);
   assert.equal(result.settings.shopName, 'My Shop');
   assert.equal(result.settings.logoUrl, DEFAULT_RECEIPT_SETTINGS.logoUrl);
+  assert.equal(result.settings.licenseNumber, '');
   assert.equal(result.settings.footerMessage, DEFAULT_RECEIPT_SETTINGS.footerMessage);
 });
 
@@ -27,6 +28,10 @@ test('accepts supported receipt logo paths, URLs, and embedded images', () => {
   ]) {
     assert.equal(normalizeSettings({ shopName: 'Shop', logoUrl }).error, undefined);
   }
+  assert.equal(
+    normalizeSettings({ shopName: 'Shop', licenseNumber: 'LIC-12345' }).settings.licenseNumber,
+    'LIC-12345'
+  );
 });
 
 test('rejects invalid receipt fields, empty shop names, and unsupported logo URLs', () => {
@@ -35,6 +40,7 @@ test('rejects invalid receipt fields, empty shop names, and unsupported logo URL
   assert.match(normalizeSettings({ shopName: 'Shop', phone: 123 }).error, /invalid/i);
   assert.match(normalizeSettings({ shopName: 'Shop', logoUrl: 'javascript:alert(1)' }).error, /logo/i);
   assert.match(normalizeSettings({ shopName: 'Shop', footerMessage: 'x'.repeat(1001) }).error, /invalid/i);
+  assert.match(normalizeSettings({ shopName: 'Shop', licenseNumber: 'x'.repeat(101) }).error, /licenseNumber/i);
 });
 
 test('reads receipt settings only for the authenticated user', async () => {
