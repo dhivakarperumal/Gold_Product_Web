@@ -245,7 +245,9 @@ function createDocument(loan, settings) {
     body.tamil .translation-en { display: none !important; }
     body.english .translation-ta { display: none !important; }
     .detail .translation-en, .detail .translation-ta { display: inline; }
-    .page { display: flex; width: 100%; max-width: 210mm; height: 138mm; min-height: 138mm; flex-direction: column; margin: 0 auto 1mm; padding: 4mm 5mm; border: 2px solid #17508d; background: white; box-shadow: 0 8px 28px #17314f20; overflow: hidden; break-inside: avoid; page-break-inside: avoid; }
+    .page { position: relative; isolation: isolate; display: flex; width: 100%; max-width: 210mm; height: 138mm; min-height: 138mm; flex-direction: column; margin: 0 auto 1mm; padding: 4mm 5mm; border: 2px solid #17508d; background: white; box-shadow: 0 8px 28px #17314f20; overflow: hidden; break-inside: avoid; page-break-inside: avoid; }
+    .page-watermark { position: absolute; z-index: 0; top: 50%; left: 50%; width: 85mm; height: 85mm; max-width: 80%; object-fit: contain; transform: translate(-50%, -50%); opacity: .055; pointer-events: none; user-select: none; }
+    .page > :not(.page-watermark) { position: relative; z-index: 1; }
     .shop { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 4px; border-bottom: 2px solid #173f73; }
     .brand-identity { display: flex; min-width: 0; align-items: center; gap: 7px; }
     .brand-logo { width: 56px; height: 56px; flex: 0 0 auto; padding: 3px; object-fit: contain; background: #fff; border: 1px solid #d7e0eb; border-radius: 6px; }
@@ -347,6 +349,7 @@ function createDocument(loan, settings) {
     <button type="button" class="secondary" onclick="window.close()">Close</button>
   </div>
   <article class="page">
+    ${shopLogo ? `<img class="page-watermark" src="${escapeHtml(shopLogo)}" alt="" aria-hidden="true">` : ""}
     <header class="shop">
       <div class="brand-identity">
         ${shopLogo ? `<img class="brand-logo" src="${escapeHtml(shopLogo)}" alt="${shopName} logo">` : ""}
