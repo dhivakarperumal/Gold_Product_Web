@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, Link, useLocation } from "react-router-dom";
 import api from "../api";
 import {
@@ -952,7 +953,7 @@ const Header = ({
           </div>
         </div>
       </div>
-      {showLogoutConfirmation && (
+      {showLogoutConfirmation && createPortal(
         <div
           className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
           onMouseDown={(event) => {
@@ -1002,7 +1003,8 @@ const Header = ({
               </button>
             </div>
           </section>
-        </div>
+        </div>,
+        document.body
       )}
     </header>
   );
