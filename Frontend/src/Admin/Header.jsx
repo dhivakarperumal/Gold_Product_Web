@@ -121,6 +121,7 @@ const Header = ({
   const [logoutError, setLogoutError] = useState("");
   const [showNotifications, setShowNotifications] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [showProductSearch, setShowProductSearch] = useState(false);
   const [notifications, setNotifications] = useState({ today: [], earlier: [] });
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -146,6 +147,7 @@ const Header = ({
   const [desktopNotificationError, setDesktopNotificationError] = useState("");
 
   const searchInputRef = useRef(null);
+  const productSearchInputRef = useRef(null);
   const notifRef = useRef(null);
   const profileRef = useRef(null);
 
@@ -160,6 +162,10 @@ const Header = ({
       setTimeout(() => searchInputRef.current?.focus(), 350); // wait for animation
     }
   }, [showSearch]);
+
+  useEffect(() => {
+    if (showProductSearch) productSearchInputRef.current?.focus();
+  }, [showProductSearch]);
 
   const getPageTitle = () => {
     const currentPath = location.pathname.replace(/\/+$/, "") || "/";
@@ -554,6 +560,17 @@ const Header = ({
                 className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none transition focus:border-[#008577] focus:ring-2 focus:ring-[#008577]/20"
               />
             </div>
+          )}
+          {productSearch !== undefined && (
+            <button
+              type="button"
+              onClick={() => setShowProductSearch((current) => !current)}
+              aria-label={showProductSearch ? "Close product search" : "Open product search"}
+              aria-expanded={showProductSearch}
+              className="inline-flex items-center justify-center rounded-xl bg-gradient-to-br from-[#004D40] to-[#008577] p-2.5 text-white shadow-md shadow-emerald-900/20 transition hover:shadow-lg hover:scale-105 active:scale-95 lg:hidden"
+            >
+              {showProductSearch ? <X className="h-[18px] w-[18px]" /> : <Search className="h-[18px] w-[18px]" />}
+            </button>
           )}
           {productSearch === undefined && (
           <div className="static flex items-center lg:relative" ref={searchWrapperRef}>
@@ -954,11 +971,12 @@ const Header = ({
           </div>
         </div>
       </div>
-      {productSearch !== undefined && (
+      {productSearch !== undefined && showProductSearch && (
         <div className="border-t border-slate-100 px-4 pb-3 pt-2 sm:px-6 lg:hidden">
           <div className="relative w-full">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input
+              ref={productSearchInputRef}
               type="search"
               value={productSearch}
               onChange={(event) => onProductSearchChange(event.target.value)}
