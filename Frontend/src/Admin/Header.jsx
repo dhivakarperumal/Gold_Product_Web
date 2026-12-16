@@ -115,6 +115,9 @@ const Header = ({
   pageTitle
 }) => {
   const [showDropdown, setShowDropdown] = useState(false);
+  const [showLogoutConfirmation, setShowLogoutConfirmation] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
   const [showNotifications, setShowNotifications] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [notifications, setNotifications] = useState({ today: [], earlier: [] });
@@ -176,11 +179,17 @@ const Header = ({
   };
 
   const handleLogout = async () => {
+    setIsLoggingOut(true);
+    setLogoutError("");
     try {
       await logout();
       navigate("/login", { replace: true });
+      setShowLogoutConfirmation(false);
     } catch (error) {
       console.error("Logout error:", error);
+      setLogoutError("We couldn't log you out. Please try again.");
+    } finally {
+      setIsLoggingOut(false);
     }
   };
 
@@ -927,7 +936,11 @@ const Header = ({
                   </Link>
 
                   <button
-                    onClick={handleLogout}
+                    onClick={() => {
+                      setShowDropdown(false);
+                      setLogoutError("");
+                      setShowLogoutConfirmation(true);
+                    }}
                     className="flex items-center gap-3 px-3 py-2 
                     rounded-xl hover:bg-red-500/20 
                     text-sm text-red-400 w-full transition"
@@ -939,6 +952,58 @@ const Header = ({
           </div>
         </div>
       </div>
+      {showLogoutConfirmation && (
+        <div
+          className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isLoggingOut) {
+              setShowLogoutConfirmation(false);
+            }
+          }}
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="admin-logout-title"
+            aria-describedby="admin-logout-description"
+            className="w-full max-w-sm rounded-2xl border border-white/60 bg-white p-6 shadow-2xl"
+          >
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-600">
+              <LogOut className="h-6 w-6" />
+            </div>
+            <h2 id="admin-logout-title" className="mt-4 text-center text-lg font-black text-slate-900">
+              Log out of your account?
+            </h2>
+            <p id="admin-logout-description" className="mt-2 text-center text-sm leading-6 text-slate-500">
+              You will need to sign in again to access your admin dashboard.
+            </p>
+            {logoutError && (
+              <p role="alert" className="mt-3 text-center text-sm font-semibold text-red-600">
+                {logoutError}
+              </p>
+            )}
+            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-center">
+              <button
+                type="button"
+                disabled={isLoggingOut}
+                onClick={() => setShowLogoutConfirmation(false)}
+                className="min-h-11 rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isLoggingOut}
+                onClick={handleLogout}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <LogOut className="h-4 w-4" />
+                {isLoggingOut ? "Logging out…" : "Yes, log out"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </header>
   );
 };
