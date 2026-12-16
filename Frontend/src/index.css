@@ -236,6 +236,16 @@
     overscroll-behavior-x: contain;
     -webkit-overflow-scrolling: touch;
   }
+
+  .loan-customer-management-table-scroll {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .loan-customer-management-table {
+    display: table;
+    max-width: none;
+    overflow: visible;
+  }
 }
 
 

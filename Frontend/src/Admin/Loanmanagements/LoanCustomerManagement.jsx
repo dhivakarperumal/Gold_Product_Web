@@ -649,8 +649,8 @@ export default function LoanCustomerManagement() {
 
       <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_8px_30px_rgba(15,23,42,0.05)]">
         {viewMode === "table" ? (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1000px] border-separate border-spacing-0 text-left">
+          <div className="loan-customer-management-table-scroll w-full min-w-0 overflow-x-auto overscroll-x-contain">
+            <table className="loan-customer-management-table w-full min-w-[1000px] border-separate border-spacing-0 text-left">
               <thead>
                 <tr className="bg-gradient-to-r from-[#003B3B] to-[#075B50] text-[10px] font-extrabold uppercase tracking-[0.08em] text-white">
                   <th className="w-16 px-4 py-4">S No</th>
