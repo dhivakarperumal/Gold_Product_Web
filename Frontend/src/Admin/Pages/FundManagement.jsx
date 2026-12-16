@@ -1,5 +1,6 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, LayoutGrid, List, Plus, Search, Wallet, X } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "../../api";
@@ -307,7 +308,7 @@ function FundManagement() {
         </footer>
       </section>
 
-      {showForm && (
+      {showForm && createPortal(
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowForm(false); }}>
           <form onSubmit={saveEntry} className="w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-2xl">
             <header className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
@@ -354,7 +355,8 @@ function FundManagement() {
               </button>
             </footer>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
     </main>
   );
