@@ -39,34 +39,6 @@ const navItems = [
   { path: "/admin/settings/daily-gold-rate", label: "Daily Gold Rate", icon: Coins },
 
   {
-    label: "Products",
-    icon: Package,
-    children: [
-      {
-        path: "/admin/products/all",
-        activePaths: ["/admin/products/:id"],
-        label: "All Products",
-        icon: List
-      },
-      {
-        path: "/admin/products/add",
-        activePaths: ["/admin/products/edit/:id"],
-        label: "Add Product",
-        icon: PlusCircle
-      },
-      {
-        path: "/admin/products/stock",
-        activePaths: ["/admin/products/stock/add"],
-        label: "Stock Details",
-        icon: Archive
-      },
-      { path: "/admin/products/names", label: "Product Names", icon: Tag },
-      { path: "/admin/products/category", label: "Categories", icon: Layers },
-      { path: "/admin/metals", label: "Add Metal", icon: Gem },
-    ],
-  },
-
-  {
     label: "Loan Management",
     icon: HandCoins,
     children: [
@@ -97,6 +69,35 @@ const navItems = [
 
   { path: "/admin/billings", label: "Billing", icon: Files },
   { path: "/admin/customer-view-products", label: "Customer View Product", icon: Eye },
+
+  {
+    label: "Products",
+    icon: Package,
+    children: [
+      {
+        path: "/admin/products/all",
+        activePaths: ["/admin/products/:id"],
+        label: "All Products",
+        icon: List
+      },
+      {
+        path: "/admin/products/add",
+        activePaths: ["/admin/products/edit/:id"],
+        label: "Add Product",
+        icon: PlusCircle
+      },
+      {
+        path: "/admin/products/stock",
+        activePaths: ["/admin/products/stock/add"],
+        label: "Stock Details",
+        icon: Archive
+      },
+      { path: "/admin/products/names", label: "Product Names", icon: Tag },
+      { path: "/admin/products/category", label: "Categories", icon: Layers },
+      { path: "/admin/metals", label: "Add Metal", icon: Gem },
+    ],
+  },
+
   { path: "/admin/users/management", label: "User Management", icon: UsersRound },
 
   {
