@@ -229,6 +229,10 @@
 }
 
 @media (max-width: 767px) {
+  .overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
+  }
+
   table {
     display: block;
     max-width: 100%;
@@ -237,11 +241,7 @@
     -webkit-overflow-scrolling: touch;
   }
 
-  .loan-customer-management-table-scroll {
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .loan-customer-management-table {
+  div.overflow-x-auto > table {
     display: table;
     max-width: none;
     overflow: visible;
