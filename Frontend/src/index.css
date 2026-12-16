@@ -202,8 +202,6 @@
     border-radius: 1.25rem;
     background: rgb(255 255 255 / 62%);
     box-shadow: 0 16px 40px rgb(15 23 42 / 4%);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
   }
 
   .glass-footer {
@@ -229,12 +227,22 @@
 }
 
 @media (max-width: 767px) {
+  .overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
+  }
+
   table {
     display: block;
     max-width: 100%;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     -webkit-overflow-scrolling: touch;
+  }
+
+  div.overflow-x-auto > table {
+    display: table;
+    max-width: none;
+    overflow: visible;
   }
 }
 

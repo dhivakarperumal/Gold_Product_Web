@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, Link, useLocation } from "react-router-dom";
 import api from "../api";
 import {
@@ -115,8 +116,12 @@ const Header = ({
   pageTitle
 }) => {
   const [showDropdown, setShowDropdown] = useState(false);
+  const [showLogoutConfirmation, setShowLogoutConfirmation] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
   const [showNotifications, setShowNotifications] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [showProductSearch, setShowProductSearch] = useState(false);
   const [notifications, setNotifications] = useState({ today: [], earlier: [] });
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -142,6 +147,7 @@ const Header = ({
   const [desktopNotificationError, setDesktopNotificationError] = useState("");
 
   const searchInputRef = useRef(null);
+  const productSearchInputRef = useRef(null);
   const notifRef = useRef(null);
   const profileRef = useRef(null);
 
@@ -156,6 +162,10 @@ const Header = ({
       setTimeout(() => searchInputRef.current?.focus(), 350); // wait for animation
     }
   }, [showSearch]);
+
+  useEffect(() => {
+    if (showProductSearch) productSearchInputRef.current?.focus();
+  }, [showProductSearch]);
 
   const getPageTitle = () => {
     const currentPath = location.pathname.replace(/\/+$/, "") || "/";
@@ -176,11 +186,17 @@ const Header = ({
   };
 
   const handleLogout = async () => {
+    setIsLoggingOut(true);
+    setLogoutError("");
     try {
       await logout();
       navigate("/login", { replace: true });
+      setShowLogoutConfirmation(false);
     } catch (error) {
       console.error("Logout error:", error);
+      setLogoutError("We couldn't log you out. Please try again.");
+    } finally {
+      setIsLoggingOut(false);
     }
   };
 
@@ -503,7 +519,7 @@ const Header = ({
       border-b border-slate-200/60
       shadow-[0_4px_30px_rgba(0,0,0,0.04)]">
 
-      <div className="flex items-center justify-between px-4 py-3 sm:px-6">
+      <div className="relative flex items-center justify-between px-4 py-3 sm:px-6">
 
         {/* LEFT */}
         <div className="flex items-center gap-4 min-w-0">
@@ -533,7 +549,7 @@ const Header = ({
 
           {/* SEARCH */}
           {productSearch !== undefined && (
-            <div className="relative w-36 sm:w-56 lg:w-72">
+            <div className="relative hidden w-72 lg:block">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input
                 type="search"
@@ -545,9 +561,20 @@ const Header = ({
               />
             </div>
           )}
+          {productSearch !== undefined && (
+            <button
+              type="button"
+              onClick={() => setShowProductSearch((current) => !current)}
+              aria-label={showProductSearch ? "Close product search" : "Open product search"}
+              aria-expanded={showProductSearch}
+              className="inline-flex items-center justify-center rounded-xl bg-gradient-to-br from-[#004D40] to-[#008577] p-2.5 text-white shadow-md shadow-emerald-900/20 transition hover:shadow-lg hover:scale-105 active:scale-95 lg:hidden"
+            >
+              {showProductSearch ? <X className="h-[18px] w-[18px]" /> : <Search className="h-[18px] w-[18px]" />}
+            </button>
+          )}
           {productSearch === undefined && (
-          <div className="relative flex items-center" ref={searchWrapperRef}>
-            <div className={`flex items-center transition-all duration-300 overflow-visible ${showSearch ? 'w-56 sm:w-72 opacity-100 mr-2' : 'w-0 opacity-0 pointer-events-none'}`}>
+          <div className="static flex items-center lg:relative" ref={searchWrapperRef}>
+            <div className={`flex items-center overflow-visible transition-all duration-300 ${showSearch ? 'absolute left-0 right-0 top-full z-50 w-full bg-white px-4 pb-3 pt-2 opacity-100 shadow-lg lg:static lg:z-auto lg:mr-2 lg:w-72 lg:bg-transparent lg:p-0 lg:shadow-none' : 'w-0 opacity-0 pointer-events-none'}`}>
               <div className="relative w-full">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <input
@@ -909,6 +936,7 @@ const Header = ({
 
                   <Link
                     to="/admin/profile"
+                    onClick={() => setShowDropdown(false)}
                     className="flex items-center gap-3 px-3 py-2.5 
                     rounded-xl hover:bg-emerald-50 hover:text-[#004D40]
                     text-sm text-slate-600 transition font-bold"
@@ -927,7 +955,11 @@ const Header = ({
                   </Link>
 
                   <button
-                    onClick={handleLogout}
+                    onClick={() => {
+                      setShowDropdown(false);
+                      setLogoutError("");
+                      setShowLogoutConfirmation(true);
+                    }}
                     className="flex items-center gap-3 px-3 py-2 
                     rounded-xl hover:bg-red-500/20 
                     text-sm text-red-400 w-full transition"
@@ -939,6 +971,75 @@ const Header = ({
           </div>
         </div>
       </div>
+      {productSearch !== undefined && showProductSearch && (
+        <div className="border-t border-slate-100 px-4 pb-3 pt-2 sm:px-6 lg:hidden">
+          <div className="relative w-full">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input
+              ref={productSearchInputRef}
+              type="search"
+              value={productSearch}
+              onChange={(event) => onProductSearchChange(event.target.value)}
+              placeholder="Search products..."
+              aria-label="Search products"
+              className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-700 outline-none transition focus:border-[#008577] focus:ring-2 focus:ring-[#008577]/20"
+            />
+          </div>
+        </div>
+      )}
+      {showLogoutConfirmation && createPortal(
+        <div
+          className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !isLoggingOut) {
+              setShowLogoutConfirmation(false);
+            }
+          }}
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="admin-logout-title"
+            aria-describedby="admin-logout-description"
+            className="w-full max-w-sm rounded-2xl border border-white/60 bg-white p-6 shadow-2xl"
+          >
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-600">
+              <LogOut className="h-6 w-6" />
+            </div>
+            <h2 id="admin-logout-title" className="mt-4 text-center text-lg font-black text-slate-900">
+              Log out of your account?
+            </h2>
+            <p id="admin-logout-description" className="mt-2 text-center text-sm leading-6 text-slate-500">
+              You will need to sign in again to access your admin dashboard.
+            </p>
+            {logoutError && (
+              <p role="alert" className="mt-3 text-center text-sm font-semibold text-red-600">
+                {logoutError}
+              </p>
+            )}
+            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-center">
+              <button
+                type="button"
+                disabled={isLoggingOut}
+                onClick={() => setShowLogoutConfirmation(false)}
+                className="min-h-11 rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isLoggingOut}
+                onClick={handleLogout}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <LogOut className="h-4 w-4" />
+                {isLoggingOut ? "Logging out…" : "Yes, log out"}
+              </button>
+            </div>
+          </section>
+        </div>,
+        document.body
+      )}
     </header>
   );
 };

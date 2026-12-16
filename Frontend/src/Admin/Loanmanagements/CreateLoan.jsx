@@ -703,28 +703,6 @@ export default function CreateLoan() {
     }
   };
 
-  const handleReset = () => {
-    setForm({
-      ...initialLoan(),
-      metal_type: metalTypes.find((metal) => metal === "Gold") || metalTypes[0] || ""
-    });
-    setActiveLoanTab(0);
-    setLoanAmountError("");
-    loanRequestKey.current = null;
-    setOtherJewelleryType("");
-    setLoanAmountMode("manual");
-    setCustomer(null);
-    setCustomerQuery("");
-    setCustomerLoans([]);
-    setAllowExistingUnfinishedLoan(false);
-    setGoldImageFile(null);
-    setPledgedProducts([createPledgedProduct()]);
-    if (selectedGoldImagePreview.current) URL.revokeObjectURL(selectedGoldImagePreview.current);
-    selectedGoldImagePreview.current = "";
-    setGoldImagePreview(null);
-    if (goldImageInput.current) goldImageInput.current.value = "";
-  };
-
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (!createLoanIntent.current) {
@@ -1545,23 +1523,24 @@ export default function CreateLoan() {
         </div>
 
         </div>
-        <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white/95 p-3 shadow-xl shadow-slate-900/10 backdrop-blur-md sm:p-4">
+        <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/90 bg-white/95 p-3 shadow-xl shadow-slate-900/10 backdrop-blur-md sm:p-4">
           <p className="mr-auto text-xs font-semibold text-slate-500">Step {activeLoanTab + 1} of {LOAN_FORM_TABS.length}</p>
-          <button type="button" onClick={() => navigate("/admin/loans/allloans")} disabled={saving} className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
-          {!loanRecord && <button type="button" onClick={handleReset} disabled={saving} className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50">Reset</button>}
-          {activeLoanTab > 0 && <button type="button" onClick={() => setActiveLoanTab((current) => current - 1)} disabled={saving} className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50">Previous</button>}
-          {activeLoanTab < LOAN_FORM_TABS.length - 1 ? (
-            <button type="button" onClick={() => {
-              if (!validateActiveLoanTab()) return;
-              setActiveLoanTab((current) => current === LOAN_FORM_TABS.length - 2 ? LOAN_FORM_TABS.length - 1 : current + 1);
-            }} disabled={saving || compressingGoldImage} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20 disabled:cursor-not-allowed disabled:opacity-50">
-              {activeLoanTab === LOAN_FORM_TABS.length - 2 ? "Preview Loan" : "Continue"} <FiArrowLeft className="rotate-180" />
-            </button>
-          ) : (
-            <button type="submit" onClick={() => { createLoanIntent.current = true; }} disabled={saving || compressingGoldImage || loadingCustomer} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20 disabled:cursor-not-allowed disabled:opacity-50">
-              <FiCheck /> {saving ? (loanRecord ? "Updating Loan..." : "Creating Loan...") : (loanRecord ? "Update Loan" : "Create Loan")}
-            </button>
-          )}
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            {activeLoanTab > 0 && <button type="button" onClick={() => setActiveLoanTab((current) => current - 1)} disabled={saving} className="min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50">Previous</button>}
+            <button type="button" onClick={() => navigate("/admin/loans/allloans")} disabled={saving} className="hidden min-h-11 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 sm:inline-flex">Cancel</button>
+            {activeLoanTab < LOAN_FORM_TABS.length - 1 ? (
+              <button type="button" onClick={() => {
+                if (!validateActiveLoanTab()) return;
+                setActiveLoanTab((current) => current === LOAN_FORM_TABS.length - 2 ? LOAN_FORM_TABS.length - 1 : current + 1);
+              }} disabled={saving || compressingGoldImage} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20 disabled:cursor-not-allowed disabled:opacity-50">
+                {activeLoanTab === LOAN_FORM_TABS.length - 2 ? "Preview Loan" : "Continue"} <FiArrowLeft className="rotate-180" />
+              </button>
+            ) : (
+              <button type="submit" onClick={() => { createLoanIntent.current = true; }} disabled={saving || compressingGoldImage || loadingCustomer} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-[#064A41] to-[#087568] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-950/15 transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-4 focus:ring-emerald-700/20 disabled:cursor-not-allowed disabled:opacity-50">
+                <FiCheck /> {saving ? (loanRecord ? "Updating Loan..." : "Creating Loan...") : (loanRecord ? "Update Loan" : "Create Loan")}
+              </button>
+            )}
+          </div>
         </div>
       </form>
       {pendingCustomerConfirmation && (
