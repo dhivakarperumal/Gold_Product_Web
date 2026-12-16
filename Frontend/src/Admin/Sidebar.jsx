@@ -68,6 +68,7 @@ const navItems = [
 
   { path: "/admin/billings", label: "Billing", icon: Files },
   { path: "/admin/customer-view-products", label: "Customer View Product", icon: Eye },
+  { path: "/admin/users/management", label: "User Management", icon: UsersRound },
 
   {
     label: "Products",
@@ -96,8 +97,6 @@ const navItems = [
       { path: "/admin/metals", label: "Add Metal", icon: Gem },
     ],
   },
-
-  { path: "/admin/users/management", label: "User Management", icon: UsersRound },
 
   {
     label: "Take Order",
