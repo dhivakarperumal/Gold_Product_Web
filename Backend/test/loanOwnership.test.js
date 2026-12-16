@@ -27,10 +27,10 @@ test('filters loan lists and release queues by shop', async (context) => {
   await listGoldReleaseEligible('admin-user-uuid');
 
   assert.equal(statements.length, 2);
-  for (const statement of statements) {
-    assert.match(statement.sql, /l\.gold_shop_id = \?/);
-    assert.deepEqual(statement.values, ['admin-user-uuid']);
-  }
+  assert.match(statements[0].sql, /COALESCE\(l\.gold_shop_id, loan_creator\.gold_shop_id, customer_creator\.gold_shop_id\) = \?/);
+  assert.deepEqual(statements[0].values, ['admin-user-uuid']);
+  assert.match(statements[1].sql, /l\.gold_shop_id = \?/);
+  assert.deepEqual(statements[1].values, ['admin-user-uuid']);
 });
 
 test('leaves loan visibility unrestricted when no admin owner is requested', async (context) => {
@@ -46,6 +46,24 @@ test('leaves loan visibility unrestricted when no admin owner is requested', asy
 
   assert.doesNotMatch(statement.sql, /l\.gold_shop_id = \?/);
   assert.deepEqual(statement.values, []);
+});
+
+test('includes the associated shop name in loan lists', async (context) => {
+  const originalExecute = pool.execute;
+  let statement;
+  pool.execute = async (sql, values) => {
+    statement = { sql, values };
+    return [[{ id: 42, shop_name: 'Shop 42' }]];
+  };
+  context.after(() => { pool.execute = originalExecute; });
+
+  const loans = await listLoans({});
+
+  assert.equal(loans[0].shop_name, 'Shop 42');
+  assert.match(statement.sql, /SELECT l\.\*, gs\.shop_name/);
+  assert.match(statement.sql, /LEFT JOIN users loan_creator ON loan_creator\.user_id = l\.created_by/);
+  assert.match(statement.sql, /LEFT JOIN users customer_creator ON customer_creator\.user_id = c\.created_by/);
+  assert.match(statement.sql, /LEFT JOIN gold_shops gs ON gs\.id = COALESCE\(l\.gold_shop_id, loan_creator\.gold_shop_id, customer_creator\.gold_shop_id\)/);
 });
 
 test('returns complete customer loan records within the requested shop', async (context) => {

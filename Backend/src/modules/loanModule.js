@@ -489,14 +489,15 @@ async function setInterestTypeEnabled(typeKey, enabled) {
 async function listLoans(dateRange = {}, ownerShopId) {
   const conditions = [];
   const values = [];
+  const shopIdExpression = 'COALESCE(l.gold_shop_id, loan_creator.gold_shop_id, customer_creator.gold_shop_id)';
   addDateRangeCondition(conditions, values, 'l.loan_date', dateRange);
   if (ownerShopId) {
-    conditions.push('l.gold_shop_id = ?');
+    conditions.push(`${shopIdExpression} = ?`);
     values.push(ownerShopId);
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const [rows] = await pool.execute(`
-    SELECT l.*, c.customer_code, c.full_name AS customer_name, c.mobile AS customer_mobile,
+    SELECT l.*, gs.shop_name, c.customer_code, c.full_name AS customer_name, c.mobile AS customer_mobile,
       c.address AS customer_address, c.city AS customer_city, c.district AS customer_district,
       c.state AS customer_state, c.pincode AS customer_pincode, c.email AS customer_email,
       c.alternate_mobile AS customer_alternate_mobile, c.date_of_birth AS customer_date_of_birth,
@@ -504,6 +505,9 @@ async function listLoans(dateRange = {}, ownerShopId) {
       c.kyc_status AS customer_kyc_status, c.guarantor_name, c.guarantor_mobile,
       c.guarantor_email, c.guarantor_relationship, c.guarantor_address
     FROM loans l JOIN loan_customers c ON c.id = l.customer_id
+    LEFT JOIN users loan_creator ON loan_creator.user_id = l.created_by
+    LEFT JOIN users customer_creator ON customer_creator.user_id = c.created_by
+    LEFT JOIN gold_shops gs ON gs.id = ${shopIdExpression}
     ${where}
     ORDER BY l.created_at DESC, l.id DESC
   `, values);

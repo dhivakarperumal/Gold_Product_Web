@@ -61,7 +61,7 @@
   align-items: center;
   gap: 2mm;
   width: 70mm;
-  height: 40mm;
+  height: 30mm;
   overflow: hidden;
   padding: 2.5mm;
   border: 0.25mm solid #cbd5e1;
@@ -78,7 +78,7 @@
   flex: 1;
   flex-direction: column;
   justify-content: center;
-  gap: 0.8mm;
+  gap: 0.5mm;
   overflow: hidden;
 }
 
@@ -89,7 +89,7 @@
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1;
+  line-height: 1.15;
   white-space: nowrap;
 }
 
