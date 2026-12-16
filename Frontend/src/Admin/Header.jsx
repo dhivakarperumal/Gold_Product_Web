@@ -513,7 +513,7 @@ const Header = ({
       border-b border-slate-200/60
       shadow-[0_4px_30px_rgba(0,0,0,0.04)]">
 
-      <div className="flex items-center justify-between px-4 py-3 sm:px-6">
+      <div className="relative flex items-center justify-between px-4 py-3 sm:px-6">
 
         {/* LEFT */}
         <div className="flex items-center gap-4 min-w-0">
@@ -556,8 +556,8 @@ const Header = ({
             </div>
           )}
           {productSearch === undefined && (
-          <div className="relative flex items-center" ref={searchWrapperRef}>
-            <div className={`flex items-center transition-all duration-300 overflow-visible ${showSearch ? 'w-56 sm:w-72 opacity-100 mr-2' : 'w-0 opacity-0 pointer-events-none'}`}>
+          <div className="static flex items-center lg:relative" ref={searchWrapperRef}>
+            <div className={`flex items-center overflow-visible transition-all duration-300 ${showSearch ? 'absolute left-0 right-0 top-full z-50 w-full bg-white px-4 pb-3 pt-2 opacity-100 shadow-lg lg:static lg:z-auto lg:mr-2 lg:w-72 lg:bg-transparent lg:p-0 lg:shadow-none' : 'w-0 opacity-0 pointer-events-none'}`}>
               <div className="relative w-full">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <input
