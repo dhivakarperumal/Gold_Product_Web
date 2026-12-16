@@ -8,7 +8,8 @@ export const DEFAULT_RECEIPT_SETTINGS = {
   licenseNumber: "",
   phone: "",
   email: "",
-  footerMessage: "Thank you for choosing us. We value your trust and look forward to serving you again."
+  footerMessage: "Thank you for choosing us. We value your trust and look forward to serving you again.",
+  loanConditions: []
 };
 
 export async function getReceiptSettings() {

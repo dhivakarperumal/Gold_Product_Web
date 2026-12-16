@@ -273,8 +273,8 @@ async function createManagedUser(req, res, next) {
   if (username.length > 150 || name.length > 150 || email.length > 255 || phone.length > 20) {
     return res.status(400).json({ message: 'Username, name, email, or phone exceeds the allowed length' });
   }
-  if (!['admin', 'manager', 'dealer', 'user'].includes(role)) {
-    return res.status(400).json({ message: 'Role must be admin, manager, dealer, or user' });
+  if (!['admin', 'manager', 'user'].includes(role)) {
+    return res.status(400).json({ message: 'Role must be admin, manager, or user' });
   }
 
   try {
@@ -316,8 +316,8 @@ async function updateManagedUser(req, res, next) {
   if (username.length > 150 || name.length > 150 || email.length > 255 || phone.length > 20) {
     return res.status(400).json({ message: 'Username, name, email, or phone exceeds the allowed length' });
   }
-  if (!['admin', 'manager', 'dealer', 'user'].includes(role)) {
-    return res.status(400).json({ message: 'Role must be admin, manager, dealer, or user' });
+  if (!['admin', 'manager', 'user'].includes(role)) {
+    return res.status(400).json({ message: 'Role must be admin, manager, or user' });
   }
   if (hasStatus && !['active', 'inactive'].includes(status)) {
     return res.status(400).json({ message: 'Status must be active or inactive' });

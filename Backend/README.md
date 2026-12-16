@@ -25,7 +25,7 @@ Keep all Razorpay credentials private and out of source control.
 ## Admin reports
 
 `GET /api/reports` is available to authenticated admins and superadmins. Use
-`type=all|active|pending|overdue|billing|completed|dealer` with optional `search`,
+`type=all|active|pending|overdue|billing|completed` with optional `search`,
 `shopId`, `startDate`, `endDate`, `status`, `paymentMethod`, `page`, and
 `pageSize` query parameters. Responses include filtered summary values, paginated
 rows, authorized shop options, and pagination metadata.
@@ -37,11 +37,13 @@ interest use `loan_renewals`; billing transactions use `billings` and
 and existing interest rules. A loan is reported as completed only after its
 gold-release record confirms settlement.
 
-The dealer report summarizes invoice and payment activity by dealer, plus
-current payable/receivable ledger balances. Date filters apply to invoice and
-payment dates; reversed payments are excluded. Shop admins are scoped to dealers
-created by an admin belonging to their shop, and superadmins may select a shop
-or view the combined dealer report.
+## Removing the dealer module
+
+The dealer feature has been removed from the application. Before deploying this
+version, run `migrations/002_drop_dealer_module.sql` once against the application
+database. It changes existing dealer-role users to regular users and permanently
+drops all dealer-module tables and their data. The migration does not remove
+uploaded dealer documents from the private uploads directory.
 
 ## Billing history backup
 

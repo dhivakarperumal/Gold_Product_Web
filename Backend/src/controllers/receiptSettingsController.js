@@ -14,6 +14,8 @@ const FIELD_LIMITS = {
   email: 254,
   footerMessage: 1000
 };
+const MAX_LOAN_CONDITIONS = 20;
+const MAX_LOAN_CONDITION_LENGTH = 1500;
 
 function normalizeSettings(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -26,6 +28,30 @@ function normalizeSettings(body) {
       return { error: `${field} is invalid` };
     }
     settings[field] = value.trim();
+  }
+  const loanConditions = body.loanConditions ?? DEFAULT_RECEIPT_SETTINGS.loanConditions;
+  if (!Array.isArray(loanConditions) || loanConditions.length > MAX_LOAN_CONDITIONS) {
+    return { error: `Loan conditions must contain no more than ${MAX_LOAN_CONDITIONS} items` };
+  }
+  settings.loanConditions = [];
+  for (const condition of loanConditions) {
+    if (!condition || typeof condition !== 'object' || Array.isArray(condition)) {
+      return { error: 'Each loan condition must be an object' };
+    }
+    const english = condition.english ?? '';
+    const tamil = condition.tamil ?? '';
+    if (
+      typeof english !== 'string'
+      || english.length > MAX_LOAN_CONDITION_LENGTH
+      || typeof tamil !== 'string'
+      || tamil.length > MAX_LOAN_CONDITION_LENGTH
+    ) {
+      return { error: `Each loan condition must be ${MAX_LOAN_CONDITION_LENGTH} characters or fewer` };
+    }
+    const normalizedCondition = { english: english.trim(), tamil: tamil.trim() };
+    if (normalizedCondition.english || normalizedCondition.tamil) {
+      settings.loanConditions.push(normalizedCondition);
+    }
   }
   if (!settings.shopName) return { error: 'Shop name is required' };
   if (settings.logoUrl && !(

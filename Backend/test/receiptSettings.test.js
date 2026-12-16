@@ -34,6 +34,21 @@ test('accepts supported receipt logo paths, URLs, and embedded images', () => {
   );
 });
 
+test('normalizes bilingual loan conditions and removes empty rows', () => {
+  const result = normalizeSettings({
+    shopName: 'Shop',
+    loanConditions: [
+      { english: '  Keep the receipt  ', tamil: ' ரசீதை வைத்திருக்கவும் ' },
+      { english: ' ', tamil: '' }
+    ]
+  });
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.settings.loanConditions, [
+    { english: 'Keep the receipt', tamil: 'ரசீதை வைத்திருக்கவும்' }
+  ]);
+  assert.deepEqual(normalizeSettings({ shopName: 'Shop' }).settings.loanConditions, []);
+});
+
 test('rejects invalid receipt fields, empty shop names, and unsupported logo URLs', () => {
   assert.match(normalizeSettings([]).error, /invalid/i);
   assert.match(normalizeSettings({ shopName: ' ' }).error, /required/i);
@@ -41,6 +56,8 @@ test('rejects invalid receipt fields, empty shop names, and unsupported logo URL
   assert.match(normalizeSettings({ shopName: 'Shop', logoUrl: 'javascript:alert(1)' }).error, /logo/i);
   assert.match(normalizeSettings({ shopName: 'Shop', footerMessage: 'x'.repeat(1001) }).error, /invalid/i);
   assert.match(normalizeSettings({ shopName: 'Shop', licenseNumber: 'x'.repeat(101) }).error, /licenseNumber/i);
+  assert.match(normalizeSettings({ shopName: 'Shop', loanConditions: Array(21).fill({ english: 'x' }) }).error, /20 items/i);
+  assert.match(normalizeSettings({ shopName: 'Shop', loanConditions: [{ english: 'x'.repeat(1501) }] }).error, /1500 characters/i);
 });
 
 test('reads receipt settings only for the authenticated user', async () => {

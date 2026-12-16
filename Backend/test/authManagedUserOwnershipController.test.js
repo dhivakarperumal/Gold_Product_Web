@@ -69,6 +69,37 @@ test('new accounts record the authenticated admin as creator and updater', async
   assert.equal(res.statusCode, 201);
 });
 
+test('dealer-role accounts can no longer be created or updated', async () => {
+  captured = null;
+  const createRes = createResponse();
+  await createManagedUser({
+    body: {
+      username: 'former-dealer',
+      name: 'Former Dealer',
+      email: 'former-dealer@example.com',
+      password: 'password123',
+      role: 'dealer'
+    },
+    adminUser
+  }, createRes, assert.ifError);
+  assert.equal(createRes.statusCode, 400);
+  assert.equal(captured, null);
+
+  const updateRes = createResponse();
+  await updateManagedUser({
+    params: { id: '12' },
+    body: {
+      username: 'former-dealer',
+      name: 'Former Dealer',
+      email: 'former-dealer@example.com',
+      role: 'dealer'
+    },
+    adminUser
+  }, updateRes, assert.ifError);
+  assert.equal(updateRes.statusCode, 400);
+  assert.equal(captured, null);
+});
+
 test('user list, update, and delete controllers pass authenticated owner scope', async () => {
   captured = null;
   await getUsers({

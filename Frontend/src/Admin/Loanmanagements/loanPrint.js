@@ -170,6 +170,31 @@ function createDocument(loan, settings) {
   const shopLicenseNumber = escapeHtml(settings.licenseNumber || "");
   const shopLogo = receiptLogoUrl(settings.logoUrl || "");
   const shopFooter = escapeHtml(settings.footerMessage || "");
+  const loanConditions = Array.isArray(settings.loanConditions)
+    ? settings.loanConditions.filter((condition) => (
+      condition
+      && (String(condition.english || "").trim() || String(condition.tamil || "").trim())
+    ))
+    : [];
+  const loanTermsPage = loanConditions.length ? `
+    <article class="terms-page">
+      <header class="terms-header">
+        <p class="terms-copy">${translated("CUSTOMER COPY · TERMS AND CONDITIONS", "வாடிக்கையாளர் நகல் · விதிமுறைகள் மற்றும் நிபந்தனைகள்")}</p>
+        <h2>${shopName}</h2>
+        <h1>${translated("Loan Terms and Conditions", "கடன் விதிமுறைகள் மற்றும் நிபந்தனைகள்")}</h1>
+        <p class="terms-loan-number">${translated("Loan number:", "கடன் எண்:")} ${escapeHtml(loan.loan_number || "—")}</p>
+      </header>
+      <ol class="loan-conditions">
+        ${loanConditions.map((condition) => `
+          <li>
+            ${condition.english ? `<p class="translation-en">${escapeHtml(condition.english)}</p>` : ""}
+            ${condition.tamil ? `<p class="translation-ta" lang="ta">${escapeHtml(condition.tamil)}</p>` : ""}
+          </li>
+        `).join("")}
+      </ol>
+      <footer class="terms-footer">${translated("Customer acknowledgment", "வாடிக்கையாளர் ஒப்புதல்")}: ____________________ &nbsp;&nbsp; ${translated("Date:", "தேதி:")} ____________________</footer>
+    </article>
+  ` : "";
   const customerAddress = [
     loan.customer_address,
     loan.customer_city,
@@ -227,6 +252,18 @@ function createDocument(loan, settings) {
     .copy-line, .pledge-line { color: #173f73; font-size: 7px; font-weight: 700; letter-spacing: .04em; }
     .doc-title h2 { margin: 2px 0; color: #123f78; font-size: 12px; text-transform: uppercase; }
     .doc-title p { margin: 0; font-size: 8px; font-weight: 700; }
+    .terms-page { width: 100%; max-width: 210mm; min-height: 287mm; margin: 0 auto 1mm; padding: 18mm; border: 2px solid #17508d; background: white; box-shadow: 0 8px 28px #17314f20; color: #17314f; break-before: page; page-break-before: always; }
+    .terms-header { padding-bottom: 8mm; border-bottom: 2px solid #173f73; text-align: center; }
+    .terms-header h2 { margin: 3mm 0; color: #173f73; font: 700 18px Georgia, serif; }
+    .terms-header h1 { margin: 2mm 0; color: #123f78; font-size: 16px; }
+    .terms-copy { margin: 0; color: #52625e; font-size: 9px; font-weight: 700; letter-spacing: .06em; }
+    .terms-loan-number { margin: 3mm 0 0; color: #52625e; font-size: 10px; }
+    .loan-conditions { margin: 10mm 0; padding-left: 8mm; }
+    .loan-conditions li { margin: 0 0 7mm; padding-left: 2mm; break-inside: avoid; page-break-inside: avoid; }
+    .loan-conditions li::marker { color: #123f78; font-size: 11px; font-weight: 700; }
+    .loan-conditions p { margin: 0; color: #17314f; font-size: 11px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .loan-conditions .translation-ta { margin: 2mm 0 0; color: #34516e; font-size: 11px; line-height: 1.75; }
+    .terms-footer { margin-top: 16mm; padding-top: 5mm; border-top: 1px solid #c4d2e0; color: #34516e; font-size: 10px; }
     .meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 3px 0; padding: 3px 5px; border: 1px solid #c4d2e0; border-left: 3px solid #c69741; background: #f5f8fb; }
     .section { margin-top: 3px; break-inside: avoid; page-break-inside: avoid; }
     .section h3 { margin: 0 0 3px; padding-bottom: 2px; border-bottom: 1px solid #b6c8d9; color: #123f78; font-size: 9px; text-transform: uppercase; }
@@ -264,7 +301,8 @@ function createDocument(loan, settings) {
       body { padding: 0; background: white; font-size: 9px; line-height: 1.15; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
       .toolbar { display: none !important; }
       .page { width: 210mm; max-width: 210mm; height: 138mm; min-height: 138mm; margin: 0 auto 1mm; padding: 4mm 5mm; border: 0; box-shadow: none; overflow: hidden; break-after: avoid; page-break-after: avoid; }
-      .pledge-table, .meta, .photo-box, .valuation-summary, .terms-banner, .terms-review, .acknowledgment { break-inside: avoid; page-break-inside: avoid; }
+      .terms-page { width: 210mm; max-width: 210mm; min-height: 297mm; margin: 0; padding: 18mm; border: 0; box-shadow: none; break-before: page; page-break-before: always; }
+      .pledge-table, .meta, .photo-box, .valuation-summary, .terms-banner, .terms-review, .acknowledgment, .terms-header, .terms-footer { break-inside: avoid; page-break-inside: avoid; }
       body.tamil .detail-label, body.tamil .section h3 { letter-spacing: 0; text-transform: none; }
     }
     @media (max-width: 650px) {
@@ -412,7 +450,7 @@ function createDocument(loan, settings) {
   const clientCopy = article
     .replaceAll("GOLD LOAN AGREEMENT", "CLIENT COPY")
     .replaceAll("தங்கக் கடன் ஒப்பந்தம்", "வாடிக்கையாளர் நகல்");
-  return `${html.slice(0, articleStart)}${shopCopy}${clientCopy}${html.slice(articleEnd + "</article>".length)}`;
+  return `${html.slice(0, articleStart)}${shopCopy}${clientCopy}${loanTermsPage}${html.slice(articleEnd + "</article>".length)}`;
 }
 
 export async function printLoanAgreement(loanId) {

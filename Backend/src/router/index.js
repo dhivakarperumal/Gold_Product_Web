@@ -10,7 +10,6 @@ const bannerRouter = require('./bannerRouter');
 const goldRateRouter = require('./goldRateRouter');
 const videoRouter = require('./videoRouter');
 const reviewRouter = require('./reviewRouter');
-const dealerRouter = require('./dealerRouter');
 const dashboardRouter = require('./dashboardRouter');
 const cartRouter = require('./cartRouter');
 const wishlistRouter = require('./wishlistRouter');
@@ -54,7 +53,6 @@ router.use('/banners', bannerRouter);
 router.use('/gold-rates', goldRateRouter);
 router.use('/videos', videoRouter);
 router.use('/reviews', reviewRouter);
-router.use('/dealers', dealerRouter);
 router.use(loanRouter);
 
 module.exports = router;

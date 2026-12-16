@@ -14,7 +14,6 @@ import {
   List,
   Layers,
   Archive,
-  Handshake,
   Megaphone,
   Video,
   Star,
@@ -115,17 +114,6 @@ const navItems = [
   //     { path: "/admin/videos", label: "Showcase Videos", icon: Video },
   //     { path: "/admin/reviews", label: "Reviews", icon: Star },
       
-  //   ],
-  // },
-
-
-  // {
-  //   label: "Dealers",
-  //   icon: Handshake,
-  //   children: [
-  //     { path: "/admin/dealers", label: "Dealer", icon: List },
-  //     { path: "/admin/dealers/purchases", label: "Purchases & Payables", icon: Files },
-  //     // { path: "/admin/dealers/refining", label: "Old Gold & Refining", icon: Gem },
   //   ],
   // },
 

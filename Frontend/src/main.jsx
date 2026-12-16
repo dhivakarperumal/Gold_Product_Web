@@ -67,11 +67,10 @@ const Catalog = React.lazy(() => import("./Admin/Catalog/Catalog.jsx"));
 const FundManagement = React.lazy(() => import("./Admin/Pages/FundManagement.jsx"));
 const DailyGoldRate = React.lazy(() => import("./Admin/Pages/DailyGoldRate.jsx"));
 const ReceiptSettings = React.lazy(() => import("./Admin/Pages/ReceiptSettings.jsx"));
+const LoanTermsSettings = React.lazy(() => import("./Admin/Pages/LoanTermsSettings.jsx"));
 const CodeSettings = React.lazy(() => import("./Admin/Pages/CodeSettings.jsx"));
 const HomeSections = React.lazy(() => import("./Admin/Pages/HomeSections.jsx"));
 const Profile = React.lazy(() => import("./Admin/Pages/Profile.jsx"));
-const Dealers = React.lazy(() => import("./Admin/Dealers/Dealers.jsx"));
-
 const BillingManagement = React.lazy(() => import("./Admin/Pages/BillingManagement.jsx"));
 const Reports = React.lazy(() => import("./Admin/Pages/Reports.jsx"));
 const TackOrders = React.lazy(() => import("./Admin/TackOrders/Tackorders.jsx"));
@@ -162,8 +161,6 @@ const router = createHashRouter([
       { path: "videos", element: <VideoManagement /> },
       { path: "reviews", element: <Reviews /> },
       { path: "reports", element: <Reports /> },
-      { path: "dealers", element: <Dealers /> },
-      { path: "dealers/*", element: <Dealers /> },
       { path: "settings", element: <Settings /> },
       { path: "catalog", element: <Catalog /> },
       {
@@ -176,6 +173,7 @@ const router = createHashRouter([
       },
       { path: "settings/daily-gold-rate", element: <DailyGoldRate /> },
       { path: "settings/receipt", element: <ReceiptSettings /> },
+      { path: "settings/loan-terms", element: <LoanTermsSettings /> },
       {
         path: "settings/codes",
         element: (
