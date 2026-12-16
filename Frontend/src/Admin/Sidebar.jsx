@@ -39,58 +39,6 @@ const navItems = [
   { path: "/admin/settings/daily-gold-rate", label: "Daily Gold Rate", icon: Coins },
 
   {
-    label: "Loan Management",
-    icon: HandCoins,
-    children: [
-      {
-        path: "/admin/loans/customermanagement",
-        activePaths: ["/admin/loans/customers/:id"],
-        label: "Customer Management",
-        icon: FilePlus
-      },
-      {
-        path: "/admin/loans/allloans",
-        activePaths: [
-          "/admin/loans/createloan",
-          "/admin/loans/edit/:id",
-          "/admin/loans/details/:id",
-          "/admin/loans/interestmanagement"
-        ],
-        label: "All Loans",
-        icon: Files
-      },
-      { path: "/admin/loans/stickerprint", label: "Sticker Print", icon: Printer },
-      { path: "/admin/loans/overdueloans", label: "Overdue Loans", icon: Clock3 },
-      
-      { path: "/admin/loans/loanreniwel", label: "Loan Renewal", icon: RefreshCw },
-      { path: "/admin/loans/goldrelease", label: "Gold Release", icon: Gem },
-      { path: "/admin/loans/completeloan", label: "Complete Loan", icon: CheckCircle2 },
-      
-      
-    ],
-  },
-  
-  { path: "/admin/customer-view-products", label: "Customer View Product", icon: Eye },
-
- 
-  
- 
-
-  {
-    label: "Take Order",
-    icon: ClipboardList,
-    children: [
-     { path: "/admin/tack-orders", label: "Take Order", icon: ClipboardList },
-     { path: "/admin/tackAllOrders", label: "All Take Orders", icon: ClipboardList },
-    ],
-  },
-  
-  { path: "/admin/billings", label: "Billing", icon: Files },
- 
-  
-
-
-  {
     label: "Products",
     icon: Package,
     children: [
@@ -118,7 +66,47 @@ const navItems = [
     ],
   },
 
-  
+  {
+    label: "Loan Management",
+    icon: HandCoins,
+    children: [
+      {
+        path: "/admin/loans/customermanagement",
+        activePaths: ["/admin/loans/customers/:id"],
+        label: "Customer Management",
+        icon: FilePlus
+      },
+      {
+        path: "/admin/loans/allloans",
+        activePaths: [
+          "/admin/loans/createloan",
+          "/admin/loans/edit/:id",
+          "/admin/loans/details/:id",
+          "/admin/loans/interestmanagement"
+        ],
+        label: "All Loans",
+        icon: Files
+      },
+      { path: "/admin/loans/stickerprint", label: "Sticker Print", icon: Printer },
+      { path: "/admin/loans/overdueloans", label: "Overdue Loans", icon: Clock3 },
+      { path: "/admin/loans/loanreniwel", label: "Loan Renewal", icon: RefreshCw },
+      { path: "/admin/loans/goldrelease", label: "Gold Release", icon: Gem },
+      { path: "/admin/loans/completeloan", label: "Complete Loan", icon: CheckCircle2 },
+    ],
+  },
+
+  { path: "/admin/billings", label: "Billing", icon: Files },
+  { path: "/admin/customer-view-products", label: "Customer View Product", icon: Eye },
+  { path: "/admin/users/management", label: "User Management", icon: UsersRound },
+
+  {
+    label: "Take Order",
+    icon: ClipboardList,
+    children: [
+      { path: "/admin/tack-orders", label: "Take Order", icon: ClipboardList },
+      { path: "/admin/tackAllOrders", label: "All Take Orders", icon: ClipboardList },
+    ],
+  },
 
   // {
   //   label: "Marketings Management",
@@ -141,8 +129,6 @@ const navItems = [
   //     // { path: "/admin/dealers/refining", label: "Old Gold & Refining", icon: Gem },
   //   ],
   // },
-
-  { path: "/admin/users/management", label: "User Management", icon: UsersRound },
 
   { path: "/admin/reports", label: "Reports", icon: BarChart3 },
   
