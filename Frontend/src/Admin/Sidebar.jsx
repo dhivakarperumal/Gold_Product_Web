@@ -1,11 +1,10 @@
 import { useState, useEffect } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
   Package,
   BarChart3,
   X,
-  ArrowUpRight,
   Eye,
   ChevronDown,
   ChevronLeft,
@@ -388,24 +387,6 @@ const Sidebar = ({ isOpen, onClose, collapsed, onToggleCollapse }) => {
             );
           })}
         </nav>
-
-        {/* ========== STORE PROMOTION ========== */}
-        <div className={`relative z-10 ${collapsed ? "lg:hidden" : ""}`}>
-          <Link to="/" className="group relative mx-3 mb-4 block h-36 overflow-hidden rounded-2xl border border-white/15 shadow-lg shadow-black/15 transition-all duration-300 hover:-translate-y-0.5 hover:border-amber-200/50 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5C45E]">
-            <img src="/images/Luxury Gold Jewelry Showcase.png" alt="" className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
-            <div className="absolute inset-0 bg-gradient-to-br from-[#032F2B]/95 via-[#063D37]/75 to-[#063D37]/20" />
-            <div className="relative flex h-full flex-col items-start justify-center p-3.5">
-              <span className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-amber-200/25 bg-black/20 px-2 py-1 text-[8px] font-extrabold uppercase tracking-[0.14em] text-[#F8D77E] backdrop-blur-sm">
-                <Gem size={10} />
-                Storefront
-              </span>
-              <span className="max-w-32 font-serif text-sm font-bold leading-snug text-white">Premium Jewellery Collection</span>
-              <span className="mt-2 inline-flex items-center gap-1 rounded-lg bg-[#F5C45E] px-2.5 py-1.5 text-[10px] font-extrabold text-[#003B3B] shadow-sm transition-all group-hover:gap-2 group-hover:bg-white">
-                Visit store <ArrowUpRight size={12} />
-              </span>
-            </div>
-          </Link>
-        </div>
 
         {/* ========== COLLAPSE BUTTON ========== */}
         <button
