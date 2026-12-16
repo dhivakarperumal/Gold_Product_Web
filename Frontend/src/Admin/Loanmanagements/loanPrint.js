@@ -133,16 +133,22 @@ async function prepareLoanImage(loan) {
     return { ...loan, gold_image_data_url: loan.gold_image_url };
   }
 
-  const imageBlob = typeof Blob !== "undefined" && loan.gold_image_url instanceof Blob
-    ? loan.gold_image_url
-    : (await getPrivateFile(loan.gold_image_url, { responseType: "blob" })).data;
-  if (!imageBlob.type.startsWith("image/")) {
-    throw new Error("The pledged gold attachment is not a supported image.");
+  try {
+    const imageBlob = typeof Blob !== "undefined" && loan.gold_image_url instanceof Blob
+      ? loan.gold_image_url
+      : (await getPrivateFile(loan.gold_image_url, { responseType: "blob" })).data;
+    if (!imageBlob.type.startsWith("image/")) {
+      throw new Error("The pledged gold attachment is not a supported image.");
+    }
+    return {
+      ...loan,
+      gold_image_data_url: await blobToDataUrl(imageBlob)
+    };
+  } catch (error) {
+    console.error("Could not load the pledged gold image for printing:", error);
+    toast.error("The pledged gold image could not be loaded; printing will continue without it.");
+    return { ...loan, gold_image_data_url: "" };
   }
-  return {
-    ...loan,
-    gold_image_data_url: await blobToDataUrl(imageBlob)
-  };
 }
 
 function blobToDataUrl(blob) {
@@ -436,6 +442,29 @@ function showLoading(printWindow) {
   printWindow.document.close();
 }
 
+function waitForPrintImage(image) {
+  return new Promise((resolve) => {
+    if (image.complete) {
+      resolve(image.naturalWidth > 0);
+      return;
+    }
+
+    let timeoutId;
+    const finish = (loaded) => {
+      window.clearTimeout(timeoutId);
+      image.removeEventListener("load", handleLoad);
+      image.removeEventListener("error", handleError);
+      resolve(loaded);
+    };
+    const handleLoad = () => finish(true);
+    const handleError = () => finish(false);
+
+    image.addEventListener("load", handleLoad, { once: true });
+    image.addEventListener("error", handleError, { once: true });
+    timeoutId = window.setTimeout(() => finish(false), 5000);
+  });
+}
+
 async function showPrintDocument(printWindow, loan, receiptSettings) {
   if (printWindow.closed) return;
   let documentHtml;
@@ -464,22 +493,13 @@ async function showPrintDocument(printWindow, loan, receiptSettings) {
     printWindow.print();
   };
   const images = Array.from(printWindow.document.images);
-  if (images.every((image) => image.complete && image.naturalWidth > 0)) {
-    window.setTimeout(printWhenReady, 100);
-    return;
-  }
-  Promise.all(images.map((image) => new Promise((resolve, reject) => {
-    if (image.complete) {
-      if (image.naturalWidth > 0) resolve();
-      else reject(new Error("A loan document image could not be displayed."));
-      return;
+  Promise.all(images.map(waitForPrintImage)).then((imageResults) => {
+    const failedImages = images.filter((_, index) => !imageResults[index]);
+    failedImages.forEach((image) => image.remove());
+    if (failedImages.length) {
+      toast.error("A document image could not be loaded; continuing to print without it.");
     }
-    image.addEventListener("load", resolve, { once: true });
-    image.addEventListener("error", () => reject(new Error("A loan document image could not be displayed.")), { once: true });
-  }))).then(printWhenReady).catch((error) => {
-    console.error("Failed to display a loan document image:", error);
-    printWindow.close();
-    toast.error(error.message || "Could not display the pledged gold image.");
+    window.setTimeout(printWhenReady, 100);
   });
 }
 
