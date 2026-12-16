@@ -919,6 +919,7 @@ const Header = ({
 
                   <Link
                     to="/admin/profile"
+                    onClick={() => setShowDropdown(false)}
                     className="flex items-center gap-3 px-3 py-2.5 
                     rounded-xl hover:bg-emerald-50 hover:text-[#004D40]
                     text-sm text-slate-600 transition font-bold"
