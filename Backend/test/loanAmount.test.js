@@ -58,6 +58,36 @@ test('normalizes the optional manual bill number and rejects oversized values', 
   );
 });
 
+test('normalizes first-month interest waiver as an optional boolean', () => {
+  const loanDetails = {
+    customer_id: '1',
+    jewellery_type: 'Bangle',
+    gold_purity: '22K',
+    gross_weight: '10',
+    stone_weight: '0',
+    principal_amount: '4200',
+    interest_type: 'simple',
+    interest_rate: '12',
+    interest_frequency: 'monthly',
+    interest_calculation_start_date: '2026-10-17',
+    day_count_convention: 'actual_365',
+    loan_date: '2026-10-17',
+    maturity_date: '2027-10-17',
+    payment_frequency: 'monthly',
+    loan_status: 'Active'
+  };
+
+  assert.equal(normalizeLoan({ ...loanDetails }).loan.waive_first_month_interest, 0);
+  assert.equal(normalizeLoan({
+    ...loanDetails,
+    waive_first_month_interest: 'true'
+  }).loan.waive_first_month_interest, 1);
+  assert.match(
+    normalizeLoan({ ...loanDetails, waive_first_month_interest: 'yes' }).error,
+    /^First-month interest waiver must be a boolean value$/
+  );
+});
+
 test('normalizes a manually entered collateral rate and rejects invalid rates', () => {
   const loanDetails = {
     customer_id: '1',

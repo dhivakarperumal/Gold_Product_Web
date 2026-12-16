@@ -76,6 +76,62 @@ test('carries a fixed monthly interest amount forward with the balance', () => {
   assert.equal(breakdown.schedule[1].total_payable, '14.00');
 });
 
+test('waives only the first interest month when enabled', () => {
+  const loan = {
+    loan_date: '2026-01-15',
+    maturity_date: '2026-03-15',
+    principal_amount: '1200.00',
+    outstanding_principal: '1200.00',
+    interest_calculation_start_date: '2026-01-15',
+    interest_type: 'simple',
+    interest_rate: '1.0000',
+    interest_frequency: 'monthly',
+    waive_first_month_interest: 1,
+    first_month_interest_waiver_applied: 0,
+    grace_period_days: 0,
+    interest_free_days: 0
+  };
+
+  const normalPreview = makeRenewalPreview({
+    ...loan,
+    waive_first_month_interest: 0
+  }, '2026-03-15');
+  const initialPreview = makeRenewalPreview(loan, '2026-03-15');
+  assert.equal(normalPreview.regular_interest, 24);
+  assert.equal(initialPreview.regular_interest, 12);
+
+  const schedule = buildLoanInstallmentSchedule(loan, [], '2026-01-15');
+  assert.equal(schedule.schedule[0].interest, '0.00');
+  assert.equal(schedule.schedule[1].interest, '12.00');
+
+  const nextPeriodPreview = makeRenewalPreview({
+    ...loan,
+    interest_calculation_start_date: '2026-03-15',
+    maturity_date: '2026-05-15',
+    first_month_interest_waiver_applied: 1
+  }, '2026-05-15');
+  assert.equal(nextPeriodPreview.regular_interest, 24);
+});
+
+test('does not apply minimum interest inside a waived first month', () => {
+  const preview = makeRenewalPreview({
+    loan_date: '2026-01-15',
+    maturity_date: '2026-02-01',
+    principal_amount: '1200.00',
+    outstanding_principal: '1200.00',
+    interest_calculation_start_date: '2026-01-15',
+    interest_type: 'simple',
+    interest_rate: '1.0000',
+    interest_frequency: 'monthly',
+    waive_first_month_interest: 1,
+    minimum_interest_amount: '50.00',
+    grace_period_days: 0,
+    interest_free_days: 0
+  }, '2026-02-01');
+
+  assert.equal(preview.regular_interest, 0);
+});
+
 test('uses payment history for row status and the current outstanding balance', () => {
   const loan = {
     loan_date: '2026-01-01',

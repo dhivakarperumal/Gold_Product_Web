@@ -221,6 +221,11 @@ function normalizeLoan(body) {
   if (!dayCounts.every((value) => /^\d+$/.test(String(value)) && Number(value) <= 3650)) {
     return { error: 'Grace period and interest-free period must be whole days from 0 to 3650' };
   }
+  const firstMonthWaiverInput = body.waive_first_month_interest;
+  if (firstMonthWaiverInput != null
+    && ![true, false, 1, 0, 'true', 'false', '1', '0'].includes(firstMonthWaiverInput)) {
+    return { error: 'First-month interest waiver must be a boolean value' };
+  }
   if (body.interest_type === 'fixed' && (!fixed.value || Number(fixed.value) <= 0)) {
     return { error: 'Enter a fixed interest amount for this interest type' };
   }
@@ -262,6 +267,7 @@ function normalizeLoan(body) {
       compounding_frequency: body.compounding_frequency || null,
       day_count_convention: body.day_count_convention,
       grace_period_days: Number(dayCounts[0]),
+      waive_first_month_interest: [true, 1, 'true', '1'].includes(firstMonthWaiverInput) ? 1 : 0,
       late_payment_interest_rate: lateRate.value,
       interest_free_days: Number(dayCounts[1]),
       minimum_interest_amount: minimum.value,
@@ -637,8 +643,11 @@ async function rejectUploadedImage(req, next, status) {
 
 function isManualBillDuplicate(error) {
   const details = `${error?.message || ''} ${error?.sqlMessage || ''}`;
-  return error?.code === 'ER_DUP_ENTRY'
-    && details.includes('uq_loans_creator_manual_bill');
+  return error?.code === 'DUPLICATE_MANUAL_BILL_NO'
+    || (error?.code === 'ER_DUP_ENTRY' && (
+      details.includes('uq_loans_creator_manual_bill')
+      || details.includes('uq_loans_shop_manual_bill')
+    ));
 }
 
 async function postLoan(req, res, next) {

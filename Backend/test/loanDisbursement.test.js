@@ -8,6 +8,7 @@ function fakeConnection({
   failOnFundInsert = false,
   replayLoanId = null,
   activeLoan = null,
+  existingManualBill = false,
   loanSequences = new Map(),
   goldShopId = 1
 } = {}) {
@@ -40,6 +41,10 @@ function fakeConnection({
       state.statements.push(sql);
       if (sql.includes('FROM loan_customers WHERE id = ?')) {
         return [[{ id: Number(params[0]), full_name: 'Test Customer', canonical_id: Number(params[0]) }]];
+      }
+      if (sql.includes('FROM gold_shops WHERE id = ?')) return [[{ id: Number(params[0]) }]];
+      if (sql.includes('FROM loans') && sql.includes('manual_bill_no = ?')) {
+        return [existingManualBill ? [{ id: 99 }] : []];
       }
       if (sql.includes('FROM customer_shops WHERE customer_id = ?')) return [[{ customer_id: params[0] }]];
       if (sql.includes('FROM interest_types WHERE type_key = ?')) return [[{ enabled: 1 }]];
@@ -240,6 +245,24 @@ test('persists the manual bill number with the loan record', async (context) => 
 
   assert.notEqual(manualBillIndex, -1);
   assert.equal(state.loanInsertParams[manualBillIndex], 'MB-2026-001');
+});
+
+test('rejects a manual bill number already used in the same shop', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const { connection, state } = fakeConnection({ existingManualBill: true });
+  pool.getConnection = async () => connection;
+  context.after(() => { pool.getConnection = originalGetConnection; });
+
+  await assert.rejects(
+    createLoan({ ...loanDetails(), manual_bill_no: 'MB-2026-001' }, {
+      idempotencyKey: 'duplicate-manual-bill',
+      fundCreatedByUserId: 'admin-user-uuid'
+    }),
+    { code: 'DUPLICATE_MANUAL_BILL_NO' }
+  );
+
+  assert.equal(state.loanInsertParams, null);
+  assert.equal(state.rolledBack, true);
 });
 
 test('stores simple-interest maturity amount in fixed_interest_amount at loan creation', async (context) => {

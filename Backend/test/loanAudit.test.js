@@ -34,6 +34,11 @@ test('migrates numeric loan audit IDs to admin UUID columns', async (context) =>
     if (sql.includes('SHOW COLUMNS FROM loan_gold_releases')) {
       return [[{ Field: 'signed_document_url' }]];
     }
+    if (sql.includes("Key_name = 'uq_loans_shop_manual_bill'")) return [[]];
+    if (sql.includes("Key_name = 'uq_loans_creator_manual_bill'")) {
+      return [[{ Key_name: 'uq_loans_creator_manual_bill' }]];
+    }
+    if (sql.includes('GROUP BY gold_shop_id, manual_bill_no')) return [[{ duplicateCount: 0 }]];
     if (sql.includes('SHOW INDEX FROM loans')) return [[{ Key_name: 'uq_loans_gold_pledge_number' }]];
     return [[]];
   };
@@ -74,6 +79,10 @@ test('migrates numeric loan audit IDs to admin UUID columns', async (context) =>
   assert.ok(statements.some((sql) => /UPDATE loans SET updated_by = created_by/.test(sql)));
   assert.ok(statements.some((sql) => /DROP INDEX `loan_number`/.test(sql)));
   assert.ok(statements.some((sql) => /ADD UNIQUE KEY uq_loans_creator_number \(created_by, loan_number\)/.test(sql)));
+  assert.ok(statements.some((sql) => /ADD UNIQUE KEY uq_loans_shop_manual_bill \(gold_shop_id, manual_bill_no\)/.test(sql)));
+  assert.ok(statements.some((sql) => /DROP INDEX uq_loans_creator_manual_bill/.test(sql)));
+  assert.ok(statements.some((sql) => /ADD COLUMN `waive_first_month_interest` TINYINT\(1\) NOT NULL DEFAULT 0/.test(sql)));
+  assert.ok(statements.some((sql) => /ADD COLUMN `first_month_interest_waiver_applied` TINYINT\(1\) NOT NULL DEFAULT 0/.test(sql)));
   assert.deepEqual(
     executions.filter(({ sql }) => sql.startsWith('UPDATE loans SET loan_number')).map(({ values }) => values),
     [

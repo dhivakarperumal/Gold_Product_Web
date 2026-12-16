@@ -1,5 +1,5 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { FiAlertCircle, FiArrowLeft, FiCalendar, FiCamera, FiCheck, FiChevronDown, FiPlus, FiPrinter, FiSearch, FiTrash2, FiUploadCloud, FiUserPlus } from "react-icons/fi";
 import { toast } from "react-hot-toast";
@@ -162,6 +162,8 @@ function initialLoan() {
     compounding_frequency: "monthly",
     day_count_convention: "actual_365",
     grace_period_days: "0",
+    waive_first_month_interest: false,
+    first_month_interest_waiver_applied: false,
     late_payment_interest_rate: "",
     interest_free_days: "0",
     minimum_interest_amount: "",
@@ -191,12 +193,16 @@ function calculateEstimate(form, interestType) {
   const rate = Number(form.interest_rate);
   if (!interestType || !(principal > 0) || !(rate >= 0) || !form.interest_calculation_start_date || !form.maturity_date) return null;
   const days = elapsedDays(form.interest_calculation_start_date, form.maturity_date, form.day_count_convention);
-  const eligibleDays = Math.max(0, days - Number(form.interest_free_days || 0) - Number(form.grace_period_days || 0));
   const eligibleStartDate = addDaysToDate(
     form.interest_calculation_start_date,
     Number(form.interest_free_days || 0) + Number(form.grace_period_days || 0)
   );
-  const interestStartDate = eligibleStartDate > form.maturity_date ? form.maturity_date : eligibleStartDate;
+  const firstChargedDate = Number(form.waive_first_month_interest)
+    && !Number(form.first_month_interest_waiver_applied)
+    ? addMonthsToDate(eligibleStartDate, 1)
+    : eligibleStartDate;
+  const interestStartDate = firstChargedDate > form.maturity_date ? form.maturity_date : firstChargedDate;
+  const eligibleDays = elapsedDays(interestStartDate, form.maturity_date, form.day_count_convention);
   const periods = periodsBetweenDates(interestStartDate, form.maturity_date, form.interest_frequency, form.custom_period_days);
   let interest = 0;
   let basis = "Original principal";
@@ -223,7 +229,9 @@ function calculateEstimate(form, interestType) {
     else if (interestType === "custom") basis = "Administrator-entered rate and selected period";
     else basis = `Original principal, ${form.interest_frequency.replaceAll("_", " ")} rate period`;
   }
-  if (Number(form.minimum_interest_amount) > 0) interest = Math.max(interest, Number(form.minimum_interest_amount));
+  if (periods > 0 && Number(form.minimum_interest_amount) > 0) {
+    interest = Math.max(interest, Number(form.minimum_interest_amount));
+  }
   if (Number(form.maximum_interest_amount) > 0) interest = Math.min(interest, Number(form.maximum_interest_amount));
   interest = Math.round(interest * 100) / 100;
   const fee = Number(form.processing_fee || 0);
@@ -293,9 +301,6 @@ export default function CreateLoan() {
   const [customerLoans, setCustomerLoans] = useState([]);
   const [allowExistingUnfinishedLoan, setAllowExistingUnfinishedLoan] = useState(false);
   const [pendingCustomerConfirmation, setPendingCustomerConfirmation] = useState(null);
-  const [availableFundBalance, setAvailableFundBalance] = useState(null);
-  const [fundBalanceLoading, setFundBalanceLoading] = useState(true);
-  const [fundBalanceError, setFundBalanceError] = useState("");
   const [loanAmountError, setLoanAmountError] = useState("");
   const [form, setForm] = useState(initialLoan);
   const [otherJewelleryType, setOtherJewelleryType] = useState("");
@@ -338,39 +343,6 @@ export default function CreateLoan() {
     }
     setPendingCustomerConfirmation(null);
   };
-
-  const refreshAvailableFundBalance = useCallback(async () => {
-    setFundBalanceLoading(true);
-    try {
-      const { data } = await api.get("/funds/summary");
-      const balance = Number(data.current_balance);
-      if (!Number.isFinite(balance)) throw new Error("The server returned an invalid fund balance.");
-      setAvailableFundBalance(balance);
-      setFundBalanceError("");
-      return balance;
-    } catch (error) {
-      const message = error.response?.data?.message || error.message || "Could not load the available fund balance.";
-      setFundBalanceError(message);
-      throw new Error(message);
-    } finally {
-      setFundBalanceLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    const refresh = () => {
-      refreshAvailableFundBalance().catch((error) => {
-        console.error("Failed to refresh available fund balance:", error);
-      });
-    };
-    refresh();
-    const interval = window.setInterval(refresh, 30000);
-    window.addEventListener("focus", refresh);
-    return () => {
-      window.clearInterval(interval);
-      window.removeEventListener("focus", refresh);
-    };
-  }, [refreshAvailableFundBalance]);
 
   useEffect(() => {
     let active = true;
@@ -472,6 +444,9 @@ export default function CreateLoan() {
           ...Object.fromEntries(Object.keys(initialLoan()).map((field) => {
             const value = loan[field];
             if (field === "metal_type") return [field, normalizeLoanMetalType(loan.metal_type) || ""];
+            if (["waive_first_month_interest", "first_month_interest_waiver_applied"].includes(field)) {
+              return [field, Boolean(Number(value))];
+            }
             if (field === "jewellery_type") {
               return [field, !savedJewelleryType ? "" : isKnownJewelleryType ? savedJewelleryType : "Other"];
             }
@@ -603,6 +578,9 @@ export default function CreateLoan() {
     ? (Math.round(estimatedGoldValuation * 50) / 100).toFixed(2)
     : "";
   const loanAmountInput = loanAmountMode === "auto" ? calculatedLoanAmount : form.principal_amount;
+  const firstMonthWaiverChecked = Boolean(Number(form.waive_first_month_interest));
+  const firstMonthWaiverApplied = Boolean(Number(form.first_month_interest_waiver_applied));
+  const firstMonthWaiverPending = firstMonthWaiverChecked && !firstMonthWaiverApplied;
   const estimate = useMemo(
     () => calculateEstimate({
       ...form,
@@ -781,21 +759,6 @@ export default function CreateLoan() {
     setSaving(true);
     setLoanAmountError("");
     try {
-      if (!loanRecord) {
-        let latestAvailableBalance;
-        try {
-          latestAvailableBalance = await refreshAvailableFundBalance();
-        } catch (error) {
-          toast.error(error.message || "Could not verify the available fund balance.");
-          return;
-        }
-        if (requestedAmount > latestAvailableBalance + 0.001) {
-          const message = `Loan amount exceeds available funds (${formatLoanCurrency(latestAvailableBalance)}).`;
-          setLoanAmountError(message);
-          toast.error(message, { position: "top-center", duration: 5000 });
-          return;
-        }
-      }
       if (!loanRecord && !loanRequestKey.current) {
         loanRequestKey.current = crypto.randomUUID();
       }
@@ -835,12 +798,6 @@ export default function CreateLoan() {
         : await api.post("/loans", payload);
       if (!loanRecord) {
         loanRequestKey.current = null;
-        try {
-          await refreshAvailableFundBalance();
-        } catch (error) {
-          console.error("Loan was created, but the fund balance refresh failed:", error);
-          toast.error("Loan created, but the displayed fund balance could not be refreshed.");
-        }
       }
       toast.success(loanRecord
         ? `Loan ${response.data.loan_number} updated successfully.`
@@ -1159,6 +1116,28 @@ export default function CreateLoan() {
             <FormSelect label="Interest Type" name="interest_type" form={form} onChange={handleChange} required options={[["", "Select interest type"], ...interestTypes.map(({ type_key, label, enabled }) => [type_key, label, !enabled && type_key !== form.interest_type])]} />
             {form.interest_type !== "fixed" && <FormField label="Interest Rate (%)" name="interest_rate" form={form} onChange={handleChange} type="number" min="0" step="0.0001" required />}
             <FormSelect label="Interest Calculation Frequency" name="interest_frequency" form={form} onChange={handleChange} options={INTEREST_FREQUENCIES} required />
+            <label className={`flex items-start gap-3 rounded-xl border p-3 sm:col-span-2 ${firstMonthWaiverChecked ? "border-rose-200 bg-rose-50/70" : "border-emerald-100 bg-emerald-50/60"}`}>
+              <input
+                type="checkbox"
+                checked={firstMonthWaiverChecked}
+                disabled={firstMonthWaiverApplied || Boolean(Number(loanRecord?.first_month_interest_waiver_applied))}
+                onChange={(event) => setForm((current) => ({
+                  ...current,
+                  waive_first_month_interest: event.target.checked
+                }))}
+                className={`mt-0.5 h-4 w-4 shrink-0 ${firstMonthWaiverChecked ? "accent-rose-600" : "accent-emerald-600"}`}
+              />
+              <span>
+                <span className={`block text-sm font-semibold ${firstMonthWaiverChecked ? "text-rose-800" : "text-emerald-800"}`}>Waive first month's interest</span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-slate-600">
+                  {firstMonthWaiverApplied
+                    ? "The one-time first-month waiver has already been used; interest now accrues normally."
+                    : firstMonthWaiverPending
+                      ? "Checked: the first eligible month is excluded from accrued interest. Later months accrue normally; the principal amount stays unchanged."
+                      : "Unchecked: first-month interest is charged normally. The principal amount stays unchanged."}
+                </span>
+              </span>
+            </label>
             {form.interest_frequency === "custom_period" && <FormField label="Custom Period (days)" name="custom_period_days" form={form} onChange={handleChange} type="number" min="1" max="3650" step="1" required />}
             {form.interest_type === "fixed" && <FormField label="Fixed Interest Amount (₹/period)" name="fixed_interest_amount" form={form} onChange={handleChange} type="number" min="0.01" step="0.01" required />}
             {form.interest_type === "compound" && <FormSelect label="Compounding Frequency" name="compounding_frequency" form={form} onChange={handleChange} options={COMPOUND_FREQUENCIES} required />}
@@ -1246,6 +1225,13 @@ export default function CreateLoan() {
                 <div><dt className="text-xs text-slate-500">Late Payment Rate</dt><dd className="mt-1 font-semibold text-slate-800">{form.late_payment_interest_rate ? `${form.late_payment_interest_rate}%` : "—"}</dd></div>
                 <div><dt className="text-xs text-slate-500">Day Count Convention</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{form.day_count_convention.replaceAll("_", " ")}</dd></div>
                 <div><dt className="text-xs text-slate-500">Grace / Interest-Free Days</dt><dd className="mt-1 font-semibold text-slate-800">{form.grace_period_days || 0} / {form.interest_free_days || 0}</dd></div>
+                <div>
+                  <dt className="text-xs text-slate-500">First-Month Interest</dt>
+                  <dd className={`mt-1 font-semibold ${firstMonthWaiverChecked ? "text-rose-700" : "text-emerald-700"}`}>
+                    <span className="block">{firstMonthWaiverChecked ? "No interest was charged" : "Interest was collected"}</span>
+                    <span className="block text-xs font-medium">{firstMonthWaiverChecked ? "வட்டி வசூலிக்கப்படவில்லை" : "வட்டி வசூலிக்கப்பட்டது"}</span>
+                  </dd>
+                </div>
                 {form.interest_frequency === "custom_period" && <div><dt className="text-xs text-slate-500">Custom Period</dt><dd className="mt-1 font-semibold text-slate-800">{form.custom_period_days} days</dd></div>}
                 {form.minimum_interest_amount && <div><dt className="text-xs text-slate-500">Minimum Interest</dt><dd className="mt-1 font-semibold text-slate-800">{formatLoanCurrency(Number(form.minimum_interest_amount))}</dd></div>}
                 {form.maximum_interest_amount && <div><dt className="text-xs text-slate-500">Maximum Interest</dt><dd className="mt-1 font-semibold text-slate-800">{formatLoanCurrency(Number(form.maximum_interest_amount))}</dd></div>}
@@ -1299,7 +1285,7 @@ export default function CreateLoan() {
                 <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-amber-800">Estimated at maturity</span>
               </div>
               <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-3 text-xs leading-relaxed text-slate-600 sm:px-5">
-                <p><FiCalendar className="mr-1 inline" />Interest calculation: {formatDisplayDate(form.interest_calculation_start_date)} to {formatDisplayDate(form.maturity_date)}; {estimate.days} convention days and {estimate.eligibleDays} interest-bearing days after configured grace and interest-free days.</p>
+                <p><FiCalendar className="mr-1 inline" />Interest calculation: {formatDisplayDate(form.interest_calculation_start_date)} to {formatDisplayDate(form.maturity_date)}; {estimate.days} convention days and {estimate.eligibleDays} interest-bearing days after configured grace and interest-free days{firstMonthWaiverPending ? " and the one-time first-month waiver" : ""}.</p>
                 <p className="mt-1">Principal basis: {estimate.basis}. Values round to two decimal places for display. This estimate assumes no payments received and does not allocate payments; it is not a settlement quote. Review the signed contract terms before disbursement.</p>
               </div>
             </div>
@@ -1421,36 +1407,6 @@ export default function CreateLoan() {
                 </>
               ) : (
                 <FormField label="Loan Amount (₹)" name="principal_amount" form={form} onChange={handleChange} type="number" min="0.01" step="0.01" required placeholder="Enter loan amount" help="Enter the loan amount to disburse." />
-              )}
-              <div className="mt-3 grid gap-2 rounded-lg border border-emerald-100 bg-white p-3 sm:grid-cols-3" aria-live="polite">
-                <div>
-                  <p className="text-[11px] font-semibold text-slate-500">Available Fund Balance</p>
-                  <p className="mt-1 text-sm font-bold text-[#064A41]">
-                    {availableFundBalance == null
-                      ? fundBalanceLoading ? "Loading..." : "Unavailable"
-                      : formatLoanCurrency(availableFundBalance)}
-                    {fundBalanceLoading && availableFundBalance != null && <span className="ml-1 text-[10px] font-normal text-slate-400">Updating</span>}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[11px] font-semibold text-slate-500">Loan Amount</p>
-                  <p className="mt-1 text-sm font-bold text-slate-800">
-                    {Number.isFinite(Number(loanAmountInput)) && String(loanAmountInput ?? "").trim() !== "" && Number(loanAmountInput) > 0
-                      ? formatLoanCurrency(Number(loanAmountInput))
-                      : "—"}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[11px] font-semibold text-slate-500">Remaining Balance</p>
-                  <p className={`mt-1 text-sm font-bold ${availableFundBalance != null && Number(loanAmountInput) > availableFundBalance ? "text-rose-600" : "text-slate-800"}`}>
-                    {availableFundBalance == null ? "—" : formatLoanCurrency(availableFundBalance - (Number(loanAmountInput) || 0))}
-                  </p>
-                </div>
-              </div>
-              {fundBalanceError && (
-                <p role="alert" className="mt-2 text-xs font-medium text-rose-600">
-                  Fund balance unavailable: {fundBalanceError}
-                </p>
               )}
               {loanAmountError && <p role="alert" className="mt-2 text-xs font-semibold text-rose-600">{loanAmountError}</p>}
             </div>

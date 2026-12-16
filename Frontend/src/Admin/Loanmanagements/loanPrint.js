@@ -48,6 +48,7 @@ const TAMIL_LABELS = {
   "Interest method": "வட்டி முறை",
   "Interest rate": "வட்டி விகிதம்",
   "Calculation start date": "கணக்கீடு தொடங்கும் தேதி",
+  "First-month interest": "முதல் மாத வட்டி",
   "Day-count convention": "நாள் கணக்கீட்டு முறை",
   "Payment frequency": "செலுத்தும் இடைவெளி",
   "Initial loan term": "ஆரம்ப கடன் காலம்",
@@ -105,12 +106,12 @@ const rateText = (value) => {
   return Number.isFinite(rate) ? rate.toFixed(2) : "—";
 };
 
-function detail(label, value, tamilValue) {
+function detail(label, value, tamilValue, className = "") {
   const tamilLabel = TAMIL_LABELS[label] || label;
   const valueMarkup = tamilValue == null
     ? escapeHtml(value)
     : `<span class="translation-en">${escapeHtml(value)}</span><span class="translation-ta">${escapeHtml(tamilValue)}</span>`;
-  return `<div class="detail"><span class="detail-label"><span class="translation-en">${escapeHtml(label)}</span><span class="translation-ta">${escapeHtml(tamilLabel)}</span></span><strong>${valueMarkup}</strong></div>`;
+  return `<div class="detail ${className}"><span class="detail-label"><span class="translation-en">${escapeHtml(label)}</span><span class="translation-ta">${escapeHtml(tamilLabel)}</span></span><strong>${valueMarkup}</strong></div>`;
 }
 
 function translated(english, tamil) {
@@ -176,25 +177,26 @@ function createDocument(loan, settings) {
       && (String(condition.english || "").trim() || String(condition.tamil || "").trim())
     ))
     : [];
-  const loanTermsPage = loanConditions.length ? `
-    <article class="terms-page">
+  const loanTermsColumn = `
+    <aside class="conditions-column">
       <header class="terms-header">
         <p class="terms-copy">${translated("CUSTOMER COPY · TERMS AND CONDITIONS", "வாடிக்கையாளர் நகல் · விதிமுறைகள் மற்றும் நிபந்தனைகள்")}</p>
-        <h2>${shopName}</h2>
-        <h1>${translated("Loan Terms and Conditions", "கடன் விதிமுறைகள் மற்றும் நிபந்தனைகள்")}</h1>
+        <h2>${translated("Loan Terms and Conditions", "கடன் விதிமுறைகள் மற்றும் நிபந்தனைகள்")}</h2>
         <p class="terms-loan-number">${translated("Loan number:", "கடன் எண்:")} ${escapeHtml(loan.loan_number || "—")}</p>
       </header>
-      <ol class="loan-conditions">
-        ${loanConditions.map((condition) => `
-          <li>
-            ${condition.english ? `<p class="translation-en">${escapeHtml(condition.english)}</p>` : ""}
-            ${condition.tamil ? `<p class="translation-ta" lang="ta">${escapeHtml(condition.tamil)}</p>` : ""}
-          </li>
-        `).join("")}
-      </ol>
-      <footer class="terms-footer">${translated("Customer acknowledgment", "வாடிக்கையாளர் ஒப்புதல்")}: ____________________ &nbsp;&nbsp; ${translated("Date:", "தேதி:")} ____________________</footer>
-    </article>
-  ` : "";
+      ${loanConditions.length ? `
+        <ol class="loan-conditions">
+          ${loanConditions.map((condition) => `
+            <li>
+              ${condition.english ? `<p class="translation-en">${escapeHtml(condition.english)}</p>` : ""}
+              ${condition.tamil ? `<p class="translation-ta" lang="ta">${escapeHtml(condition.tamil)}</p>` : ""}
+            </li>
+          `).join("")}
+        </ol>
+      ` : `<p class="empty-conditions">${translated("No loan conditions configured.", "கடன் விதிமுறைகள் அமைக்கப்படவில்லை.")}</p>`}
+      <footer class="terms-footer">${translated("Customer acknowledgment", "வாடிக்கையாளர் ஒப்புதல்")}: ____________________<br>${translated("Date:", "தேதி:")} ____________________</footer>
+    </aside>
+  `;
   const customerAddress = [
     loan.customer_address,
     loan.customer_city,
@@ -224,6 +226,7 @@ function createDocument(loan, settings) {
   const rateSnapshotTamil = loan.gold_rate_per_gram == null ? "பதிவு செய்யப்படவில்லை" : rateSnapshot;
   const manualBillNumber = loan.manual_bill_no || loan.manual_bill_number || "—";
   const isDraft = !loan.id;
+  const firstMonthWaiverEnabled = Boolean(Number(loan.waive_first_month_interest));
 
   const html = `<!doctype html>
 <html lang="en">
@@ -252,18 +255,30 @@ function createDocument(loan, settings) {
     .copy-line, .pledge-line { color: #173f73; font-size: 7px; font-weight: 700; letter-spacing: .04em; }
     .doc-title h2 { margin: 2px 0; color: #123f78; font-size: 12px; text-transform: uppercase; }
     .doc-title p { margin: 0; font-size: 8px; font-weight: 700; }
-    .terms-page { width: 100%; max-width: 210mm; min-height: 287mm; margin: 0 auto 1mm; padding: 18mm; border: 2px solid #17508d; background: white; box-shadow: 0 8px 28px #17314f20; color: #17314f; break-before: page; page-break-before: always; }
-    .terms-header { padding-bottom: 8mm; border-bottom: 2px solid #173f73; text-align: center; }
-    .terms-header h2 { margin: 3mm 0; color: #173f73; font: 700 18px Georgia, serif; }
-    .terms-header h1 { margin: 2mm 0; color: #123f78; font-size: 16px; }
-    .terms-copy { margin: 0; color: #52625e; font-size: 9px; font-weight: 700; letter-spacing: .06em; }
-    .terms-loan-number { margin: 3mm 0 0; color: #52625e; font-size: 10px; }
-    .loan-conditions { margin: 10mm 0; padding-left: 8mm; }
-    .loan-conditions li { margin: 0 0 7mm; padding-left: 2mm; break-inside: avoid; page-break-inside: avoid; }
-    .loan-conditions li::marker { color: #123f78; font-size: 11px; font-weight: 700; }
-    .loan-conditions p { margin: 0; color: #17314f; font-size: 11px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .loan-conditions .translation-ta { margin: 2mm 0 0; color: #34516e; font-size: 11px; line-height: 1.75; }
-    .terms-footer { margin-top: 16mm; padding-top: 5mm; border-top: 1px solid #c4d2e0; color: #34516e; font-size: 10px; }
+    .client-copy { height: 144mm; min-height: 144mm; overflow: hidden; }
+    .customer-copy-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4mm; flex: 1; min-height: 0; margin-top: 3px; }
+    .loan-details-column, .conditions-column { min-width: 0; }
+    .client-copy .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .client-copy .pledge-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .client-copy .signatures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .client-copy .client-hidden, .client-copy .pledge-meta, .client-copy .pledge-layout, .client-copy .notes, .client-copy .footer { display: none !important; }
+    .client-copy .detail span { font-size: 7.5px; }
+    .client-copy .detail strong { font-size: 9px; line-height: 1.25; }
+    .client-copy .section h3 { font-size: 10px; }
+    .client-copy .pledge-table th { font-size: 7.5px; }
+    .client-copy .pledge-table td { font-size: 9px; }
+    .conditions-column { display: flex; flex-direction: column; padding-left: 4mm; border-left: 1px solid #b6c8d9; color: #17314f; }
+    .terms-header { padding-bottom: 3mm; border-bottom: 2px solid #173f73; text-align: center; }
+    .terms-copy { margin: 0; color: #52625e; font-size: 7px; font-weight: 700; letter-spacing: .04em; }
+    .terms-header h2 { margin: 2mm 0; color: #123f78; font-size: 11px; }
+    .terms-loan-number { margin: 1mm 0 0; color: #52625e; font-size: 7px; }
+    .loan-conditions { margin: 3mm 0; padding-left: 5mm; }
+    .loan-conditions li { margin: 0 0 3mm; padding-left: 1mm; break-inside: avoid; page-break-inside: avoid; }
+    .loan-conditions li::marker { color: #123f78; font-size: 8px; font-weight: 700; }
+    .loan-conditions p { margin: 0; color: #17314f; font-size: 7px; line-height: 1.3; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .loan-conditions .translation-ta { margin: 1mm 0 0; color: #34516e; font-size: 7px; line-height: 1.4; }
+    .empty-conditions { margin: 4mm 0; color: #52625e; font-size: 8px; }
+    .terms-footer { margin-top: auto; padding-top: 3mm; border-top: 1px solid #c4d2e0; color: #34516e; font-size: 7px; line-height: 1.8; }
     .meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 3px 0; padding: 3px 5px; border: 1px solid #c4d2e0; border-left: 3px solid #c69741; background: #f5f8fb; }
     .section { margin-top: 3px; break-inside: avoid; page-break-inside: avoid; }
     .section h3 { margin: 0 0 3px; padding-bottom: 2px; border-bottom: 1px solid #b6c8d9; color: #123f78; font-size: 9px; text-transform: uppercase; }
@@ -273,6 +288,8 @@ function createDocument(loan, settings) {
     .full-line { grid-column: 1 / -1; }
     .detail span { display: block; margin-bottom: 1px; color: #60738a; font-size: 6.5px; text-transform: uppercase; }
     .detail strong { display: block; overflow-wrap: anywhere; color: #17314f; font-size: 8px; line-height: 1.15; }
+    .first-month-waived strong, .first-month-waived strong * { color: #b91c1c !important; }
+    .first-month-charged strong, .first-month-charged strong * { color: #15803d !important; }
     .pledge-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
     .pledge-table th, .pledge-table td { border: 1px solid #aebfd0; padding: 3px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
     .pledge-table th { background: #f0f5f9; color: #34516e; font-size: 6.5px; text-transform: uppercase; }
@@ -300,8 +317,8 @@ function createDocument(loan, settings) {
     @media print {
       body { padding: 0; background: white; font-size: 9px; line-height: 1.15; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
       .toolbar { display: none !important; }
-      .page { width: 210mm; max-width: 210mm; height: 138mm; min-height: 138mm; margin: 0 auto 1mm; padding: 4mm 5mm; border: 0; box-shadow: none; overflow: hidden; break-after: avoid; page-break-after: avoid; }
-      .terms-page { width: 210mm; max-width: 210mm; min-height: 297mm; margin: 0; padding: 18mm; border: 0; box-shadow: none; break-before: page; page-break-before: always; }
+      .page { width: 210mm; max-width: 210mm; height: 144mm; min-height: 144mm; margin: 0 auto 1mm; padding: 4mm 5mm; border: 0; box-shadow: none; overflow: hidden; break-after: avoid; page-break-after: avoid; }
+      .client-copy { width: 210mm; max-width: 210mm; height: 144mm; min-height: 144mm; margin: 0 auto 1mm; padding: 4mm 2mm; border: 0; box-shadow: none; overflow: hidden; break-before: auto; page-break-before: auto; break-inside: avoid; page-break-inside: avoid; }
       .pledge-table, .meta, .photo-box, .valuation-summary, .terms-banner, .terms-review, .acknowledgment, .terms-header, .terms-footer { break-inside: avoid; page-break-inside: avoid; }
       body.tamil .detail-label, body.tamil .section h3 { letter-spacing: 0; text-transform: none; }
     }
@@ -313,6 +330,8 @@ function createDocument(loan, settings) {
       .meta, .grid, .pledge-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .pledge-layout { grid-template-columns: minmax(0, 1fr) 25mm; }
       .signatures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .customer-copy-columns { grid-template-columns: minmax(0, 1fr); }
+      .conditions-column { padding: 4mm 0 0; border-top: 1px solid #b6c8d9; border-left: 0; }
     }
   </style>
 </head>
@@ -348,16 +367,17 @@ function createDocument(loan, settings) {
     ${isDraft ? `<p class="draft">${translated("DRAFT — This document is not a saved loan agreement.", "வரைவு — இது சேமிக்கப்பட்ட கடன் ஒப்பந்தம் அல்ல.")}</p>` : ""}
     <div class="meta">
       <p><strong>${translated("Agreement date:", "ஒப்பந்த தேதி:")}</strong> ${dateText(loan.loan_date)}</p>
-      <p><strong>${translated("Loan status:", "கடன் நிலை:")}</strong> ${translated(titleCase(loan.loan_status), tamilLoanStatus(loan.loan_status))}</p>
+      <p class="client-hidden"><strong>${translated("Loan status:", "கடன் நிலை:")}</strong> ${translated(titleCase(loan.loan_status), tamilLoanStatus(loan.loan_status))}</p>
       <p><strong>${translated("Pledge number:", "அடகு எண்:")}</strong> ${escapeHtml(loan.gold_pledge_number)}</p>
+      <p><strong>${translated("Manual bill number:", "கைமுறை பில் எண்:")}</strong> ${escapeHtml(manualBillNumber)}</p>
     </div>
     <section class="section">
       <h3>${translated("Borrower details", "கடன் பெறுபவர் விவரங்கள்")}</h3>
       <div class="grid">
         ${detail("Customer name", loan.customer_name)}
-        ${detail("Customer ID", loan.customer_code || loan.customer_id)}
+        ${detail("Customer ID", loan.customer_code || loan.customer_id, null, "client-hidden")}
         ${detail("Mobile number", loan.customer_mobile)}
-        <div class="wide">${detail("Address", customerAddress)}</div>
+        <div class="wide client-hidden">${detail("Address", customerAddress)}</div>
       </div>
     </section>
     <section class="section">
@@ -366,16 +386,16 @@ function createDocument(loan, settings) {
         <thead><tr>
           <th>${translated("Jewellery / article name", "நகை / பொருள் பெயர்")}</th>
           <th>${translated("Metal / purity", "உலோகம் / தூய்மை")}</th>
-          <th>${translated("Gross weight", "மொத்த எடை")}</th>
-          <th>${translated("Stone weight", "கல் எடை")}</th>
+          <th class="client-hidden">${translated("Gross weight", "மொத்த எடை")}</th>
+          <th class="client-hidden">${translated("Stone weight", "கல் எடை")}</th>
           <th>${translated("Net weight", "நிகர எடை")}</th>
           <th>${translated("Valuation", "மதிப்பீடு")}</th>
         </tr></thead>
         <tbody><tr>
           <td>${escapeHtml(jewelleryType)}</td>
           <td>${escapeHtml(`${loan.metal_type || "Gold"} · ${loan.gold_purity || "—"}`)}</td>
-          <td>${escapeHtml(loan.gross_weight == null ? "—" : `${loan.gross_weight} ${unit}`)}</td>
-          <td>${escapeHtml(`${loan.stone_weight || 0} ${unit}`)}</td>
+          <td class="client-hidden">${escapeHtml(loan.gross_weight == null ? "—" : `${loan.gross_weight} ${unit}`)}</td>
+          <td class="client-hidden">${escapeHtml(`${loan.stone_weight || 0} ${unit}`)}</td>
           <td>${escapeHtml(loan.net_gold_weight == null ? "—" : `${loan.net_gold_weight} ${unit}`)}</td>
           <td>${escapeHtml(money(loan.gold_valuation))}</td>
         </tr></tbody>
@@ -414,8 +434,16 @@ function createDocument(loan, settings) {
         }[String(loan.interest_type || "").toLowerCase()] || titleCase(loan.interest_type)))}
         ${detail("Interest rate", `${rateText(loan.interest_rate)}% per ${titleCase(loan.interest_frequency)}`, `${rateText(loan.interest_rate)}% · ${tamilFrequency(loan.interest_frequency)}`)}
         ${detail("Calculation start date", dateText(loan.interest_calculation_start_date))}
+        ${detail(
+          "First-month interest",
+          firstMonthWaiverEnabled ? "No interest was charged" : "Interest was collected",
+          firstMonthWaiverEnabled
+            ? "வட்டி வசூலிக்கப்படவில்லை"
+            : "வட்டி வசூலிக்கப்பட்டது",
+          firstMonthWaiverEnabled ? "first-month-waived" : "first-month-charged"
+        )}
         ${detail("Payment frequency", titleCase(loan.payment_frequency), tamilFrequency(loan.payment_frequency))}
-        ${detail("Loan date", dateText(loan.loan_date))}
+        ${detail("Loan date", dateText(loan.loan_date), null, "client-hidden")}
         ${detail("Maturity date", dateText(loan.maturity_date))}
       </div>
       ${loan.notes ? `<div class="notes">${detail("Notes", loan.notes)}</div>` : ""}
@@ -424,8 +452,8 @@ function createDocument(loan, settings) {
     <div class="signatures">
       <div class="signature"><strong>${escapeHtml(loan.customer_name)}</strong><span>${translated("Borrower signature / thumb impression", "கடன் பெறுபவர் கையொப்பம் / விரல் ரேகை")}</span><span>${translated("Date:", "தேதி:")} ____________________</span></div>
       <div class="signature"><strong>${shopName}</strong><span>${translated("Authorized shop representative signature", "அங்கீகரிக்கப்பட்ட கடை பிரதிநிதி கையொப்பம்")}</span><span>${translated("Date:", "தேதி:")} ____________________</span></div>
-      <div class="signature"><strong>${translated("Witness 1", "சாட்சி 1")}</strong><span>${translated("Name and signature", "பெயர் மற்றும் கையொப்பம்")}</span></div>
-      <div class="signature"><strong>${translated("Witness 2", "சாட்சி 2")}</strong><span>${translated("Name and signature", "பெயர் மற்றும் கையொப்பம்")}</span></div>
+      <div class="signature client-hidden"><strong>${translated("Witness 1", "சாட்சி 1")}</strong><span>${translated("Name and signature", "பெயர் மற்றும் கையொப்பம்")}</span></div>
+      <div class="signature client-hidden"><strong>${translated("Witness 2", "சாட்சி 2")}</strong><span>${translated("Name and signature", "பெயர் மற்றும் கையொப்பம்")}</span></div>
     </div>
     <div class="footer">
       ${shopFooter ? `<div>${shopFooter}</div>` : ""}
@@ -448,9 +476,20 @@ function createDocument(loan, settings) {
     .replaceAll("GOLD LOAN AGREEMENT", "SHOP COPY")
     .replaceAll("தங்கக் கடன் ஒப்பந்தம்", "கடை நகல்");
   const clientCopy = article
+    .replace('<article class="page">', '<article class="page client-copy">')
     .replaceAll("GOLD LOAN AGREEMENT", "CLIENT COPY")
     .replaceAll("தங்கக் கடன் ஒப்பந்தம்", "வாடிக்கையாளர் நகல்");
-  return `${html.slice(0, articleStart)}${shopCopy}${clientCopy}${loanTermsPage}${html.slice(articleEnd + "</article>".length)}`;
+  const clientHeaderEnd = clientCopy.indexOf("</header>");
+  const clientArticleEnd = clientCopy.lastIndexOf("</article>");
+  const customerCopy = clientHeaderEnd >= 0 && clientArticleEnd >= 0
+    ? `${clientCopy.slice(0, clientHeaderEnd + "</header>".length)}
+      <div class="customer-copy-columns">
+        <div class="loan-details-column">${clientCopy.slice(clientHeaderEnd + "</header>".length, clientArticleEnd)}</div>
+        ${loanTermsColumn}
+      </div>
+      </article>`
+    : clientCopy;
+  return `${html.slice(0, articleStart)}${shopCopy}${customerCopy}${html.slice(articleEnd + "</article>".length)}`;
 }
 
 export async function printLoanAgreement(loanId) {

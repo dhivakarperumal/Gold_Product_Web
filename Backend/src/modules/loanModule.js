@@ -51,6 +51,8 @@ async function initializeLoanModule() {
       compounding_frequency VARCHAR(20) NULL,
       day_count_convention VARCHAR(20) NOT NULL DEFAULT 'actual_365',
       grace_period_days SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+      waive_first_month_interest TINYINT(1) NOT NULL DEFAULT 0,
+      first_month_interest_waiver_applied TINYINT(1) NOT NULL DEFAULT 0,
       late_payment_interest_rate DECIMAL(9,4) NULL,
       interest_free_days SMALLINT UNSIGNED NOT NULL DEFAULT 0,
       minimum_interest_amount DECIMAL(14,2) NULL,
@@ -122,6 +124,8 @@ async function initializeLoanModule() {
     gold_released_to: 'VARCHAR(150) NULL AFTER gold_released_at',
     fixed_interest_amount: 'DECIMAL(14,2) NULL AFTER interest_rate',
     custom_period_days: 'SMALLINT UNSIGNED NULL AFTER interest_frequency',
+    waive_first_month_interest: 'TINYINT(1) NOT NULL DEFAULT 0 AFTER grace_period_days',
+    first_month_interest_waiver_applied: 'TINYINT(1) NOT NULL DEFAULT 0 AFTER waive_first_month_interest',
     gold_rate_per_gram: 'DECIMAL(14,2) NULL AFTER gold_valuation',
     metal_type: "ENUM('Gold', 'Silver', 'Platinum', 'Diamond') NOT NULL DEFAULT 'Gold' AFTER jewellery_type",
     rate_unit: "ENUM('gram', 'carat') NOT NULL DEFAULT 'gram' AFTER gold_rate_per_gram",
@@ -279,24 +283,30 @@ async function initializeLoanModule() {
       console.warn('Skipped unique gold pledge number index migration because duplicate existing values need manual review.');
     }
   }
-  const [manualBillIndex] = await pool.query(
-    "SHOW INDEX FROM loans WHERE Key_name = 'uq_loans_creator_manual_bill'"
+  const [shopManualBillIndex] = await pool.query(
+    "SHOW INDEX FROM loans WHERE Key_name = 'uq_loans_shop_manual_bill'"
   );
-  if (manualBillIndex.length === 0) {
+  if (shopManualBillIndex.length === 0) {
     const [[{ duplicateCount }]] = await pool.query(`
       SELECT COUNT(*) AS duplicateCount FROM (
-        SELECT created_by, manual_bill_no FROM loans
-        WHERE manual_bill_no IS NOT NULL
-        GROUP BY created_by, manual_bill_no HAVING COUNT(*) > 1
+        SELECT gold_shop_id, manual_bill_no FROM loans
+        WHERE gold_shop_id IS NOT NULL AND manual_bill_no IS NOT NULL
+        GROUP BY gold_shop_id, manual_bill_no HAVING COUNT(*) > 1
       ) duplicates
     `);
     if (duplicateCount === 0) {
       await pool.query(
-        'ALTER TABLE loans ADD UNIQUE KEY uq_loans_creator_manual_bill (created_by, manual_bill_no)'
+        'ALTER TABLE loans ADD UNIQUE KEY uq_loans_shop_manual_bill (gold_shop_id, manual_bill_no)'
       );
     } else {
-      console.warn('Skipped unique manual bill number index migration because duplicate existing values need manual review.');
+      console.warn('Skipped unique shop manual bill number index migration because duplicate existing values need manual review.');
     }
+  }
+  const [creatorManualBillIndex] = await pool.query(
+    "SHOW INDEX FROM loans WHERE Key_name = 'uq_loans_creator_manual_bill'"
+  );
+  if (creatorManualBillIndex.length) {
+    await pool.query('ALTER TABLE loans DROP INDEX uq_loans_creator_manual_bill');
   }
   await pool.query(`
     CREATE TABLE IF NOT EXISTS interest_types (
@@ -633,12 +643,13 @@ function periodsBetween(start, end, frequency, customDays) {
   }
 }
 
-function calculateRenewalInterest(loan, periodStart, renewalDate, principal) {
+function calculateRenewalInterest(loan, periodStart, renewalDate, principal, waiveFirstMonth = false) {
   const eligibleStart = addDays(
     periodStart,
     Number(loan.interest_free_days || 0) + Number(loan.grace_period_days || 0)
   );
-  const start = eligibleStart > renewalDate ? renewalDate : eligibleStart;
+  const firstChargedDate = waiveFirstMonth ? addMonths(eligibleStart, 1) : eligibleStart;
+  const start = firstChargedDate > renewalDate ? renewalDate : firstChargedDate;
   const periods = periodsBetween(start, renewalDate, loan.interest_frequency, loan.custom_period_days);
   const rate = Number(loan.interest_rate || 0) / 100;
   let interest;
@@ -674,7 +685,9 @@ function maturityInterestSnapshot(loan) {
     loan,
     asDateString(periodStart),
     asDateString(loan.maturity_date),
-    Number(loan.principal_amount)
+    Number(loan.principal_amount),
+    Boolean(Number(loan.waive_first_month_interest)
+      && !Number(loan.first_month_interest_waiver_applied))
   ).toFixed(2);
 }
 
@@ -688,7 +701,9 @@ function makeRenewalPreview(loan, renewalDate) {
     loan,
     periodStartDate,
     regularInterestEnd,
-    principal
+    principal,
+    Boolean(Number(loan.waive_first_month_interest)
+      && !Number(loan.first_month_interest_waiver_applied))
   );
   const lateRate = Number(loan.late_payment_interest_rate || 0);
   const latePaymentFee = maturityDate && renewalDate > maturityDate && lateRate > 0
@@ -788,7 +803,8 @@ function buildLoanInstallmentSchedule(loan, renewals, today) {
       closesInPeriod
         ? rowRenewals.find((renewal) => Number(renewal.principal_after) <= 0).renewal_date
         : period.interest_end_date,
-      openingBalanceCents / 100
+      openingBalanceCents / 100,
+      index === 0 && Boolean(Number(loan.waive_first_month_interest))
     ) * 100);
     const actualPaymentCents = rowRenewals.reduce(
       (total, renewal) => total + Math.round(Number(renewal.payment_amount || 0) * 100),
@@ -1158,7 +1174,12 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerSh
     }
     await connection.execute(
       `UPDATE loans SET outstanding_principal = ?, interest_calculation_start_date = ?,
-        maturity_date = ?, loan_status = ?, release_status = ?, updated_by = ? WHERE id = ?`,
+        maturity_date = ?, loan_status = ?, release_status = ?,
+        first_month_interest_waiver_applied = CASE
+          WHEN waive_first_month_interest = 1 THEN 1
+          ELSE first_month_interest_waiver_applied
+        END,
+        updated_by = ? WHERE id = ?`,
       [
         principalAfter.toFixed(2), preview.renewal_date,
         newMaturityDate || previousMaturityDate, 'Active',
@@ -1333,6 +1354,9 @@ async function createLoan(loan, {
       error.code = 'SHOP_NOT_LINKED';
       throw error;
     }
+    if (loan.manual_bill_no) {
+      await connection.execute('SELECT id FROM gold_shops WHERE id = ? FOR UPDATE', [goldShopId]);
+    }
     const [customers] = await connection.execute(
       `SELECT id, full_name, COALESCE(canonical_customer_id, id) AS canonical_id
        FROM loan_customers WHERE id = ? FOR UPDATE`,
@@ -1397,6 +1421,19 @@ async function createLoan(loan, {
       error.code = 'CUSTOMER_HAS_UNFINISHED_LOAN';
       throw error;
     }
+    if (loan.manual_bill_no) {
+      const [existingManualBills] = await connection.execute(
+        `SELECT id FROM loans
+         WHERE gold_shop_id = ? AND manual_bill_no = ?
+         LIMIT 1 FOR UPDATE`,
+        [goldShopId, loan.manual_bill_no]
+      );
+      if (existingManualBills.length) {
+        const error = new Error('This manual bill number is already used for another loan in this shop.');
+        error.code = 'DUPLICATE_MANUAL_BILL_NO';
+        throw error;
+      }
+    }
     const fundBalance = await getFundBalance(connection, fundCreatedByUserId, true);
     const disbursementAmount = validateLoanDisbursement(loan.principal_amount, fundBalance);
     const loanNumber = await generateEntityCode('loan', loan.created_by, connection);
@@ -1447,32 +1484,65 @@ async function createLoan(loan, {
 }
 
 async function updateLoan(id, loan, ownerShopId) {
-  const existingLoan = await getLoanById(id, ownerShopId);
-  if (!existingLoan) return null;
-  const originalPrincipal = Number(existingLoan.principal_amount);
-  const revisedPrincipal = Number(loan.principal_amount);
-  const currentBalance = Number(existingLoan.outstanding_principal ?? existingLoan.principal_amount);
-  const revisedLoan = {
-    ...loan,
-    fixed_interest_amount: maturityInterestSnapshot(loan),
-    outstanding_principal: Math.max(0, currentBalance + revisedPrincipal - originalPrincipal).toFixed(2)
-  };
-  const fields = Object.keys(revisedLoan);
-  if (ownerShopId) {
-    await pool.execute(
-      `UPDATE loans l
-       JOIN loan_customers c ON c.id = l.customer_id
-       SET ${fields.map((field) => `l.\`${field}\` = ?`).join(', ')}
-       WHERE l.id = ? AND l.gold_shop_id = ?`,
-      [...fields.map((field) => revisedLoan[field]), id, ownerShopId]
-    );
-  } else {
-    await pool.execute(
-      `UPDATE loans SET ${fields.map((field) => `\`${field}\` = ?`).join(', ')} WHERE id = ?`,
-      [...fields.map((field) => revisedLoan[field]), id]
-    );
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const existingLoan = await getLoanByIdFrom(connection, id, ownerShopId);
+    if (!existingLoan) {
+      await connection.rollback();
+      return null;
+    }
+    const shopId = existingLoan.gold_shop_id;
+    const manualBillChanged = Object.prototype.hasOwnProperty.call(loan, 'manual_bill_no')
+      && (loan.manual_bill_no || null) !== (existingLoan.manual_bill_no || null);
+    if (manualBillChanged && shopId) {
+      await connection.execute('SELECT id FROM gold_shops WHERE id = ? FOR UPDATE', [shopId]);
+      if (loan.manual_bill_no) {
+        const [existingManualBills] = await connection.execute(
+          `SELECT id FROM loans
+           WHERE gold_shop_id = ? AND manual_bill_no = ? AND id <> ?
+           LIMIT 1 FOR UPDATE`,
+          [shopId, loan.manual_bill_no, id]
+        );
+        if (existingManualBills.length) {
+          const error = new Error('This manual bill number is already used for another loan in this shop.');
+          error.code = 'DUPLICATE_MANUAL_BILL_NO';
+          throw error;
+        }
+      }
+    }
+    const originalPrincipal = Number(existingLoan.principal_amount);
+    const revisedPrincipal = Number(loan.principal_amount);
+    const currentBalance = Number(existingLoan.outstanding_principal ?? existingLoan.principal_amount);
+    const revisedLoan = {
+      ...loan,
+      fixed_interest_amount: maturityInterestSnapshot(loan),
+      outstanding_principal: Math.max(0, currentBalance + revisedPrincipal - originalPrincipal).toFixed(2)
+    };
+    const fields = Object.keys(revisedLoan);
+    if (ownerShopId) {
+      await connection.execute(
+        `UPDATE loans l
+         JOIN loan_customers c ON c.id = l.customer_id
+         SET ${fields.map((field) => `l.\`${field}\` = ?`).join(', ')}
+         WHERE l.id = ? AND l.gold_shop_id = ?`,
+        [...fields.map((field) => revisedLoan[field]), id, ownerShopId]
+      );
+    } else {
+      await connection.execute(
+        `UPDATE loans SET ${fields.map((field) => `\`${field}\` = ?`).join(', ')} WHERE id = ?`,
+        [...fields.map((field) => revisedLoan[field]), id]
+      );
+    }
+    const updatedLoan = await getLoanByIdFrom(connection, id, ownerShopId);
+    await connection.commit();
+    return updatedLoan;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
   }
-  return getLoanById(id, ownerShopId);
 }
 
 async function deleteLoan(id, ownerShopId) {

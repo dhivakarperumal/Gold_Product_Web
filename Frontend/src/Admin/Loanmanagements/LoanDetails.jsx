@@ -219,6 +219,12 @@ export default function LoanDetails() {
           <Detail label="Interest Rate" value={`${rateText(loan.interest_rate)}% / ${String(loan.interest_frequency || "").replaceAll("_", " ")}`} />
           {loan.custom_period_days != null && <Detail label="Custom Interest Period" value={`${loan.custom_period_days} days`} />}
           <Detail label="Calculation Start" value={dateText(loan.interest_calculation_start_date)} />
+          <Detail
+            label="First-Month Interest"
+            value={Number(loan.waive_first_month_interest)
+              ? "No interest was charged · வட்டி வசூலிக்கப்படவில்லை"
+              : "Interest was collected · வட்டி வசூலிக்கப்பட்டது"}
+          />
           <Detail label="Day-Count Convention" value={loan.day_count_convention} />
           <Detail label="Compounding Frequency" value={loan.compounding_frequency} />
           <Detail label="Grace Period" value={`${loan.grace_period_days} days`} />
