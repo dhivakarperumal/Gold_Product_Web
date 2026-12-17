@@ -6,6 +6,7 @@ import { toast } from "react-hot-toast";
 import api, { getPrivateFile } from "../../api";
 import { printLoanAgreement } from "./loanPrint";
 import { formatCurrency as money } from "../../utils/currency";
+import PageLoadingSkeleton from "../../Components/CommenComponents/PageLoadingSkeleton.jsx";
 
 function dateText(value) {
   if (!value) return "—";
@@ -508,7 +509,7 @@ export default function GoldRelease() {
     );
   }
 
-  if (loading) return <main className="p-6 text-sm text-slate-500">Loading gold release form...</main>;
+  if (loading) return <PageLoadingSkeleton label="Loading gold release form" />;
   if (!details?.loan) return <main className="space-y-3 p-6"><p className="text-sm text-slate-600">Loan completion record could not be loaded.</p><Link to={pagePath} className="inline-flex items-center gap-2 text-sm font-semibold text-[#008577]"><FiArrowLeft /> {pageTitle}</Link></main>;
 
   const { loan, release } = details;

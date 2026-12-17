@@ -8,7 +8,7 @@ import PrivateRoute from "./PrivateRouter/PrivateRouter.jsx";
 import { AdminProvider } from "./PrivateRouter/AdminContext.jsx";
 import { GoldRatesProvider } from "./PrivateRouter/GoldRatesContext.jsx";
 import { Toaster } from "react-hot-toast";
-import Loader from "./Components/CommenComponents/Loader.jsx";
+import PageLoadingSkeleton from "./Components/CommenComponents/PageLoadingSkeleton.jsx";
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/service-worker.js").catch((error) => {
@@ -199,7 +199,7 @@ createRoot(document.getElementById("root")).render(
     <StoreProvider>
       <GoldRatesProvider>
         <Toaster position="top-left" reverseOrder={false} />
-        <React.Suspense fallback={<Loader />}>
+        <React.Suspense fallback={<PageLoadingSkeleton fullScreen />}>
           <RouterProvider router={router} />
         </React.Suspense>
       </GoldRatesProvider>

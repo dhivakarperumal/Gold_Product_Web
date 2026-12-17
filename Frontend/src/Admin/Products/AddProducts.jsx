@@ -18,6 +18,7 @@ import { resolveBackendImageUrl } from "../../Components/Home/productDisplay";
 import { formatRateDate, getRateForPurity } from "../../PrivateRouter/goldRateUtils";
 import useGoldRates from "../../PrivateRouter/useGoldRates";
 import { formatCurrency } from "../../utils/currency";
+import PageLoadingSkeleton from "../../Components/CommenComponents/PageLoadingSkeleton.jsx";
 
 const GOLD_SHOP = "Sri Gold";
 
@@ -463,7 +464,7 @@ const AddProducts = () => {
   };
 
   if (fetching) {
-    return <div className="py-20 text-center text-sm font-semibold text-gray-500">Loading product details...</div>;
+    return <PageLoadingSkeleton label="Loading product details" />;
   }
 
   const uploadButton = (field, label, accept, multiple = false, compact = false) => (

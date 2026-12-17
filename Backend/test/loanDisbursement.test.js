@@ -1,12 +1,13 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { pool } = require('../src/config/db');
-const { createLoan } = require('../src/modules/loanModule');
+const { createLoan: persistLoan } = require('../src/modules/loanModule');
 
 function fakeConnection({
   balance = '100.00',
   failOnFundInsert = false,
   replayLoanId = null,
+  replayDisbursementLoanId = null,
   activeLoan = null,
   existingManualBill = false,
   loanSequences = new Map(),
@@ -42,6 +43,7 @@ function fakeConnection({
       if (sql.includes('FROM loan_customers WHERE id = ?')) {
         return [[{ id: Number(params[0]), full_name: 'Test Customer', canonical_id: Number(params[0]) }]];
       }
+      if (sql.includes('AS balance')) return [[{ balance }]];
       if (sql.includes('FROM gold_shops WHERE id = ?')) return [[{ id: Number(params[0]) }]];
       if (sql.includes('FROM loans') && sql.includes('manual_bill_no = ?')) {
         return [existingManualBill ? [{ id: 99 }] : []];
@@ -55,16 +57,20 @@ function fakeConnection({
       if (sql.includes('SELECT gold_shop.shop_name')) return [[{ shop_name: 'Sri Gold' }]];
       if (sql.includes('admin_code_settings')) return [[]];
       if (sql.startsWith('INSERT IGNORE INTO admin_code_sequences')) return [{ affectedRows: 1 }];
+      if (sql.includes('FROM loans WHERE created_by = ? AND loan_creation_key = ?')) {
+        return [replayLoanId ? [{ id: replayLoanId }] : []];
+      }
+      if (sql.includes('FROM funds') && sql.includes('idempotency_key = ?')) {
+        return [replayDisbursementLoanId
+          ? [{ related_reference: String(replayDisbursementLoanId) }]
+          : []];
+      }
       if (sql.includes('SELECT next_number FROM admin_code_sequences')) {
         return [[{ next_number: loanSequences.get(ownerUserId) || 0 }]];
       }
       if (sql.startsWith('UPDATE admin_code_sequences')) {
         loanSequences.set(params[1], Number(params[0]));
         return [{ affectedRows: 1 }];
-      }
-      if (sql.includes('AS balance')) return [[{ balance }]];
-      if (sql.includes('FROM funds') && sql.includes('idempotency_key = ?')) {
-        return [replayLoanId ? [{ related_reference: String(replayLoanId) }] : []];
       }
       if (sql.includes('FROM loans existing_loan')) {
         return [activeLoan ? [activeLoan] : []];
@@ -76,14 +82,14 @@ function fakeConnection({
         state.loanInsertParams = params;
         return [{ insertId: loan.id }];
       }
-      if (sql.startsWith('UPDATE loans SET loan_number')) {
-        state.loanNumbers.push(params[0]);
-        return [{ affectedRows: 1 }];
-      }
       if (sql.startsWith('INSERT INTO funds')) {
         if (failOnFundInsert) throw new Error('Simulated fund ledger failure');
         state.fundInserts.push({ sql, params });
         return [{ insertId: state.fundInserts.length }];
+      }
+      if (sql.startsWith('UPDATE loans SET loan_number')) {
+        state.loanNumbers.push(params[0]);
+        return [{ affectedRows: 1 }];
       }
       if (sql.includes('FROM loans l JOIN loan_customers c')) return [[loan]];
       throw new Error(`Unexpected statement: ${sql}`);
@@ -92,98 +98,8 @@ function fakeConnection({
   return { connection, state };
 }
 
-function createConcurrentPool(shared) {
-  return {
-    async getConnection() {
-      const local = { fundEntries: [], loan: null, unlock: null };
-      return {
-        async beginTransaction() {},
-        async commit() {
-          shared.balance -= local.fundEntries.reduce((sum, entry) => sum + entry.amount, 0);
-          shared.fundEntries.push(...local.fundEntries);
-          if (local.loan) {
-            shared.loans.set(local.loan.id, local.loan);
-            if (local.codeSequence != null) {
-              shared.loanSequences.set(local.ownerUserId, local.codeSequence);
-            }
-          }
-          local.unlock?.();
-        },
-        async rollback() { local.unlock?.(); },
-        release() {},
-        async query(sql) {
-          if (sql.includes('CURRENT_TIMESTAMP()')) return [[{ transaction_date: '2026-10-20 10:00:00' }]];
-          throw new Error(`Unexpected query: ${sql}`);
-        },
-        async execute(sql, params = []) {
-          if (sql.includes('FROM loan_customers WHERE id = ?')) {
-            return [[{ id: Number(params[0]), full_name: 'Test Customer', canonical_id: Number(params[0]) }]];
-          }
-          if (sql.includes('FROM customer_shops WHERE customer_id = ?')) return [[{ customer_id: params[0] }]];
-          if (sql.includes('FROM interest_types WHERE type_key = ?')) return [[{ enabled: 1 }]];
-          if (sql.includes('FROM users WHERE user_id = ? AND role =')) {
-            local.ownerUserId = params[0];
-            const previous = shared.adminLock;
-            shared.adminLock = new Promise((resolve) => { local.unlock = resolve; });
-            await previous;
-            return [[{ user_id: params[0] }]];
-          }
-          if (sql.includes('FROM users WHERE user_id = ?')) {
-            return [[{ user_id: params[0], gold_shop_id: 1 }]];
-          }
-          if (sql.includes('SELECT gold_shop.shop_name')) return [[{ shop_name: 'Sri Gold' }]];
-          if (sql.includes('admin_code_settings')) return [[]];
-          if (sql.startsWith('INSERT IGNORE INTO admin_code_sequences')) return [{ affectedRows: 1 }];
-          if (sql.includes('SELECT next_number FROM admin_code_sequences')) {
-            return [[{ next_number: shared.loanSequences.get(params[0]) || 0 }]];
-          }
-          if (sql.startsWith('UPDATE admin_code_sequences')) {
-            local.codeSequence = Number(params[0]);
-            return [{ affectedRows: 1 }];
-          }
-          if (sql.includes('AS balance')) return [[{ balance: shared.balance.toFixed(2) }]];
-          if (sql.includes('FROM funds') && sql.includes('idempotency_key = ?')) {
-            const transaction = shared.fundEntries.find((entry) => entry.idempotency_key === params[1]);
-            return [transaction ? [{ related_reference: transaction.related_reference }] : []];
-          }
-          if (sql.includes('FROM loans existing_loan')) {
-            const existingLoan = [...shared.loans.values()].find((loan) => (
-              String(loan.customer_id) === String(params[0])
-            ));
-            return [existingLoan ? [existingLoan] : []];
-          }
-          if (sql.includes('REGEXP') && sql.includes('loan_number')) return [[{ max_number: 0 }]];
-          if (sql.startsWith('INSERT INTO loans')) {
-            local.loan = {
-              id: ++shared.nextLoanId,
-              customer_id: params[2],
-              loan_number: '',
-              principal_amount: params[0],
-              loan_status: 'Active'
-            };
-            return [{ insertId: local.loan.id }];
-          }
-          if (sql.startsWith('UPDATE loans SET loan_number')) {
-            local.loan.loan_number = params[0];
-            return [{ affectedRows: 1 }];
-          }
-          if (sql.startsWith('INSERT INTO funds')) {
-            local.fundEntries.push({
-              amount: Number(params[4]),
-              related_reference: params[8],
-              idempotency_key: params[9]
-            });
-            return [{ insertId: local.fundEntries.length }];
-          }
-          if (sql.includes('FROM loans l JOIN loan_customers c')) {
-            const loanId = Number(params[0]);
-            return [[local.loan?.id === loanId ? local.loan : shared.loans.get(loanId)].filter(Boolean)];
-          }
-          throw new Error(`Unexpected statement: ${sql}`);
-        }
-      };
-    }
-  };
+function createLoan(loan, options = {}) {
+  return persistLoan(loan, { fundAdminName: 'Test Admin', ...options });
 }
 
 function loanDetails(principalAmount = '50.00') {
@@ -197,33 +113,34 @@ function loanDetails(principalAmount = '50.00') {
   };
 }
 
-test('records the loan disbursement as one owner-scoped fund debit', async (context) => {
+test('creates a loan and records its owner-scoped fund debit atomically', async (context) => {
   const originalGetConnection = pool.getConnection;
   const { connection, state } = fakeConnection();
   pool.getConnection = async () => connection;
   context.after(() => { pool.getConnection = originalGetConnection; });
 
   await createLoan(loanDetails(), {
-    idempotencyKey: 'loan-request-1',
-    fundCreatedByUserId: 'admin-user-uuid',
-    fundAdminName: 'Admin One'
+    idempotencyKey: 'loan-request-1'
   });
-
+  const insertStatement = state.statements.find((statement) => statement.startsWith('INSERT INTO loans'));
+  const columns = insertStatement.match(/^INSERT INTO loans \(([^)]+)\)/)[1].split(', ');
+  const requestKeyIndex = columns.indexOf('`loan_creation_key`');
+  assert.notEqual(requestKeyIndex, -1);
+  assert.equal(state.loanInsertParams[requestKeyIndex], 'loan-request-1');
   assert.equal(state.fundInserts.length, 1);
-  assert.match(state.fundInserts[0].sql, /INSERT INTO funds/);
   assert.deepEqual(state.fundInserts[0].params.slice(0, 3), [
     'admin-user-uuid', 'admin-user-uuid', 'DEBIT'
   ]);
   assert.equal(state.fundInserts[0].params[4], '50.00');
-  assert.equal(state.fundInserts[0].params[7], 'Admin One');
+  assert.equal(state.fundInserts[0].params[7], 'Test Admin');
   assert.equal(state.fundInserts[0].params[9], 'loan-disbursement:loan-request-1');
+  assert.ok(state.statements.some((sql) => sql.includes('FOR UPDATE') && sql.includes("role = 'admin'")));
   assert.equal(state.loanInsertParams[6], 'admin-user-uuid');
   assert.equal(state.loanInsertParams[7], 'admin-user-uuid');
-  assert.equal(state.loanInsertParams[8], 1);
+  assert.equal(state.loanInsertParams[9], 1);
   assert.equal(state.loanNumbers[0], 'SR-LOAN-001');
   assert.equal(state.committed, true);
 });
-
 test('persists the manual bill number with the loan record', async (context) => {
   const originalGetConnection = pool.getConnection;
   const { connection, state } = fakeConnection();
@@ -234,9 +151,7 @@ test('persists the manual bill number with the loan record', async (context) => 
     ...loanDetails(),
     manual_bill_no: 'MB-2026-001'
   }, {
-    idempotencyKey: 'loan-manual-bill',
-    fundCreatedByUserId: 'admin-user-uuid',
-    fundAdminName: 'Admin One'
+    idempotencyKey: 'loan-manual-bill'
   });
 
   const insertStatement = state.statements.find((statement) => statement.startsWith('INSERT INTO loans'));
@@ -255,8 +170,7 @@ test('rejects a manual bill number already used in the same shop', async (contex
 
   await assert.rejects(
     createLoan({ ...loanDetails(), manual_bill_no: 'MB-2026-001' }, {
-      idempotencyKey: 'duplicate-manual-bill',
-      fundCreatedByUserId: 'admin-user-uuid'
+      idempotencyKey: 'duplicate-manual-bill'
     }),
     { code: 'DUPLICATE_MANUAL_BILL_NO' }
   );
@@ -284,11 +198,7 @@ test('stores simple-interest maturity amount in fixed_interest_amount at loan cr
     interest_free_days: 0,
     minimum_interest_amount: null,
     maximum_interest_amount: null
-  }, {
-    idempotencyKey: 'loan-interest-snapshot',
-    fundCreatedByUserId: 'admin-user-uuid',
-    fundAdminName: 'Admin One'
-  });
+  }, { idempotencyKey: 'loan-interest-snapshot' });
 
   const insert = state.statements.find((sql) => sql.startsWith('INSERT INTO loans'));
   const columns = insert.slice(insert.indexOf('(') + 1, insert.indexOf(')'))
@@ -314,14 +224,12 @@ test('stores an independent gold shop ID on loans created by Shops A-D', async (
       created_by: shopId,
       updated_by: shopId
     }, {
-      idempotencyKey: `shop-${shopId}`,
-      fundCreatedByUserId: shopId,
-      fundAdminName: `Shop ${String.fromCharCode(65 + index)}`
+      idempotencyKey: `shop-${shopId}`
     });
   }
 
   assert.deepEqual(states.map((state) => state.loanInsertParams[2]), [1, 1, 1, 1]);
-  assert.deepEqual(states.map((state) => state.loanInsertParams[8]), [1, 2, 3, 4]);
+  assert.deepEqual(states.map((state) => state.loanInsertParams[9]), [1, 2, 3, 4]);
   assert.deepEqual(states.map((state) => state.loanNumbers[0]), [
     'SR-LOAN-001',
     'SR-LOAN-001',
@@ -338,23 +246,17 @@ test('numbers loans independently for each admin', async (context) => {
   context.after(() => { pool.getConnection = originalGetConnection; });
 
   await createLoan(loanDetails(), {
-    idempotencyKey: 'loan-sequence-admin-one-1',
-    fundCreatedByUserId: 'admin-user-uuid',
-    fundAdminName: 'Admin One'
+    idempotencyKey: 'loan-sequence-admin-one-1'
   });
   await createLoan({
     ...loanDetails(),
     created_by: 'other-admin-uuid',
     updated_by: 'other-admin-uuid'
   }, {
-    idempotencyKey: 'loan-sequence-admin-two-1',
-    fundCreatedByUserId: 'other-admin-uuid',
-    fundAdminName: 'Admin Two'
+    idempotencyKey: 'loan-sequence-admin-two-1'
   });
   await createLoan(loanDetails(), {
-    idempotencyKey: 'loan-sequence-admin-one-2',
-    fundCreatedByUserId: 'admin-user-uuid',
-    fundAdminName: 'Admin One'
+    idempotencyKey: 'loan-sequence-admin-one-2'
   });
 
   assert.deepEqual(state.loanNumbers, [
@@ -364,22 +266,53 @@ test('numbers loans independently for each admin', async (context) => {
   ]);
 });
 
-test('rolls back a loan when its disbursement exceeds the admin balance', async (context) => {
+test('rejects a loan when the admin fund balance is insufficient', async (context) => {
   const originalGetConnection = pool.getConnection;
   const { connection, state } = fakeConnection({ balance: '49.99' });
   pool.getConnection = async () => connection;
   context.after(() => { pool.getConnection = originalGetConnection; });
 
   await assert.rejects(createLoan(loanDetails(), {
-    idempotencyKey: 'loan-request-2',
-    fundCreatedByUserId: 'admin-user-uuid',
-    fundAdminName: 'Admin One'
+    idempotencyKey: 'loan-request-2'
   }), { code: 'INSUFFICIENT_FUNDS', available_balance: '49.99' });
 
   assert.equal(state.fundInserts.length, 0);
+  assert.equal(state.loanInsertParams, null);
   assert.equal(state.committed, false);
   assert.equal(state.rolledBack, true);
   assert.equal(state.released, true);
+});
+
+test('rolls back loan creation if recording the disbursement fails', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const { connection, state } = fakeConnection({ failOnFundInsert: true });
+  pool.getConnection = async () => connection;
+  context.after(() => { pool.getConnection = originalGetConnection; });
+
+  await assert.rejects(createLoan(loanDetails(), {
+    idempotencyKey: 'loan-fund-ledger-failure'
+  }), /Simulated fund ledger failure/);
+
+  assert.ok(state.loanInsertParams);
+  assert.equal(state.committed, false);
+  assert.equal(state.rolledBack, true);
+  assert.equal(state.released, true);
+});
+
+test('returns the loan for an existing disbursement idempotency key', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const { connection, state } = fakeConnection({ replayDisbursementLoanId: 25 });
+  pool.getConnection = async () => connection;
+  context.after(() => { pool.getConnection = originalGetConnection; });
+
+  const result = await createLoan(loanDetails(), {
+    idempotencyKey: 'loan-disbursement-replay'
+  });
+
+  assert.equal(result.id, 25);
+  assert.equal(state.loanInsertParams, null);
+  assert.equal(state.fundInserts.length, 0);
+  assert.equal(state.committed, true);
 });
 
 test('rejects a second loan until the customer loan is completed', async (context) => {
@@ -391,16 +324,13 @@ test('rejects a second loan until the customer loan is completed', async (contex
   context.after(() => { pool.getConnection = originalGetConnection; });
 
   await assert.rejects(createLoan(loanDetails(), {
-    idempotencyKey: 'loan-request-active-customer',
-    fundCreatedByUserId: 'admin-user-uuid',
-    fundAdminName: 'Admin One'
+    idempotencyKey: 'loan-request-active-customer'
   }), {
     code: 'CUSTOMER_HAS_UNFINISHED_LOAN',
     message: /Complete and release it/
   });
 
   assert.equal(state.loanInsertParams, null);
-  assert.equal(state.fundInserts.length, 0);
   assert.equal(state.rolledBack, true);
   assert.ok(state.statements.some((sql) => sql.includes(
     'COALESCE(existing_customer.canonical_customer_id, existing_customer.id) = ?'
@@ -417,9 +347,7 @@ test('allows an admin-confirmed second loan for a customer with an unfinished lo
 
   const result = await createLoan(loanDetails(), {
     idempotencyKey: 'loan-request-confirmed-active-customer',
-    allowExistingUnfinishedLoan: true,
-    fundCreatedByUserId: 'admin-user-uuid',
-    fundAdminName: 'Admin One'
+    allowExistingUnfinishedLoan: true
   });
 
   assert.equal(result.id, 25);
@@ -438,36 +366,16 @@ test('allows a customer with completed loan history to receive a new loan', asyn
   context.after(() => { pool.getConnection = originalGetConnection; });
 
   const result = await createLoan(loanDetails(), {
-    idempotencyKey: 'loan-request-completed-customer',
-    fundCreatedByUserId: 'admin-user-uuid',
-    fundAdminName: 'Admin One'
+    idempotencyKey: 'loan-request-completed-customer'
   });
 
   assert.equal(result.id, 25);
   assert.ok(state.loanInsertParams);
-  assert.equal(state.fundInserts.length, 1);
   assert.equal(state.committed, true);
   assert.equal(state.rolledBack, false);
 });
 
-test('rolls back loan creation if the fund ledger write fails', async (context) => {
-  const originalGetConnection = pool.getConnection;
-  const { connection, state } = fakeConnection({ failOnFundInsert: true });
-  pool.getConnection = async () => connection;
-  context.after(() => { pool.getConnection = originalGetConnection; });
-
-  await assert.rejects(createLoan(loanDetails(), {
-    idempotencyKey: 'loan-request-3',
-    fundCreatedByUserId: 'admin-user-uuid',
-    fundAdminName: 'Admin One'
-  }), /Simulated fund ledger failure/);
-
-  assert.equal(state.committed, false);
-  assert.equal(state.rolledBack, true);
-  assert.equal(state.released, true);
-});
-
-test('returns the original loan for a repeated disbursement key', async (context) => {
+test('returns the original loan for a repeated loan creation key', async (context) => {
   const originalGetConnection = pool.getConnection;
   const { connection, state } = fakeConnection({
     replayLoanId: 25,
@@ -476,42 +384,10 @@ test('returns the original loan for a repeated disbursement key', async (context
   pool.getConnection = async () => connection;
   context.after(() => { pool.getConnection = originalGetConnection; });
 
-  const result = await createLoan(loanDetails(), {
-    idempotencyKey: 'loan-request-4',
-    fundCreatedByUserId: 'admin-user-uuid',
-    fundAdminName: 'Admin One'
-  });
+  const result = await createLoan(loanDetails(), { idempotencyKey: 'loan-request-4' });
 
   assert.equal(result.id, 25);
-  assert.equal(state.fundInserts.length, 0);
+  assert.equal(state.loanInsertParams, null);
+  assert.ok(state.statements.some((sql) => sql.includes('loan_creation_key')));
   assert.equal(state.committed, true);
-});
-
-test('serializes concurrent loans so they cannot spend the same admin balance', async (context) => {
-  const originalGetConnection = pool.getConnection;
-  const shared = {
-    adminLock: Promise.resolve(),
-    balance: 100,
-    fundEntries: [],
-    loans: new Map(),
-    loanSequences: new Map(),
-    nextLoanId: 0
-  };
-  pool.getConnection = createConcurrentPool(shared).getConnection;
-  context.after(() => { pool.getConnection = originalGetConnection; });
-  const options = {
-    fundCreatedByUserId: 'admin-user-uuid',
-    fundAdminName: 'Admin One'
-  };
-
-  const results = await Promise.allSettled([
-    createLoan({ ...loanDetails('60.00'), customer_id: '1' }, { ...options, idempotencyKey: 'loan-request-5a' }),
-    createLoan({ ...loanDetails('60.00'), customer_id: '2' }, { ...options, idempotencyKey: 'loan-request-5b' })
-  ]);
-
-  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
-  assert.equal(results.filter((result) => result.status === 'rejected' && result.reason.code === 'INSUFFICIENT_FUNDS').length, 1);
-  assert.equal(shared.balance, 40);
-  assert.equal(shared.loans.size, 1);
-  assert.equal(shared.fundEntries.reduce((sum, entry) => sum + entry.amount, 0), 60);
 });

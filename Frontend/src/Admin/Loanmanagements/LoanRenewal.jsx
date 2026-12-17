@@ -7,6 +7,7 @@ import api, { getPrivateFile } from "../../api";
 import { isLoanReviewDue, loanReviewDate } from "./loanPolicy";
 import { formatCurrency as money } from "../../utils/currency";
 import DateRangeFilter from "../Components/DateRangeFilter";
+import PageLoadingSkeleton from "../../Components/CommenComponents/PageLoadingSkeleton.jsx";
 
 function dateText(value) {
   if (!value) return "—";
@@ -665,7 +666,9 @@ export default function LoanRenewal() {
     );
   }
 
-  if (loading || (!renewalDataMatches && !currentPreviewError)) return <main className="p-6 text-sm text-slate-500">Loading renewal details...</main>;
+  if (loading || (!renewalDataMatches && !currentPreviewError)) {
+    return <PageLoadingSkeleton label="Loading renewal details" />;
+  }
   if (!renewalDataMatches) {
     return <main className="space-y-3 p-6"><p role="alert" className="text-sm text-slate-600">{currentPreviewError || "Loan renewal details could not be loaded."}</p><Link to="/admin/loans/loanreniwel" className="inline-flex items-center gap-2 text-sm font-semibold text-[#008577]"><FiArrowLeft /> Loan Renewal</Link></main>;
   }

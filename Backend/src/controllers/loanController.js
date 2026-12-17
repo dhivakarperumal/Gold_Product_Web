@@ -112,12 +112,13 @@ function normalizePledgedProducts(body) {
       return { error: 'Each pledged product requires a valid product name' };
     }
     if (purity.length > 30) return { error: 'Gold purity must be 30 characters or fewer' };
-    const gross = parseAmount(product.gross_weight, 'Gross weight', { min: 0.001, max: 999999 });
+    const gross = parseAmount(product.gross_weight, 'Gross weight', { max: 999999 });
     if (gross.error) return gross;
     const stone = parseAmount(product.stone_weight || 0, 'Stone weight', { max: 999999 });
     if (stone.error) return stone;
     const netWeight = Number(gross.value) - Number(stone.value);
-    if (netWeight <= 0) return { error: 'Gross weight must be greater than stone weight' };
+    const hasNoWeight = Number(gross.value) === 0 && Number(stone.value) === 0;
+    if (!hasNoWeight && netWeight <= 0) return { error: 'Gross weight must be greater than stone weight' };
     const rate = product.gold_rate_per_gram == null || product.gold_rate_per_gram === ''
       ? { value: null }
       : parseAmount(product.gold_rate_per_gram, 'Gold rate per gram', { min: 0.01 });
@@ -194,6 +195,10 @@ function normalizeLoan(body) {
     ? { value: null }
     : parseAmount(body.gold_rate_per_gram, 'Gold rate per gram', { min: 0.01 });
   if (goldRate.error) return goldRate;
+  const goldValuation = body.gold_valuation == null || String(body.gold_valuation).trim() === ''
+    ? { value: null }
+    : parseAmount(body.gold_valuation, 'Gold valuation', { min: 0.01 });
+  if (goldValuation.error) return goldValuation;
   const fee = parseAmount(body.processing_fee || 0, 'Processing fee');
   if (fee.error) return fee;
   const charges = parseAmount(body.other_charges || 0, 'Other charges');
@@ -255,7 +260,7 @@ function normalizeLoan(body) {
       net_gold_weight: netWeight.toFixed(3),
       gold_rate_per_gram: goldRate.value,
       pledged_products: pledgedProducts ? JSON.stringify(pledgedProducts) : null,
-      gold_valuation: '0.00',
+      gold_valuation: goldValuation.value,
       rate_unit: body.rate_unit === 'carat' ? 'carat' : 'gram',
       principal_amount: principal.value,
       interest_type: body.interest_type,
@@ -706,11 +711,12 @@ async function postLoan(req, res, next) {
       (sum, product) => sum + Number(calculateMetalValuation(product.net_gold_weight, product.gold_rate_per_gram)),
       0
     );
+    const savedGoldValuation = loan.gold_valuation ?? metalValuation.toFixed(2);
     const goldRatePerUnit = resolvedProducts[0].gold_rate_per_gram;
     const activeRate = findGoldRateForPurity(activeRateSet, loan.gold_purity, loan.metal_type);
     const createdLoan = await createLoan({
       ...loan,
-      gold_valuation: metalValuation.toFixed(2),
+      gold_valuation: savedGoldValuation,
       principal_amount: loanAmountMode === 'auto' ? calculateLoanAmount(metalValuation) : loan.principal_amount,
       gold_rate_per_gram: goldRatePerUnit,
       rate_unit: activeRate?.rate_unit || (loan.metal_type === 'Diamond' ? 'carat' : 'gram'),
@@ -723,7 +729,6 @@ async function postLoan(req, res, next) {
       idempotencyKey,
       allowExistingUnfinishedLoan: req.body.allow_existing_loan === true
         || req.body.allow_existing_loan === 'true',
-      fundCreatedByUserId: req.adminUser.user_id,
       fundAdminName: req.adminUser.name || req.adminUser.username
     });
     return res.status(201).json(createdLoan);
@@ -737,6 +742,18 @@ async function postLoan(req, res, next) {
     if (createError.code === 'SHOP_NOT_LINKED') {
       return res.status(403).json({ message: createError.message });
     }
+    if (createError.code === 'FUND_ADMIN_NOT_FOUND') {
+      return res.status(403).json({ message: 'A valid admin account is required to disburse this loan' });
+    }
+    if (createError.code === 'INSUFFICIENT_FUNDS') {
+      return res.status(409).json({
+        message: createError.message,
+        available_balance: createError.available_balance
+      });
+    }
+    if (createError.code === 'LOAN_DISBURSEMENT_NOT_FOUND') {
+      return res.status(409).json({ message: createError.message });
+    }
     if (createError.code === 'INTEREST_TYPE_UNAVAILABLE') return res.status(400).json({ message: createError.message });
     if (createError.code === 'INVALID_LOAN_AMOUNT') return res.status(400).json({ message: createError.message });
     if (createError.code === 'CUSTOMER_HAS_UNFINISHED_LOAN') {
@@ -747,15 +764,6 @@ async function postLoan(req, res, next) {
     }
     if (isManualBillDuplicate(createError)) {
       return res.status(409).json({ message: 'This manual bill number is already used for another loan.' });
-    }
-    if (createError.code === 'FUND_ADMIN_NOT_FOUND') {
-      return res.status(403).json({ message: 'A valid admin account is required to disburse this loan' });
-    }
-    if (createError.code === 'INSUFFICIENT_FUNDS') {
-      return res.status(409).json({
-        message: createError.message,
-        available_balance: createError.available_balance
-      });
     }
     return next(createError);
   }
@@ -810,6 +818,7 @@ async function putLoan(req, res, next) {
       return;
     }
     const pledgedProducts = loan.pledged_products ? JSON.parse(loan.pledged_products) : null;
+    let totalValue = null;
     const existingMetalType = existingLoan.metal_type || 'Gold';
     if (pledgedProducts) {
       const activeRateSet = await getCurrentGoldRates(req.adminUser.user_id);
@@ -829,13 +838,14 @@ async function putLoan(req, res, next) {
         (sum, product) => sum + Number(calculateMetalValuation(product.net_gold_weight, product.gold_rate_per_gram)),
         0
       );
+      totalValue = totalValuation;
       loan.jewellery_type = resolvedProducts[0].product_name;
       loan.gold_purity = resolvedProducts[0].gold_purity;
       loan.gold_rate_per_gram = resolvedProducts[0].gold_rate_per_gram;
       loan.rate_unit = findGoldRateForPurity(activeRateSet, loan.gold_purity, loan.metal_type)?.rate_unit
         || (loan.metal_type === 'Diamond' ? 'carat' : 'gram');
       loan.gold_rate_date = activeRateSet?.rate_date || null;
-      loan.gold_valuation = totalValuation.toFixed(2);
+      loan.gold_valuation = loan.gold_valuation ?? totalValuation.toFixed(2);
       loan.pledged_products = JSON.stringify(resolvedProducts);
     } else if (
       existingLoan.gold_rate_per_gram != null
@@ -845,7 +855,8 @@ async function putLoan(req, res, next) {
       loan.gold_rate_per_gram = existingLoan.gold_rate_per_gram;
       loan.rate_unit = existingLoan.rate_unit || 'gram';
       loan.gold_rate_date = existingLoan.gold_rate_date;
-      loan.gold_valuation = calculateMetalValuation(loan.net_gold_weight, existingLoan.gold_rate_per_gram);
+      totalValue = Number(calculateMetalValuation(loan.net_gold_weight, existingLoan.gold_rate_per_gram));
+      loan.gold_valuation = loan.gold_valuation ?? totalValue.toFixed(2);
     } else if (existingLoan.gold_rate_per_gram != null) {
       const activeRateSet = await getCurrentGoldRates(req.adminUser.user_id);
       const activeRate = findGoldRateForPurity(activeRateSet, loan.gold_purity, loan.metal_type);
@@ -857,7 +868,8 @@ async function putLoan(req, res, next) {
       loan.gold_rate_per_gram = activeRate.rate_per_gram;
       loan.rate_unit = activeRate.rate_unit;
       loan.gold_rate_date = activeRateSet.rate_date;
-      loan.gold_valuation = calculateMetalValuation(loan.net_gold_weight, activeRate.rate_per_gram);
+      totalValue = Number(calculateMetalValuation(loan.net_gold_weight, activeRate.rate_per_gram));
+      loan.gold_valuation = loan.gold_valuation ?? totalValue.toFixed(2);
     } else {
       if (existingMetalType !== loan.metal_type || existingLoan.gold_purity !== loan.gold_purity) {
         const cleanupStatus = await rejectUploadedImage(req, next, 409);
@@ -867,10 +879,11 @@ async function putLoan(req, res, next) {
       loan.gold_rate_per_gram = null;
       loan.rate_unit = existingLoan.rate_unit || 'gram';
       loan.gold_rate_date = null;
-      loan.gold_valuation = existingLoan.gold_valuation;
+      loan.gold_valuation = loan.gold_valuation ?? existingLoan.gold_valuation;
+      totalValue = Number(existingLoan.gold_valuation || 0);
     }
     if (loanAmountMode === 'auto') {
-      loan.principal_amount = calculateLoanAmount(loan.gold_valuation);
+      loan.principal_amount = calculateLoanAmount(totalValue ?? loan.gold_valuation);
     }
     if (req.file) loan.gold_image_url = `/api/loans/gold-images/${req.file.filename}`;
     loan.updated_by = req.adminUser.user_id;

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Clock3, FileText, ShieldCheck, UploadCloud } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "../../api";
+import PageLoadingSkeleton from "../CommenComponents/PageLoadingSkeleton.jsx";
 
 const statusLabels = {
   not_submitted: "Not submitted",
@@ -147,7 +148,7 @@ const CustomerKyc = () => {
   };
 
   if (loading) {
-    return <main className="mx-auto min-h-[60vh] max-w-4xl px-4 py-12 text-center text-slate-500">Loading your KYC status…</main>;
+    return <PageLoadingSkeleton label="Loading your KYC status" />;
   }
 
   if (!statusData) {

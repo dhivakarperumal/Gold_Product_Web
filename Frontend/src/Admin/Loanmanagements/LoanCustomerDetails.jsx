@@ -4,6 +4,7 @@ import { FiArrowLeft, FiCheckCircle, FiChevronDown, FiClock, FiCreditCard, FiDol
 import { toast } from "react-hot-toast";
 import api, { getPrivateFile } from "../../api";
 import { formatCurrency } from "../../utils/currency";
+import PageLoadingSkeleton from "../../Components/CommenComponents/PageLoadingSkeleton.jsx";
 
 const DOCUMENT_TYPE_LABELS = {
   aadhaar: "Aadhaar Card",
@@ -174,7 +175,7 @@ export default function LoanCustomerDetails() {
   };
 
   if (loading) {
-    return <main className="p-6 text-sm text-slate-500">Loading customer details...</main>;
+    return <PageLoadingSkeleton label="Loading customer details" />;
   }
 
   if (!customer) {

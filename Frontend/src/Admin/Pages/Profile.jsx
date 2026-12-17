@@ -9,6 +9,7 @@ import api from "../../api";
 import { Link, useNavigate } from "react-router-dom";
 import { getReceiptSettings } from "./receiptSettings";
 import { formatCurrency } from "../../utils/currency";
+import PageLoadingSkeleton from "../../Components/CommenComponents/PageLoadingSkeleton.jsx";
 
 const EMPTY_PROFILE = {
   user_id: "",
@@ -370,10 +371,7 @@ const Profile = () => {
   const labelClass = "block text-xs font-bold tracking-wide text-slate-700";
 
   if (loading) {
-    return <div className="flex min-h-80 flex-col items-center justify-center gap-3 rounded-[24px] border border-slate-200/80 bg-white text-sm font-semibold text-slate-500 shadow-sm" role="status">
-      <span className="h-9 w-9 animate-spin rounded-full border-4 border-emerald-100 border-t-[#008577]" />
-      Loading your profile…
-    </div>;
+    return <PageLoadingSkeleton label="Loading your profile" />;
   }
 
   if (loadError) {

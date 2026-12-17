@@ -1,13 +1,13 @@
 import React, { useContext } from "react";
 import { Navigate } from "react-router-dom";
 import { AuthContext } from "../PrivateRouter/AuthContext.jsx";
-import Loader from "../Components/CommenComponents/Loader.jsx";
+import PageLoadingSkeleton from "../Components/CommenComponents/PageLoadingSkeleton.jsx";
 
 const PrivateRoute = ({ children, allowedRoles = [] }) => {
   const { user, loading } = useContext(AuthContext);
 
   if (loading) {
-    return <Loader />;
+    return <PageLoadingSkeleton fullScreen label="Checking your session" />;
   }
 
   // Not logged in

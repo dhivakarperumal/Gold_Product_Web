@@ -8,7 +8,9 @@ import api, { getPrivateFile } from "../../api";
 import { formatRateDate, getRateForPurity } from "../../PrivateRouter/goldRateUtils";
 import useGoldRates from "../../PrivateRouter/useGoldRates";
 import { printLoanAgreement, printLoanDraft } from "./loanPrint";
+import { getLoanFormWeights } from "./loanWeights";
 import { formatCurrency } from "../../utils/currency";
+import PageLoadingSkeleton from "../../Components/CommenComponents/PageLoadingSkeleton.jsx";
 
 function formatLoanCurrency(value) {
   return formatCurrency(value);
@@ -321,6 +323,7 @@ export default function CreateLoan() {
   const goldImageInput = useRef(null);
   const goldImageCameraInput = useRef(null);
   const selectedGoldImagePreview = useRef("");
+  const loanAmountManuallyEdited = useRef(Boolean(id));
   const loanRequestKey = useRef(null);
   const createLoanIntent = useRef(false);
   const submitInFlightRef = useRef(false);
@@ -390,6 +393,7 @@ export default function CreateLoan() {
           setAllowExistingUnfinishedLoan(false);
           setPendingCustomerConfirmation(null);
           setLoanAmountMode("manual");
+          loanAmountManuallyEdited.current = false;
           setPledgedProducts([createPledgedProduct()]);
           setOtherJewelleryType("");
           setForm({
@@ -423,8 +427,10 @@ export default function CreateLoan() {
           api.get(`/customers/${loan.customer_id}/loans`)
         ]);
         if (!active) return;
+        const formWeights = getLoanFormWeights(loan);
         setLoanRecord(loan);
         setLoanAmountMode("manual");
+        loanAmountManuallyEdited.current = true;
         setPledgedProducts(parsePledgedProducts(loan.pledged_products, {
           product_name: loan.jewellery_type,
           gold_purity: loan.gold_purity,
@@ -443,6 +449,8 @@ export default function CreateLoan() {
           ...initialLoan(),
           ...Object.fromEntries(Object.keys(initialLoan()).map((field) => {
             const value = loan[field];
+            if (field === "gross_weight") return [field, String(formWeights.gross_weight ?? "")];
+            if (field === "stone_weight") return [field, String(formWeights.stone_weight ?? "")];
             if (field === "metal_type") return [field, normalizeLoanMetalType(loan.metal_type) || ""];
             if (["waive_first_month_interest", "first_month_interest_waiver_applied"].includes(field)) {
               return [field, Boolean(Number(value))];
@@ -565,19 +573,16 @@ export default function CreateLoan() {
   const stoneWeight = Number(form.stone_weight || 0);
   const netWeight = Math.max(0, grossWeight - stoneWeight);
   const appliedGoldRate = Number(form.gold_rate_per_gram || 0) || null;
-  const estimatedGoldValuation = netWeight * Number(appliedGoldRate || 0);
-  useEffect(() => {
-    if (loanAmountMode !== "manual" || loanRecord) return;
-    setForm((current) => {
-      const nextAmount = estimatedGoldValuation > 0 ? estimatedGoldValuation.toFixed(2) : "";
-      if (String(current.principal_amount ?? "") === nextAmount) return current;
-      return { ...current, principal_amount: nextAmount };
-    });
-  }, [estimatedGoldValuation, loanAmountMode, loanRecord]);
-  const calculatedLoanAmount = Number.isFinite(estimatedGoldValuation) && estimatedGoldValuation > 0
-    ? (Math.round(estimatedGoldValuation * 50) / 100).toFixed(2)
+  const totalValue = netWeight * Number(appliedGoldRate || 0);
+  const goldValuation = Number(form.gold_valuation || 0);
+  const calculatedLoanAmount = Number.isFinite(totalValue) && totalValue > 0
+    ? (Math.round(totalValue * 50) / 100).toFixed(2)
     : "";
-  const loanAmountInput = loanAmountMode === "auto" ? calculatedLoanAmount : form.principal_amount;
+  const loanAmountInput = loanAmountMode === "auto"
+    ? calculatedLoanAmount
+    : loanRecord || loanAmountManuallyEdited.current
+      ? form.principal_amount
+      : totalValue > 0 ? totalValue.toFixed(2) : "";
   const firstMonthWaiverChecked = Boolean(Number(form.waive_first_month_interest));
   const firstMonthInterestCollected = firstMonthWaiverChecked;
   const firstMonthWaiverApplied = Boolean(Number(form.first_month_interest_waiver_applied));
@@ -585,7 +590,7 @@ export default function CreateLoan() {
   const estimate = useMemo(
     () => calculateEstimate({
       ...form,
-      principal_amount: loanAmountMode === "auto" ? calculatedLoanAmount : form.principal_amount
+      principal_amount: loanAmountInput
     }, form.interest_type),
     [form, loanAmountMode, calculatedLoanAmount]
   );
@@ -624,6 +629,7 @@ export default function CreateLoan() {
 
   const handleChange = (event) => {
     const { name, value } = event.target;
+    if (name === "principal_amount") loanAmountManuallyEdited.current = true;
     setForm((current) => {
       if (name === "gold_purity") {
         const selectedRate = getRateForPurity(activeRateSet, value, current.metal_type);
@@ -673,13 +679,6 @@ export default function CreateLoan() {
   const handleLoanAmountModeChange = (mode) => {
     setLoanAmountError("");
     setLoanAmountMode(mode);
-    if (mode === "manual") {
-      setForm((current) => ({
-        ...current,
-        principal_amount: current.principal_amount
-          || (estimatedGoldValuation > 0 ? estimatedGoldValuation.toFixed(2) : "")
-      }));
-    }
   };
 
   const handleSubmit = async (event) => {
@@ -772,16 +771,16 @@ export default function CreateLoan() {
         stone_weight: stoneWeight.toFixed(3),
         net_gold_weight: netWeight.toFixed(3),
         gold_rate_per_gram: form.gold_rate_per_gram,
-        pledged_products: JSON.stringify(pledgedProducts.map(({ product_name }) => ({
+        pledged_products: JSON.stringify(pledgedProducts.map(({ product_name }, index) => ({
           product_name: product_name.trim(),
           gold_purity: form.gold_purity.trim(),
-          gross_weight: grossWeight,
-          stone_weight: stoneWeight,
+          gross_weight: index === 0 ? grossWeight : 0,
+          stone_weight: index === 0 ? stoneWeight : 0,
           gold_rate_per_gram: Number(form.gold_rate_per_gram)
         }))),
         customer_id: String(customer.id),
-        gold_valuation: estimatedGoldValuation.toFixed(2),
-        principal_amount: loanAmountMode === "auto" ? calculatedLoanAmount : form.principal_amount,
+        gold_valuation: form.gold_valuation || totalValue.toFixed(2),
+        principal_amount: loanAmountInput,
         loan_amount_mode: loanAmountMode,
         ...(!loanRecord ? {
           idempotency_key: loanRequestKey.current,
@@ -807,10 +806,6 @@ export default function CreateLoan() {
     } catch (error) {
       console.error(loanRecord ? "Failed to update loan:" : "Failed to create loan:", error);
       let message = error.response?.data?.message || `Could not ${loanRecord ? "update" : "create"} loan. Please try again.`;
-      if (!loanRecord && error.response?.status === 409 && error.response?.data?.available_balance != null) {
-        message = `Loan amount exceeds available funds (${formatLoanCurrency(error.response.data.available_balance)}).`;
-        setLoanAmountError(message);
-      }
       toast.error(message, { position: "top-center", duration: 5000 });
     } finally {
       submitInFlightRef.current = false;
@@ -871,8 +866,8 @@ export default function CreateLoan() {
       loan_number: "Draft - number assigned after saving",
       gold_pledge_number: "Assigned after saving",
       jewellery_type: form.jewellery_type === "Other" ? otherJewelleryType : form.jewellery_type,
-      principal_amount: loanAmountMode === "auto" ? calculatedLoanAmount : form.principal_amount,
-      gold_valuation: estimatedGoldValuation,
+      principal_amount: loanAmountInput,
+      gold_valuation: form.gold_valuation || totalValue.toFixed(2),
       net_gold_weight: Math.max(0, Number(form.gross_weight || 0) - Number(form.stone_weight || 0)).toFixed(3),
       gold_rate_per_gram: appliedGoldRate,
       gold_rate_date: activeRateSet?.rate_date,
@@ -907,7 +902,7 @@ export default function CreateLoan() {
 
   const loadingForm = loadingCustomers || loadedFor !== id;
   if (loadingForm) {
-    return <main className="p-6 text-sm text-slate-500">{id ? "Loading loan details..." : "Loading loan options..."}</main>;
+    return <PageLoadingSkeleton label={id ? "Loading loan details" : "Loading loan options"} />;
   }
   if (id && !loanRecord) {
     return (
@@ -1208,7 +1203,7 @@ export default function CreateLoan() {
                 <div><dt className="text-xs text-slate-500">Gross Weight</dt><dd className="mt-1 font-semibold text-slate-800">{form.gross_weight ? `${form.gross_weight} ${weightUnit}` : "—"}</dd></div>
                 <div><dt className="text-xs text-slate-500">Stone Weight</dt><dd className="mt-1 font-semibold text-slate-800">{Number(form.stone_weight || 0).toFixed(3)} {weightUnit}</dd></div>
                 <div><dt className="text-xs text-slate-500">Net Weight</dt><dd className="mt-1 font-semibold text-slate-800">{Math.max(0, Number(form.gross_weight || 0) - Number(form.stone_weight || 0)).toFixed(3)} {weightUnit}</dd></div>
-                <div><dt className="text-xs text-slate-500">Valuation</dt><dd className="mt-1 font-semibold text-slate-800">{formatLoanCurrency(estimatedGoldValuation)}</dd></div>
+                <div><dt className="text-xs text-slate-500">Gold Valuation</dt><dd className="mt-1 font-semibold text-slate-800">{form.gold_valuation ? formatLoanCurrency(goldValuation) : totalValue > 0 ? formatLoanCurrency(totalValue) : "—"}</dd></div>
                 <div><dt className="text-xs text-slate-500">Applied Rate</dt><dd className="mt-1 font-semibold text-slate-800">{appliedGoldRate ? `${formatLoanCurrency(appliedGoldRate)} / ${appliedRateUnit}` : "—"}</dd></div>
                 <div><dt className="text-xs text-slate-500">Gold Image</dt><dd className="mt-1 break-words font-semibold text-slate-800">{goldImageFile?.name || (loanRecord?.gold_image_url ? "Saved image" : "Not selected")}</dd></div>
               </dl>
@@ -1309,9 +1304,9 @@ export default function CreateLoan() {
             Global rate set effective {formatRateDate(activeRateSet.rate_date)}. Valuation uses eligible net {form.metal_type.toLowerCase()} weight × its configured rate; retail charges are excluded.
           </p>}
           {ratesError && <p role="alert" className="mb-4 rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">Could not refresh rates: {ratesError}</p>}
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <FormSelect label="Metal Type" name="metal_type" form={form} onChange={handleChange} required options={metalTypeOptions} />
-            <div className="sm:col-span-2">
+            <div className="sm:col-span-2 lg:col-span-3">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <div>
                   <p className={labelClass}>Pledged Products</p>
@@ -1373,7 +1368,22 @@ export default function CreateLoan() {
               required
               placeholder="Enter rate manually"
             />
-            <FormField label={`${form.metal_type} Valuation (₹)`} name="gold_valuation" form={{ gold_valuation: estimatedGoldValuation.toFixed(2) }} onChange={() => {}} readOnly required min="0.01" step="0.01" help="Sum of each product's net weight × manual rate." />
+            <label className={labelClass}>
+              Total Value (₹)
+              <input className={`${fieldClass} bg-slate-50`} type="number" value={totalValue.toFixed(2)} readOnly aria-label="Calculated total value from net weight and metal rate" />
+              <span className="mt-1 block text-[11px] font-normal text-slate-400">Net weight × {form.metal_type.toLowerCase()} rate.</span>
+            </label>
+            <FormField
+              label="Gold Valuation (₹)"
+              name="gold_valuation"
+              form={form}
+              onChange={handleChange}
+              type="number"
+              min="0.01"
+              step="0.01"
+              placeholder="Enter valuation manually"
+              help="Optional. If left blank, Total Value is saved as the valuation."
+            />
           </div>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/80 to-white p-4 shadow-sm sm:p-5">
@@ -1397,19 +1407,15 @@ export default function CreateLoan() {
               </div>
               {loanAmountMode === "auto" ? (
                 <>
-                  <input className={`${fieldClass} bg-slate-50`} type="number" value={calculatedLoanAmount} readOnly aria-label="Available loan amount, automatically calculated as 50% of pledged value" placeholder="Enter weight and select an active metal rate" />
+                  <input className={`${fieldClass} bg-slate-50`} type="number" value={calculatedLoanAmount} readOnly aria-label="Available loan amount, automatically calculated as 50% of Total Value" placeholder="Enter net weight and rate to calculate the available loan amount" />
                   <p className="mt-1 text-[11px] font-normal text-slate-500">
                     {calculatedLoanAmount
-                      ? `Available loan amount: 50% of pledged metal value (${formatLoanCurrency(estimatedGoldValuation)}).`
-                      : ratesLoading
-                        ? "Loading the active metal rate to calculate the available loan amount..."
-                        : appliedGoldRate > 0
-                          ? "Enter a valid gross weight to calculate the available loan amount."
-                          : "Select a purity with an active metal rate to calculate the available loan amount."}
+                      ? `Available loan amount: 50% of Total Value (${formatLoanCurrency(totalValue)}).`
+                      : "Enter valid net weight and rate above to calculate the available loan amount."}
                   </p>
                 </>
               ) : (
-                <FormField label="Loan Amount (₹)" name="principal_amount" form={form} onChange={handleChange} type="number" min="0.01" step="0.01" required placeholder="Enter loan amount" help="Enter the loan amount to disburse." />
+                <FormField label="Loan Amount (₹)" name="principal_amount" form={{ ...form, principal_amount: loanAmountInput }} onChange={handleChange} type="number" min="0.01" step="0.01" required placeholder="Enter loan amount" help="Defaulted to Total Value. Edit this amount if needed." />
               )}
               {loanAmountError && <p role="alert" className="mt-2 text-xs font-semibold text-rose-600">{loanAmountError}</p>}
             </div>

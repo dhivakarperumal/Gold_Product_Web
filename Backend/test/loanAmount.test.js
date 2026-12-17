@@ -27,6 +27,49 @@ test('accepts a manually entered loan amount without tying it to the gold valuat
   assert.equal(loan.principal_amount, '4200.0000');
 });
 
+test('counts shared pledged weight once across multiple product names', () => {
+  const { loan, error } = normalizeLoan({
+    customer_id: '1',
+    jewellery_type: 'Gold Bangle',
+    metal_type: 'Gold',
+    gold_purity: '',
+    gross_weight: '20',
+    stone_weight: '0',
+    pledged_products: JSON.stringify([
+      {
+        product_name: 'Gold Bangle',
+        gold_purity: '',
+        gross_weight: '20',
+        stone_weight: '0',
+        gold_rate_per_gram: '7500'
+      },
+      {
+        product_name: 'Gold Bar',
+        gold_purity: '',
+        gross_weight: '0',
+        stone_weight: '0',
+        gold_rate_per_gram: '7500'
+      }
+    ]),
+    principal_amount: '4200',
+    loan_amount_mode: 'manual',
+    interest_type: 'simple',
+    interest_rate: '12',
+    interest_frequency: 'monthly',
+    interest_calculation_start_date: '2026-10-17',
+    day_count_convention: 'actual_365',
+    loan_date: '2026-10-17',
+    maturity_date: '2027-10-17',
+    payment_frequency: 'monthly',
+    loan_status: 'Active'
+  });
+
+  assert.equal(error, undefined);
+  assert.equal(loan.gross_weight, '20.000');
+  assert.equal(loan.stone_weight, '0.000');
+  assert.equal(loan.net_gold_weight, '20.000');
+});
+
 test('normalizes the optional manual bill number and rejects oversized values', () => {
   const loanDetails = {
     customer_id: '1',
@@ -163,6 +206,53 @@ test('normalizes a manually entered collateral rate and rejects invalid rates', 
   assert.match(normalizeLoan({ ...loanDetails, gold_rate_per_gram: 'invalid' }).error, /^Gold rate per gram must be between 0\.01 and/);
 });
 
+test('preserves an optional manual gold valuation', () => {
+  const { loan, error } = normalizeLoan({
+    customer_id: '1',
+    jewellery_type: 'Bangle',
+    gold_purity: '22K',
+    gross_weight: '10',
+    stone_weight: '0',
+    gold_rate_per_gram: '7000',
+    gold_valuation: '65000',
+    principal_amount: '32500',
+    loan_amount_mode: 'auto',
+    interest_type: 'simple',
+    interest_rate: '12',
+    interest_frequency: 'monthly',
+    interest_calculation_start_date: '2026-10-17',
+    day_count_convention: 'actual_365',
+    loan_date: '2026-10-17',
+    maturity_date: '2027-10-17',
+    payment_frequency: 'monthly',
+    loan_status: 'Active'
+  });
+
+  assert.equal(error, undefined);
+  assert.equal(loan.gold_valuation, '65000.0000');
+  const blankValuation = normalizeLoan({
+    customer_id: '1',
+    jewellery_type: 'Bangle',
+    gold_purity: '22K',
+    gross_weight: '10',
+    stone_weight: '0',
+    gold_valuation: '',
+    gold_valuation: '',
+    principal_amount: '32500',
+    interest_type: 'simple',
+    interest_rate: '12',
+    interest_frequency: 'monthly',
+    interest_calculation_start_date: '2026-10-17',
+    day_count_convention: 'actual_365',
+    loan_date: '2026-10-17',
+    maturity_date: '2027-10-17',
+    payment_frequency: 'monthly',
+    loan_status: 'Active'
+  });
+  assert.equal(blankValuation.error, undefined);
+  assert.equal(blankValuation.loan.gold_valuation, null);
+});
+
 test('allows calculation and maturity dates before the loan date', () => {
   const { loan, error } = normalizeLoan({
     customer_id: '1',
@@ -188,7 +278,7 @@ test('allows calculation and maturity dates before the loan date', () => {
   assert.equal(loan.maturity_date, '2026-12-01');
 });
 
-test('calculates half the gold valuation in automatic mode', () => {
+test('calculates half the collateral total value in automatic mode', () => {
   assert.equal(calculateLoanAmount(5000), '2500.00');
   const { loanAmountMode, error } = normalizeLoan({
     customer_id: '1',

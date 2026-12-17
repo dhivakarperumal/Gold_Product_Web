@@ -3,6 +3,7 @@ import api, { getPrivateFile } from "../../api";
 import { formatCurrency as money } from "../../utils/currency";
 import { printHtmlDocument } from "../printerAgent";
 import { getReceiptSettings } from "../Pages/receiptSettings";
+import { getLoanPrintWeights } from "./loanWeights";
 
 const SHOP_NAME = "Sri Golds";
 const SHOP_ADDRESS = "No.58 Vaitheeshwaran Nagar, Tirupattur - 635653";
@@ -245,6 +246,11 @@ function blobToDataUrl(blob) {
 
 function createDocument(loan, settings) {
   const unit = loan.rate_unit === "carat" ? "ct" : "g";
+  const {
+    gross_weight: grossWeight,
+    stone_weight: stoneWeight,
+    net_gold_weight: netWeight
+  } = getLoanPrintWeights(loan);
   const shopName = escapeHtml(settings.shopName || SHOP_NAME);
   const shopAddress = escapeHtml(settings.address || SHOP_ADDRESS);
   const shopPhone = escapeHtml(settings.phone || SHOP_PHONE);
@@ -373,12 +379,18 @@ function createDocument(loan, settings) {
     .full-line { grid-column: 1 / -1; }
     .detail span { display: block; margin-bottom: 1px; color: #60738a; font-size: 6.5px; text-transform: uppercase; }
     .detail strong { display: block; overflow-wrap: anywhere; color: #17314f; font-size: 8px; line-height: 1.15; }
+    .detail.loan-amount-highlight { padding: 3px 4px; border: 1px solid #d6aa00; border-radius: 2px; background: #fff2a8; }
+    .detail.loan-amount-highlight .detail-label { color: #17314f; font-weight: 900; }
+    .detail.loan-amount-highlight strong { color: #17314f; font-size: 9px; font-weight: 900; }
     .first-month-waived strong, .first-month-waived strong * { color: #b91c1c !important; }
     .first-month-charged strong, .first-month-charged strong * { color: #15803d !important; }
     .pledge-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
     .pledge-table th, .pledge-table td { border: 1px solid #aebfd0; padding: 3px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
     .pledge-table th { background: #f0f5f9; color: #34516e; font-size: 6.5px; text-transform: uppercase; }
     .pledge-table td { color: #17314f; font-size: 8px; font-weight: 700; }
+    .pledge-table th.valuation-label { font-weight: 400; text-transform: none; }
+    .pledge-table td.valuation-amount { font-weight: 400; }
+    .section h3 .valuation-label { font-weight: 400; letter-spacing: 0; text-transform: none; }
     .pledge-meta { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 8px; margin-top: 4px; }
     .pledge-layout { display: grid; grid-template-columns: minmax(0, 1fr) 28mm; gap: 4px; margin-top: 3px; }
     .photo-box { display: flex; min-height: 18mm; align-items: center; justify-content: center; gap: 7px; border: 1px solid #b6c8d9; background: #f8fafc; }
@@ -467,7 +479,7 @@ function createDocument(loan, settings) {
       </div>
     </section>
     <section class="section">
-      <h3>${translated("Pledged jewellery and valuation", "அடகு நகை மற்றும் மதிப்பீடு")}</h3>
+      <h3><span class="translation-en">Pledged jewellery and </span><span class="translation-en valuation-label">valuation</span><span class="translation-ta">அடகு நகை மற்றும் </span><span class="translation-ta valuation-label">மதிப்பீடு</span></h3>
       <table class="pledge-table">
         <thead><tr>
           <th>${translated("Jewellery / article name", "நகை / பொருள் பெயர்")}</th>
@@ -475,15 +487,15 @@ function createDocument(loan, settings) {
           <th class="client-hidden">${translated("Gross weight", "மொத்த எடை")}</th>
           <th class="client-hidden">${translated("Stone weight", "கல் எடை")}</th>
           <th>${translated("Net weight", "நிகர எடை")}</th>
-          <th>${translated("Valuation", "மதிப்பீடு")}</th>
+          <th class="valuation-label">${translated("Valuation", "மதிப்பீடு")}</th>
         </tr></thead>
         <tbody><tr>
           <td>${escapeHtml(jewelleryType)}</td>
           <td>${escapeHtml(`${loan.metal_type || "Gold"} · ${loan.gold_purity || "—"}`)}</td>
-          <td class="client-hidden">${escapeHtml(loan.gross_weight == null ? "—" : `${loan.gross_weight} ${unit}`)}</td>
-          <td class="client-hidden">${escapeHtml(`${loan.stone_weight || 0} ${unit}`)}</td>
-          <td>${escapeHtml(loan.net_gold_weight == null ? "—" : `${loan.net_gold_weight} ${unit}`)}</td>
-          <td>${escapeHtml(money(loan.gold_valuation))}</td>
+          <td class="client-hidden">${escapeHtml(grossWeight == null ? "—" : `${grossWeight} ${unit}`)}</td>
+          <td class="client-hidden">${escapeHtml(`${stoneWeight || 0} ${unit}`)}</td>
+          <td>${escapeHtml(netWeight == null ? "—" : `${netWeight} ${unit}`)}</td>
+          <td class="valuation-amount">${escapeHtml(money(loan.gold_valuation))}</td>
         </tr></tbody>
       </table>
       <div class="pledge-meta">
@@ -499,7 +511,7 @@ function createDocument(loan, settings) {
             : `<span class="no-photo">${translated("No image attached", "படம் இணைக்கப்படவில்லை")}</span>`}
         </div>
         <aside class="valuation-summary">
-          ${detail("Principal amount", money(loan.principal_amount))}
+          ${detail("Principal amount", money(loan.principal_amount), null, "loan-amount-highlight")}
           ${detail("Maturity date", dateText(loan.maturity_date))}
         </aside>
       </div>
@@ -507,7 +519,7 @@ function createDocument(loan, settings) {
     <section class="section">
       <h3>${translated("Loan details", "கடன் விவரங்கள்")}</h3>
       <div class="grid">
-        ${detail("Principal amount", money(loan.principal_amount))}
+        ${detail("Principal amount", money(loan.principal_amount), null, "loan-amount-highlight")}
         ${detail("Loan amount in words", loanAmountWords.english, loanAmountWords.tamil, "full-line")}
         ${detail("Interest method", titleCase(loan.interest_type), ({
           simple: "எளிய வட்டி",

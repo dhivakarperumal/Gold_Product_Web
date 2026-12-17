@@ -72,13 +72,16 @@ async function postTransaction(req, res, next) {
   const transactionDate = validDate(body.transaction_date);
   const amount = validAmount(body.amount);
   const paymentMethod = body.payment_method;
-  const description = text(body.description, 2000, true);
+  const description = body.description == null
+    || (typeof body.description === 'string' && !body.description.trim())
+    ? ''
+    : text(body.description, 2000, true);
   const relatedReference = text(body.related_reference, 100);
   const idempotencyKey = text(body.idempotency_key, 150, true);
   if (!TRANSACTION_TYPES.has(transactionType) || !transactionDate || !amount
-    || !PAYMENT_METHODS.has(paymentMethod) || !description || relatedReference === null
+    || !PAYMENT_METHODS.has(paymentMethod) || description === null || relatedReference === null
     || !idempotencyKey) {
-    return res.status(400).json({ message: 'Enter a valid type, date, amount, payment method, and description' });
+    return res.status(400).json({ message: 'Enter a valid type, date, amount, and payment method' });
   }
   try {
     const adminName = text(req.adminUser.name || req.adminUser.username, 255, true);

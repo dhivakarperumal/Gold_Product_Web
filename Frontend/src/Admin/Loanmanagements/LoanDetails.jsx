@@ -5,6 +5,7 @@ import { toast } from "react-hot-toast";
 import api, { getPrivateFile } from "../../api";
 import { printLoanAgreement } from "./loanPrint";
 import { formatCurrency as money } from "../../utils/currency";
+import PageLoadingSkeleton from "../../Components/CommenComponents/PageLoadingSkeleton.jsx";
 
 const rateText = (value) => {
   if (value == null || value === "") return "—";
@@ -97,7 +98,7 @@ export default function LoanDetails() {
 
   const goldImageUrl = goldImage && goldImage.reference === loan?.gold_image_url ? goldImage.url : "";
 
-  if (loading) return <main className="p-6 text-sm text-slate-500">Loading loan details...</main>;
+  if (loading) return <PageLoadingSkeleton label="Loading loan details" />;
   if (!loan) return <main className="p-6"><p className="text-slate-600">Loan not found.</p><Link to="/admin/loans/allloans" className="mt-3 inline-block text-sm font-semibold text-[#008577]">Back to all loans</Link></main>;
 
   const isAwaitingGoldRelease = loan.release_status === "Pending Release"

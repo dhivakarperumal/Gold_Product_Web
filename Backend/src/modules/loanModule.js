@@ -27,6 +27,7 @@ async function initializeLoanModule() {
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       loan_number VARCHAR(40) NOT NULL UNIQUE,
       manual_bill_no VARCHAR(100) NULL,
+      loan_creation_key CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
       customer_id BIGINT UNSIGNED NOT NULL,
       gold_shop_id INT UNSIGNED NULL,
       gold_pledge_number VARCHAR(60) NOT NULL,
@@ -77,6 +78,7 @@ async function initializeLoanModule() {
         REFERENCES loan_customers(id) ON DELETE RESTRICT,
       INDEX idx_loans_customer_status (customer_id, loan_status),
       INDEX idx_loans_maturity_status (maturity_date, loan_status),
+      UNIQUE KEY uq_loans_creator_request_key (created_by, loan_creation_key),
       UNIQUE KEY uq_loans_gold_pledge_number (gold_pledge_number)
     )
   `);
@@ -118,6 +120,7 @@ async function initializeLoanModule() {
   );
   const loanColumnMigrations = {
     manual_bill_no: 'VARCHAR(100) NULL AFTER loan_number',
+    loan_creation_key: 'CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL AFTER manual_bill_no',
     outstanding_principal: 'DECIMAL(14,2) NULL AFTER principal_amount',
     release_status: "VARCHAR(30) NOT NULL DEFAULT 'Not Ready' AFTER loan_status",
     gold_released_at: 'DATETIME NULL AFTER release_status',
@@ -307,6 +310,14 @@ async function initializeLoanModule() {
   );
   if (creatorManualBillIndex.length) {
     await pool.query('ALTER TABLE loans DROP INDEX uq_loans_creator_manual_bill');
+  }
+  const [creatorRequestKeyIndex] = await pool.query(
+    "SHOW INDEX FROM loans WHERE Key_name = 'uq_loans_creator_request_key'"
+  );
+  if (!creatorRequestKeyIndex.length) {
+    await pool.query(
+      'ALTER TABLE loans ADD UNIQUE KEY uq_loans_creator_request_key (created_by, loan_creation_key)'
+    );
   }
   await pool.query(`
     CREATE TABLE IF NOT EXISTS interest_types (
@@ -1281,6 +1292,30 @@ async function getLoanByIdFrom(connection, id, ownerShopId) {
   return rows[0] || null;
 }
 
+function validateLoanDisbursement(amount, availableBalance) {
+  const amountNumber = Number(amount);
+  const balanceNumber = Number(availableBalance);
+  if (!Number.isFinite(amountNumber) || amountNumber <= 0) {
+    const error = new Error('Enter a valid loan amount greater than zero');
+    error.code = 'INVALID_LOAN_AMOUNT';
+    throw error;
+  }
+  if (!Number.isFinite(balanceNumber)) {
+    const error = new Error('The available fund balance could not be verified');
+    error.code = 'FUND_BALANCE_UNAVAILABLE';
+    throw error;
+  }
+  const amountCents = Math.round((amountNumber + Number.EPSILON) * 100);
+  const availableCents = Math.round((balanceNumber + Number.EPSILON) * 100);
+  if (amountCents > availableCents) {
+    const error = new Error(`Insufficient available funds. Available balance: ${(availableCents / 100).toFixed(2)}.`);
+    error.code = 'INSUFFICIENT_FUNDS';
+    error.available_balance = (availableCents / 100).toFixed(2);
+    throw error;
+  }
+  return (amountCents / 100).toFixed(2);
+}
+
 async function listLoansForCustomer(customerId, ownerShopId) {
   const ownerCondition = ownerShopId ? ' AND l.gold_shop_id = ?' : '';
   const [rows] = await pool.execute(
@@ -1316,28 +1351,9 @@ async function listLoansForUser(userId) {
 }
 
 
-function validateLoanDisbursement(amount, availableBalance) {
-  const amountNumber = Number(amount);
-  if (!Number.isFinite(amountNumber) || amountNumber <= 0) {
-    const error = new Error('Enter a valid loan amount greater than zero');
-    error.code = 'INVALID_LOAN_AMOUNT';
-    throw error;
-  }
-  const amountCents = Math.round((amountNumber + Number.EPSILON) * 100);
-  const availableCents = Math.round((Number(availableBalance) + Number.EPSILON) * 100);
-  if (amountCents > availableCents) {
-    const error = new Error(`Insufficient available funds. Available balance: ${(availableCents / 100).toFixed(2)}.`);
-    error.code = 'INSUFFICIENT_FUNDS';
-    error.available_balance = (availableCents / 100).toFixed(2);
-    throw error;
-  }
-  return (amountCents / 100).toFixed(2);
-}
-
 async function createLoan(loan, {
   idempotencyKey = crypto.randomUUID(),
   allowExistingUnfinishedLoan = false,
-  fundCreatedByUserId = null,
   fundAdminName = null
 } = {}) {
   const connection = await pool.getConnection();
@@ -1352,6 +1368,42 @@ async function createLoan(loan, {
     if (!goldShopId) {
       const error = new Error('This admin account is not linked to a gold shop');
       error.code = 'SHOP_NOT_LINKED';
+      throw error;
+    }
+    const [existingRequests] = await connection.execute(
+      'SELECT id FROM loans WHERE created_by = ? AND loan_creation_key = ? LIMIT 1 FOR UPDATE',
+      [loan.created_by, idempotencyKey]
+    );
+    if (existingRequests.length) {
+      const existingLoan = await getLoanByIdFrom(connection, existingRequests[0].id);
+      if (existingLoan) {
+        await connection.commit();
+        return existingLoan;
+      }
+    }
+    const [existingDisbursements] = await connection.execute(
+      `SELECT related_reference FROM funds
+       WHERE created_by = ? AND idempotency_key = ? AND transaction_type = 'DEBIT'
+       LIMIT 1 FOR UPDATE`,
+      [loan.created_by, `loan-disbursement:${idempotencyKey}`]
+    );
+    if (existingDisbursements.length) {
+      const existingLoan = await getLoanByIdFrom(
+        connection,
+        existingDisbursements[0].related_reference,
+        goldShopId
+      );
+      if (!existingLoan) {
+        const error = new Error('The previous loan disbursement exists but its loan record could not be found.');
+        error.code = 'LOAN_DISBURSEMENT_NOT_FOUND';
+        throw error;
+      }
+      await connection.commit();
+      return existingLoan;
+    }
+    if (!fundAdminName || typeof fundAdminName !== 'string') {
+      const error = new Error('A valid admin identity is required to disburse this loan');
+      error.code = 'FUND_ADMIN_NOT_FOUND';
       throw error;
     }
     if (loan.manual_bill_no) {
@@ -1390,19 +1442,6 @@ async function createLoan(loan, {
       error.code = 'INTEREST_TYPE_UNAVAILABLE';
       throw error;
     }
-    const [existingDisbursements] = await connection.execute(
-      `SELECT related_reference FROM funds
-       WHERE created_by = ? AND idempotency_key = ? AND transaction_type = 'DEBIT'
-       LIMIT 1`,
-      [fundCreatedByUserId, `loan-disbursement:${idempotencyKey}`]
-    );
-    if (existingDisbursements.length) {
-      const existingLoan = await getLoanByIdFrom(connection, existingDisbursements[0].related_reference);
-      if (existingLoan) {
-        await connection.commit();
-        return existingLoan;
-      }
-    }
     const [existingCustomerLoans] = await connection.execute(
       `SELECT existing_loan.id, existing_loan.loan_number, existing_loan.loan_status
        FROM loans existing_loan
@@ -1434,11 +1473,12 @@ async function createLoan(loan, {
         throw error;
       }
     }
-    const fundBalance = await getFundBalance(connection, fundCreatedByUserId, true);
+    const fundBalance = await getFundBalance(connection, loan.created_by, true);
     const disbursementAmount = validateLoanDisbursement(loan.principal_amount, fundBalance);
     const loanNumber = await generateEntityCode('loan', loan.created_by, connection);
     const loanToInsert = {
       ...loan,
+      loan_creation_key: idempotencyKey,
       customer_id: canonicalCustomerId,
       gold_shop_id: goldShopId,
       outstanding_principal: loan.principal_amount
@@ -1468,8 +1508,8 @@ async function createLoan(loan, {
       payment_method: 'Other',
       description: 'Loan amount disbursed to customer',
       idempotency_key: `loan-disbursement:${idempotencyKey}`,
-      created_by: fundCreatedByUserId,
-      updated_by: fundCreatedByUserId,
+      created_by: loan.created_by,
+      updated_by: loan.created_by,
       admin_name: fundAdminName
     });
     const createdLoan = await getLoanByIdFrom(connection, loanId);

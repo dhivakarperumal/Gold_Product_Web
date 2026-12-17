@@ -340,8 +340,8 @@ function FundManagement() {
                 </CustomSelect>
               </label>
               <label className="text-xs font-bold text-slate-600 sm:col-span-2">
-                Description
-                <textarea required maxLength={2000} rows="3" value={entry.description} onChange={(event) => setEntry({ ...entry, description: event.target.value })} placeholder="Enter a description for this fund transaction" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-normal" />
+                Description <span className="font-medium text-slate-400">(optional)</span>
+                <textarea maxLength={2000} rows="3" value={entry.description} onChange={(event) => setEntry({ ...entry, description: event.target.value })} placeholder="Enter a description for this fund transaction" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-normal" />
               </label>
               <label className="text-xs font-bold text-slate-600 sm:col-span-2">
                 Related Reference (optional)
