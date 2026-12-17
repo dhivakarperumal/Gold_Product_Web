@@ -579,6 +579,7 @@ export default function CreateLoan() {
     : "";
   const loanAmountInput = loanAmountMode === "auto" ? calculatedLoanAmount : form.principal_amount;
   const firstMonthWaiverChecked = Boolean(Number(form.waive_first_month_interest));
+  const firstMonthInterestCollected = firstMonthWaiverChecked;
   const firstMonthWaiverApplied = Boolean(Number(form.first_month_interest_waiver_applied));
   const firstMonthWaiverPending = firstMonthWaiverChecked && !firstMonthWaiverApplied;
   const estimate = useMemo(
@@ -1116,25 +1117,27 @@ export default function CreateLoan() {
             <FormSelect label="Interest Type" name="interest_type" form={form} onChange={handleChange} required options={[["", "Select interest type"], ...interestTypes.map(({ type_key, label, enabled }) => [type_key, label, !enabled && type_key !== form.interest_type])]} />
             {form.interest_type !== "fixed" && <FormField label="Interest Rate (%)" name="interest_rate" form={form} onChange={handleChange} type="number" min="0" step="0.0001" required />}
             <FormSelect label="Interest Calculation Frequency" name="interest_frequency" form={form} onChange={handleChange} options={INTEREST_FREQUENCIES} required />
-            <label className={`flex items-start gap-3 rounded-xl border p-3 sm:col-span-2 ${firstMonthWaiverChecked ? "border-rose-200 bg-rose-50/70" : "border-emerald-100 bg-emerald-50/60"}`}>
+            <label className={`flex items-start gap-3 rounded-xl border p-3 sm:col-span-2 ${firstMonthInterestCollected ? "border-emerald-100 bg-emerald-50/60" : "border-rose-200 bg-rose-50/70"}`}>
               <input
                 type="checkbox"
-                checked={firstMonthWaiverChecked}
+                checked={firstMonthInterestCollected}
                 disabled={firstMonthWaiverApplied || Boolean(Number(loanRecord?.first_month_interest_waiver_applied))}
                 onChange={(event) => setForm((current) => ({
                   ...current,
                   waive_first_month_interest: event.target.checked
                 }))}
-                className={`mt-0.5 h-4 w-4 shrink-0 ${firstMonthWaiverChecked ? "accent-rose-600" : "accent-emerald-600"}`}
+                className={`mt-0.5 h-4 w-4 shrink-0 ${firstMonthInterestCollected ? "accent-emerald-600" : "accent-rose-600"}`}
               />
               <span>
-                <span className={`block text-sm font-semibold ${firstMonthWaiverChecked ? "text-rose-800" : "text-emerald-800"}`}>Waive first month's interest</span>
+                <span className={`block text-sm font-semibold ${firstMonthInterestCollected ? "text-emerald-800" : "text-rose-800"}`}>
+                  First-month interest  collected
+                </span>
                 <span className="mt-0.5 block text-xs leading-relaxed text-slate-600">
                   {firstMonthWaiverApplied
-                    ? "The one-time first-month waiver has already been used; interest now accrues normally."
-                    : firstMonthWaiverPending
-                      ? "Checked: the first eligible month is excluded from accrued interest. Later months accrue normally; the principal amount stays unchanged."
-                      : "Unchecked: first-month interest is charged normally. The principal amount stays unchanged."}
+                    ? "First-month interest has already been accounted for; later interest accrues normally."
+                    : firstMonthInterestCollected
+                      ? "First-month interest has been collected · முதல் மாத வட்டி வசூலிக்கப்பட்டது."
+                      : "First-month interest will not be collected · முதல் மாத வட்டி வசூலிக்கப்படவில்லை."}
                 </span>
               </span>
             </label>
@@ -1226,10 +1229,10 @@ export default function CreateLoan() {
                 <div><dt className="text-xs text-slate-500">Day Count Convention</dt><dd className="mt-1 font-semibold capitalize text-slate-800">{form.day_count_convention.replaceAll("_", " ")}</dd></div>
                 <div><dt className="text-xs text-slate-500">Grace / Interest-Free Days</dt><dd className="mt-1 font-semibold text-slate-800">{form.grace_period_days || 0} / {form.interest_free_days || 0}</dd></div>
                 <div>
-                  <dt className="text-xs text-slate-500">First-Month Interest</dt>
-                  <dd className={`mt-1 font-semibold ${firstMonthWaiverChecked ? "text-rose-700" : "text-emerald-700"}`}>
-                    <span className="block">{firstMonthWaiverChecked ? "No interest was charged" : "Interest was collected"}</span>
-                    <span className="block text-xs font-medium">{firstMonthWaiverChecked ? "வட்டி வசூலிக்கப்படவில்லை" : "வட்டி வசூலிக்கப்பட்டது"}</span>
+                  <dt className="text-xs text-slate-500">First-Month Interest Status</dt>
+                  <dd className={`mt-1 font-semibold ${firstMonthInterestCollected ? "text-emerald-700" : "text-rose-700"}`}>
+                    <span className="block">{firstMonthInterestCollected ? "Collected" : "Not collected"}</span>
+                    <span className="block text-xs font-medium">{firstMonthInterestCollected ? "முதல் மாத வட்டி வசூலிக்கப்பட்டது" : "முதல் மாத வட்டி வசூலிக்கப்படவில்லை"}</span>
                   </dd>
                 </div>
                 {form.interest_frequency === "custom_period" && <div><dt className="text-xs text-slate-500">Custom Period</dt><dd className="mt-1 font-semibold text-slate-800">{form.custom_period_days} days</dd></div>}
@@ -1285,7 +1288,7 @@ export default function CreateLoan() {
                 <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-amber-800">Estimated at maturity</span>
               </div>
               <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-3 text-xs leading-relaxed text-slate-600 sm:px-5">
-                <p><FiCalendar className="mr-1 inline" />Interest calculation: {formatDisplayDate(form.interest_calculation_start_date)} to {formatDisplayDate(form.maturity_date)}; {estimate.days} convention days and {estimate.eligibleDays} interest-bearing days after configured grace and interest-free days{firstMonthWaiverPending ? " and the one-time first-month waiver" : ""}.</p>
+                <p><FiCalendar className="mr-1 inline" />Interest calculation: {formatDisplayDate(form.interest_calculation_start_date)} to {formatDisplayDate(form.maturity_date)}; {estimate.days} convention days and {estimate.eligibleDays} interest-bearing days after configured grace and interest-free days{firstMonthWaiverPending ? " and first-month interest collected" : ""}.</p>
                 <p className="mt-1">Principal basis: {estimate.basis}. Values round to two decimal places for display. This estimate assumes no payments received and does not allocate payments; it is not a settlement quote. Review the signed contract terms before disbursement.</p>
               </div>
             </div>

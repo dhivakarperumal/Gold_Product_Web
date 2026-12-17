@@ -140,6 +140,96 @@ function CustomerSelect({ label, name, value, onChange, options, required = fals
   );
 }
 
+function CustomerStateSelect({ value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const wrapperRef = useRef(null);
+  const filteredStates = INDIAN_STATES_AND_UTS.filter((state) => state.toLowerCase().includes(search.trim().toLowerCase()));
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const closeOnOutsidePointer = (event) => {
+      if (!wrapperRef.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    return () => document.removeEventListener("pointerdown", closeOnOutsidePointer);
+  }, [open]);
+
+  const selectState = (state) => {
+    onChange({ target: { name: "state", value: state } });
+    setSearch("");
+    setOpen(false);
+  };
+
+  return (
+    <div ref={wrapperRef} className="relative">
+      <label className={labelClass} htmlFor="customer-state">State</label>
+      <input
+        id="customer-state"
+        className={inputClass}
+        type="text"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        aria-controls="customer-state-options"
+        value={open ? search : value || ""}
+        onFocus={() => {
+          setSearch("");
+          setOpen(true);
+        }}
+        onChange={(event) => {
+          setSearch(event.target.value);
+          setOpen(true);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") setOpen(false);
+          if (event.key === "Enter" && open && filteredStates.length === 1) {
+            event.preventDefault();
+            selectState(filteredStates[0]);
+          }
+        }}
+        placeholder="Type to search states"
+        autoComplete="off"
+      />
+      {open && (
+        <div
+          id="customer-state-options"
+          role="listbox"
+          aria-label="State options"
+          className="absolute inset-x-0 top-[calc(100%+0.375rem)] z-[130] max-h-64 overflow-y-auto rounded-xl border border-emerald-100 bg-white p-1.5 shadow-[0_16px_40px_rgba(15,23,42,0.2)] ring-1 ring-black/5"
+        >
+          <button
+            type="button"
+            role="option"
+            aria-selected={!value}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => selectState("")}
+            className="flex min-h-9 w-full items-center rounded-lg px-2.5 py-2 text-left text-sm text-slate-500 hover:bg-slate-50"
+          >
+            Select state
+          </button>
+          {filteredStates.map((state) => (
+            <button
+              key={state}
+              type="button"
+              role="option"
+              aria-selected={value === state}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => selectState(state)}
+              className={`flex min-h-9 w-full items-center rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
+                value === state ? "bg-emerald-50 font-semibold text-slate-800" : "text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              {state}
+            </button>
+          ))}
+          {filteredStates.length === 0 && <div className="px-3 py-2 text-sm text-slate-400">No states found</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function getKycStyle(status) {
   if (status === "Verified") return "bg-emerald-50 text-emerald-700";
   if (status === "Rejected") return "bg-rose-50 text-rose-700";
@@ -885,7 +975,7 @@ export default function LoanCustomerManagement() {
                   <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
                     <CustomerField label="City / Town" name="city" value={form.city} onChange={handleChange} placeholder="Enter city or town" />
                     <CustomerField label="District" name="district" value={form.district} onChange={handleChange} placeholder="Enter district" />
-                    <CustomerSelect label="State" name="state" value={form.state} onChange={handleChange} options={["", ...INDIAN_STATES_AND_UTS]} />
+                    <CustomerStateSelect value={form.state} onChange={handleChange} />
                     <CustomerField label="PIN Code" name="pincode" value={form.pincode} onChange={handleChange} placeholder="Enter PIN code" />
                     <label className={`${labelClass} sm:col-span-2 xl:col-span-3`} htmlFor="residential-address">Residential Address
                       <textarea id="residential-address" className={`${inputClass} min-h-24`} name="address" value={form.address || ""} onChange={handleChange} rows="3" placeholder="Enter full residential address" />
