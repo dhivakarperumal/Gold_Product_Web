@@ -5,10 +5,11 @@ import { FiAlertCircle, FiArrowLeft, FiCalendar, FiCamera, FiCheck, FiChevronDow
 import { toast } from "react-hot-toast";
 import imageCompression from "browser-image-compression";
 import api, { getPrivateFile } from "../../api";
-import { formatRateDate, getRateForPurity } from "../../PrivateRouter/goldRateUtils";
+import { formatRateDate } from "../../PrivateRouter/goldRateUtils";
 import useGoldRates from "../../PrivateRouter/useGoldRates";
 import { printLoanAgreement, printLoanDraft } from "./loanPrint";
 import { getLoanFormWeights } from "./loanWeights";
+import { getRateFromTotalValue } from "./loanValuation";
 import { formatCurrency } from "../../utils/currency";
 import PageLoadingSkeleton from "../../Components/CommenComponents/PageLoadingSkeleton.jsx";
 
@@ -153,6 +154,7 @@ function initialLoan() {
     gold_rate_per_gram: "",
     gross_weight: "",
     stone_weight: "0",
+    total_value: "",
     gold_valuation: "",
     principal_amount: "",
     interest_type: "",
@@ -451,6 +453,15 @@ export default function CreateLoan() {
             const value = loan[field];
             if (field === "gross_weight") return [field, String(formWeights.gross_weight ?? "")];
             if (field === "stone_weight") return [field, String(formWeights.stone_weight ?? "")];
+            if (field === "total_value") {
+              const savedRate = Number(loan.gold_rate_per_gram);
+              const savedNetWeight = Number(formWeights.gross_weight)
+                - Number(formWeights.stone_weight || 0);
+              const savedTotal = savedRate > 0 && savedNetWeight > 0
+                ? savedRate * savedNetWeight
+                : Number(loan.gold_valuation || 0);
+              return [field, savedTotal > 0 ? savedTotal.toFixed(2) : ""];
+            }
             if (field === "metal_type") return [field, normalizeLoanMetalType(loan.metal_type) || ""];
             if (["waive_first_month_interest", "first_month_interest_waiver_applied"].includes(field)) {
               return [field, Boolean(Number(value))];
@@ -572,8 +583,8 @@ export default function CreateLoan() {
   const grossWeight = Number(form.gross_weight || 0);
   const stoneWeight = Number(form.stone_weight || 0);
   const netWeight = Math.max(0, grossWeight - stoneWeight);
-  const appliedGoldRate = Number(form.gold_rate_per_gram || 0) || null;
-  const totalValue = netWeight * Number(appliedGoldRate || 0);
+  const totalValue = Number(form.total_value || 0);
+  const appliedGoldRate = getRateFromTotalValue(totalValue, netWeight);
   const goldValuation = Number(form.gold_valuation || 0);
   const calculatedLoanAmount = Number.isFinite(totalValue) && totalValue > 0
     ? (Math.round(totalValue * 50) / 100).toFixed(2)
@@ -632,12 +643,9 @@ export default function CreateLoan() {
     if (name === "principal_amount") loanAmountManuallyEdited.current = true;
     setForm((current) => {
       if (name === "gold_purity") {
-        const selectedRate = getRateForPurity(activeRateSet, value, current.metal_type);
-        const rateValue = selectedRate?.rate_per_unit ?? selectedRate?.rate_per_gram;
         return {
           ...current,
-          gold_purity: value,
-          gold_rate_per_gram: rateValue == null ? "" : String(rateValue)
+          gold_purity: value
         };
 
       }
@@ -655,7 +663,7 @@ export default function CreateLoan() {
         };
       }
       return name === "metal_type"
-        ? { ...current, metal_type: value, gold_purity: "", gold_rate_per_gram: "" }
+        ? { ...current, metal_type: value, gold_purity: "" }
         : { ...current, [name]: value };
     });
   };
@@ -742,11 +750,6 @@ export default function CreateLoan() {
       toast.error("Enter a product name for every pledged product.");
       return;
     }
-    if (!loanRecord && !(appliedGoldRate > 0)) {
-      releaseSubmissionLock();
-      toast.error("An active daily gold rate for the selected purity is required before creating a loan.");
-      return;
-    }
     const requestedAmount = Number(loanAmountInput);
     if (loanAmountInput == null || String(loanAmountInput).trim() === ""
       || !Number.isFinite(requestedAmount) || requestedAmount <= 0) {
@@ -770,13 +773,13 @@ export default function CreateLoan() {
         gross_weight: grossWeight.toFixed(3),
         stone_weight: stoneWeight.toFixed(3),
         net_gold_weight: netWeight.toFixed(3),
-        gold_rate_per_gram: form.gold_rate_per_gram,
+        gold_rate_per_gram: appliedGoldRate,
         pledged_products: JSON.stringify(pledgedProducts.map(({ product_name }, index) => ({
           product_name: product_name.trim(),
           gold_purity: form.gold_purity.trim(),
           gross_weight: index === 0 ? grossWeight : 0,
           stone_weight: index === 0 ? stoneWeight : 0,
-          gold_rate_per_gram: Number(form.gold_rate_per_gram)
+          gold_rate_per_gram: appliedGoldRate
         }))),
         customer_id: String(customer.id),
         gold_valuation: form.gold_valuation || totalValue.toFixed(2),
@@ -1301,7 +1304,7 @@ export default function CreateLoan() {
             </div>
           </div>
           {activeRateSet && <p className="mb-4 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
-            Global rate set effective {formatRateDate(activeRateSet.rate_date)}. Valuation uses eligible net {form.metal_type.toLowerCase()} weight × its configured rate; retail charges are excluded.
+            Global rate set effective {formatRateDate(activeRateSet.rate_date)}. Enter the total metal value manually; the rate is calculated from total value ÷ net weight.
           </p>}
           {ratesError && <p role="alert" className="mb-4 rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">Could not refresh rates: {ratesError}</p>}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -1357,21 +1360,31 @@ export default function CreateLoan() {
             <FormField label={`Gross Weight (${weightUnit})`} name="gross_weight" form={form} onChange={handleChange} type="number" min="0.001" step="0.001" required />
             <FormField label={`Stone Weight (${weightUnit})`} name="stone_weight" form={form} onChange={handleChange} type="number" min="0" step="0.001" />
             <label className={labelClass}>Net Weight ({weightUnit})<input className={`${fieldClass} bg-slate-50`} value={netWeight.toFixed(3)} readOnly /></label>
-            <FormField
-              label={`${form.metal_type} Rate / ${appliedRateUnit === "carat" ? "Carat" : "Gram"} (₹)`}
-              name="gold_rate_per_gram"
-              form={form}
-              onChange={handleChange}
-              type="number"
-              min="0.01"
-              step="0.01"
-              required
-              placeholder="Enter rate manually"
-            />
+            <label className={labelClass}>
+              {form.metal_type} Rate / {appliedRateUnit === "carat" ? "Carat" : "Gram"} (₹)
+              <input
+                className={`${fieldClass} bg-slate-50`}
+                type="number"
+                value={appliedGoldRate == null ? "" : appliedGoldRate.toFixed(2)}
+                readOnly
+                aria-label={`Calculated ${form.metal_type.toLowerCase()} rate per ${appliedRateUnit}`}
+              />
+            </label>
             <label className={labelClass}>
               Total Value (₹)
-              <input className={`${fieldClass} bg-slate-50`} type="number" value={totalValue.toFixed(2)} readOnly aria-label="Calculated total value from net weight and metal rate" />
-              <span className="mt-1 block text-[11px] font-normal text-slate-400">Net weight × {form.metal_type.toLowerCase()} rate.</span>
+              <input
+                className={fieldClass}
+                type="number"
+                name="total_value"
+                value={form.total_value}
+                onChange={handleChange}
+                min="0.01"
+                step="0.01"
+                required
+                placeholder="Enter total value manually"
+                aria-label="Total value"
+              />
+              <span className="mt-1 block text-[11px] font-normal text-slate-400">Rate is calculated as total value ÷ net weight.</span>
             </label>
             <FormField
               label="Gold Valuation (₹)"
