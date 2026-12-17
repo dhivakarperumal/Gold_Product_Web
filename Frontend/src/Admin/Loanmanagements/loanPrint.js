@@ -41,7 +41,6 @@ const TAMIL_LABELS = {
   "Net weight": "நிகர எடை",
   "Rate snapshot": "பதிவு செய்யப்பட்ட விலை",
   "Rate effective date": "விலை அமலான தேதி",
-  "Pledged metal valuation": "அடகு உலோக மதிப்பு",
   "Pledged gold image": "அடகு நகை படம்",
   "Pledged photo": "அடகு நகை படம்",
   "Principal amount": "கடன் அசல் தொகை",
@@ -50,6 +49,7 @@ const TAMIL_LABELS = {
   "Interest rate": "வட்டி விகிதம்",
   "Calculation start date": "கணக்கீடு தொடங்கும் தேதி",
   "First-month interest": "முதல் மாத வட்டி",
+  "First-month interest status": "முதல் மாத வட்டி நிலை",
   "Day-count convention": "நாள் கணக்கீட்டு முறை",
   "Payment frequency": "செலுத்தும் இடைவெளி",
   "Initial loan term": "ஆரம்ப கடன் காலம்",
@@ -499,7 +499,6 @@ function createDocument(loan, settings) {
             : `<span class="no-photo">${translated("No image attached", "படம் இணைக்கப்படவில்லை")}</span>`}
         </div>
         <aside class="valuation-summary">
-          ${detail("Pledged metal valuation", money(loan.gold_valuation))}
           ${detail("Principal amount", money(loan.principal_amount))}
           ${detail("Maturity date", dateText(loan.maturity_date))}
         </aside>
@@ -523,10 +522,10 @@ function createDocument(loan, settings) {
         ${detail("Calculation start date", dateText(loan.interest_calculation_start_date))}
         ${detail(
           "First-month interest status",
-          firstMonthWaiverEnabled ? "Not collected" : "Collected",
+          firstMonthWaiverEnabled ? "Collected" : "Not collected",
           firstMonthWaiverEnabled
-            ? "முதல் மாத வட்டி வசூலிக்கப்படவில்லை"
-            : "முதல் மாத வட்டி வசூலிக்கப்பட்டது",
+            ? "முதல் மாத வட்டி வசூலிக்கப்பட்டது"
+            : "முதல் மாத வட்டி வசூலிக்கப்படவில்லை",
           firstMonthWaiverEnabled ? "first-month-waived" : "first-month-charged"
         )}
         ${detail("Payment frequency", titleCase(loan.payment_frequency), tamilFrequency(loan.payment_frequency))}
