@@ -12,6 +12,7 @@ const {
   getLoanCustomerDocumentByRef,
   linkExistingLoanCustomer,
   resolveBillingCustomerProfile,
+  listLoanCustomerDocumentNumbers,
   listLoanCustomerDocuments,
   listLoanCustomers,
   updateLoanCustomer,
@@ -62,13 +63,16 @@ test('normalizes and validates KYC document numbers by document type', () => {
   );
 });
 
-test('allows an unchanged KYC document number when its document exists', async () => {
+test('stores a KYC document number even when no files have been uploaded', async () => {
   const originalExecute = pool.execute;
   const queries = [];
   pool.execute = async (sql, values) => {
     queries.push({ sql, values });
+    if (sql.startsWith('INSERT INTO loan_customer_kyc_numbers')) return [{ affectedRows: 1 }, []];
     if (sql.startsWith('UPDATE loan_customer_documents')) return [{ affectedRows: 0 }, []];
-    if (sql.startsWith('SELECT id FROM loan_customer_documents')) return [[{ id: 8 }], []];
+    if (sql.includes('SELECT document_type, document_number')) {
+      return [[{ document_type: 'aadhaar', document_number: '123456789012' }], []];
+    }
     throw new Error(`Unexpected statement: ${sql}`);
   };
 
@@ -77,8 +81,12 @@ test('allows an unchanged KYC document number when its document exists', async (
       await updateLoanCustomerDocumentNumber(25, 'aadhaar', '123456789012', 7),
       true
     );
-    assert.deepEqual(queries[0].values, ['123456789012', 25, 'aadhaar', 7]);
-    assert.deepEqual(queries[1].values, [25, 'aadhaar', 7]);
+    assert.deepEqual(queries[0].values, [25, 7, 'aadhaar', '123456789012']);
+    assert.deepEqual(queries[1].values, ['123456789012', 25, 'aadhaar', 7]);
+    assert.deepEqual(await listLoanCustomerDocumentNumbers(25, 7), [
+      { document_type: 'aadhaar', document_number: '123456789012' }
+    ]);
+    assert.deepEqual(queries[2].values, [25, 7]);
   } finally {
     pool.execute = originalExecute;
   }

@@ -198,6 +198,23 @@ async function initializeLoanCustomerModule() {
       KEY idx_loan_customer_documents_shop (shop_id, customer_id)
     )
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS loan_customer_kyc_numbers (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      customer_id BIGINT UNSIGNED NOT NULL,
+      shop_id INT UNSIGNED NULL,
+      shop_scope_id INT UNSIGNED GENERATED ALWAYS AS (IFNULL(shop_id, 0)) STORED,
+      document_type VARCHAR(40) NOT NULL,
+      document_number VARCHAR(100) NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_loan_customer_kyc_number (customer_id, shop_scope_id, document_type),
+      CONSTRAINT fk_loan_customer_kyc_number_customer
+        FOREIGN KEY (customer_id) REFERENCES loan_customers(id) ON DELETE CASCADE,
+      CONSTRAINT fk_loan_customer_kyc_number_shop
+        FOREIGN KEY (shop_id) REFERENCES gold_shops(id) ON DELETE CASCADE
+    )
+  `);
   const [documentShopColumns] = await pool.query("SHOW COLUMNS FROM loan_customer_documents LIKE 'shop_id'");
   if (!documentShopColumns.length) {
     await pool.query('ALTER TABLE loan_customer_documents ADD COLUMN shop_id INT UNSIGNED NULL AFTER customer_id');
@@ -237,6 +254,13 @@ async function initializeLoanCustomerModule() {
   if (documentNumberColumns.length === 0) {
     await pool.query("ALTER TABLE loan_customer_documents ADD COLUMN document_number VARCHAR(100) NULL AFTER document_side");
   }
+  await pool.query(`
+    INSERT IGNORE INTO loan_customer_kyc_numbers (customer_id, shop_id, document_type, document_number)
+    SELECT customer_id, shop_id, document_type, MAX(document_number)
+    FROM loan_customer_documents
+    WHERE document_number IS NOT NULL AND document_number <> ''
+    GROUP BY customer_id, shop_id, document_type
+  `);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS customer_shops (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -1012,6 +1036,33 @@ async function listLoanCustomerDocuments(customerId, shopId) {
   return rows;
 }
 
+function getLoanCustomerDocumentShopScope(shopId) {
+  if (shopId === undefined || shopId === null) {
+    return { shopId: null, condition: '', values: [] };
+  }
+  const normalizedShopId = Number(shopId);
+  if (Number.isInteger(normalizedShopId) && normalizedShopId > 0) {
+    return {
+      shopId: normalizedShopId,
+      condition: ' AND shop_id = ?',
+      values: [normalizedShopId]
+    };
+  }
+  return { shopId: null, condition: ' AND shop_id IS NULL', values: [] };
+}
+
+async function listLoanCustomerDocumentNumbers(customerId, shopId) {
+  const shopScope = getLoanCustomerDocumentShopScope(shopId);
+  const [rows] = await pool.execute(
+    `SELECT document_type, document_number
+     FROM loan_customer_kyc_numbers
+     WHERE customer_id = ?${shopScope.condition}
+     ORDER BY updated_at DESC, id DESC`,
+    [customerId, ...shopScope.values]
+  );
+  return rows;
+}
+
 async function getLoanCustomerDocumentById(id, shopId) {
   const shopCondition = shopId ? ' AND shop_id = ?' : '';
   const [rows] = await pool.execute(
@@ -1111,23 +1162,20 @@ async function addLoanCustomerDocuments(customerId, documents, shopId) {
 }
 
 async function updateLoanCustomerDocumentNumber(customerId, documentType, documentNumber, shopId) {
-  const shopCondition = shopId ? ' AND shop_id = ?' : '';
-  const values = shopId
-    ? [documentNumber, customerId, documentType, shopId]
-    : [documentNumber, customerId, documentType];
-  const [result] = await pool.execute(
+  const shopScope = getLoanCustomerDocumentShopScope(shopId);
+  await pool.execute(
+    `INSERT INTO loan_customer_kyc_numbers (customer_id, shop_id, document_type, document_number)
+     VALUES (?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE document_number = VALUES(document_number)`,
+    [customerId, shopScope.shopId, documentType, documentNumber]
+  );
+  await pool.execute(
     `UPDATE loan_customer_documents
      SET document_number = ?
-     WHERE customer_id = ? AND document_type = ?${shopCondition}`,
-    values
+     WHERE customer_id = ? AND document_type = ?${shopScope.condition}`,
+    [documentNumber, customerId, documentType, ...shopScope.values]
   );
-  if (result.affectedRows > 0) return true;
-  const [rows] = await pool.execute(
-    `SELECT id FROM loan_customer_documents
-     WHERE customer_id = ? AND document_type = ?${shopCondition} LIMIT 1`,
-    shopId ? [customerId, documentType, shopId] : [customerId, documentType]
-  );
-  return rows.length > 0;
+  return true;
 }
 
 async function deleteLoanCustomerDocument(id, shopId) {
@@ -1151,6 +1199,7 @@ module.exports = {
   findBillingCustomerByMobile,
   initializeLoanCustomerModule,
   linkExistingLoanCustomer,
+  listLoanCustomerDocumentNumbers,
   listLoanCustomerDocuments,
   listLoanCustomers,
   searchExistingLoanCustomers,

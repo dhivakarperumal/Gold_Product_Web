@@ -4,6 +4,7 @@ const {
   getCustomerById,
   getCustomerDocument,
   getCustomerDocuments,
+  getCustomerDocumentNumbers,
   getCustomerPhoto,
   getExistingCustomerMatches,
   postCustomer,
@@ -36,6 +37,7 @@ router.get('/photos/:filename', getCustomerPhoto);
 router.get('/documents/:filename', getCustomerDocument);
 router.get('/matches', getExistingCustomerMatches);
 router.post('/link-existing', postLinkExistingCustomer);
+router.get('/:id/documents/numbers', getCustomerDocumentNumbers);
 router.get('/:id/documents', getCustomerDocuments);
 router.put('/:id/documents/number', putCustomerDocumentNumber);
 router.post('/:id/documents', (req, res, next) => {

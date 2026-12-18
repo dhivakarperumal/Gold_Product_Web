@@ -40,6 +40,38 @@ function parseArray(value) {
   }
 }
 
+function KycDocumentImage({ document }) {
+  const [imageUrl, setImageUrl] = useState("");
+  const [unavailable, setUnavailable] = useState(false);
+
+  useEffect(() => {
+    let requestActive = true;
+    let objectUrl = "";
+    getPrivateFile(document.file_ref, { responseType: "blob" })
+      .then(({ data }) => {
+        if (!requestActive) return;
+        objectUrl = URL.createObjectURL(data);
+        setImageUrl(objectUrl);
+      })
+      .catch((error) => {
+        console.error("Failed to load customer KYC image:", error);
+        if (requestActive) setUnavailable(true);
+      });
+    return () => {
+      requestActive = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [document.file_ref]);
+
+  if (unavailable) {
+    return <div className="flex h-40 items-center justify-center rounded-lg bg-slate-50 text-xs text-slate-500">Image preview unavailable.</div>;
+  }
+  if (!imageUrl) {
+    return <div className="flex h-40 items-center justify-center rounded-lg bg-slate-50 text-xs text-slate-500">Loading image...</div>;
+  }
+  return <img src={imageUrl} alt={`${document.document_side || "front"} side of KYC document`} className="h-40 w-full rounded-lg border border-slate-200 bg-slate-50 object-contain" />;
+}
+
 const CUSTOMER_DETAIL_TABS = [
   { id: "personal", label: "Personal & Contact", Icon: FiUser },
   { id: "guarantor", label: "Guarantor / Surety", Icon: FiShield },
@@ -64,6 +96,7 @@ export default function LoanCustomerDetails() {
   const [customer, setCustomer] = useState(null);
   const [activeTab, setActiveTab] = useState("personal");
   const [documents, setDocuments] = useState([]);
+  const [documentNumbersState, setDocumentNumbersState] = useState(null);
   const [loans, setLoans] = useState([]);
   const [tackOrders, setTackOrders] = useState([]);
   const [billings, setBillings] = useState([]);
@@ -97,6 +130,23 @@ export default function LoanCustomerDetails() {
         if (active) toast.error(error.response?.data?.message || error.message || "Could not load customer details.");
       })
       .finally(() => { if (active) setLoading(false); });
+    api.get(`/loan-customers/${id}/documents/numbers`)
+      .then(({ data }) => {
+        if (!Array.isArray(data)) {
+          throw new Error("The server returned invalid customer KYC document numbers.");
+        }
+        if (active) setDocumentNumbersState({ customerId: String(id), rows: data, error: "" });
+      })
+      .catch((error) => {
+        console.error("Failed to load customer KYC document numbers:", error);
+        if (active) {
+          setDocumentNumbersState({
+            customerId: String(id),
+            rows: [],
+            error: "KYC document numbers could not be loaded."
+          });
+        }
+      });
     Promise.all([
       api.get("/tack-orders", { params: { customer_id: id } }),
       api.get("/billings", { params: { customer_id: id } })
@@ -198,8 +248,33 @@ export default function LoanCustomerDetails() {
   const guarantorPhotoUrl = guarantorPhotoPreview.reference === customer.guarantor_photo_url
     ? guarantorPhotoPreview.url
     : "";
+  const currentDocumentNumbers = documentNumbersState?.customerId === String(id)
+    ? documentNumbersState.rows
+    : [];
+  const loadingDocumentNumbers = documentNumbersState?.customerId !== String(id);
+  const documentNumbersError = documentNumbersState?.customerId === String(id)
+    ? documentNumbersState.error
+    : "";
+  const documentNumbersByType = new Map();
+  documents.forEach((document) => {
+    if (document.document_number && !documentNumbersByType.has(document.document_type)) {
+      documentNumbersByType.set(document.document_type, document.document_number);
+    }
+  });
+  currentDocumentNumbers.forEach((document) => {
+    if (document.document_number && document.document_type) {
+      documentNumbersByType.set(document.document_type, document.document_number);
+    }
+  });
+  const kycDocumentTypes = Array.from(new Set([
+    ...documents.map((document) => document.document_type),
+    ...currentDocumentNumbers.map((document) => document.document_type)
+  ]));
+  const standaloneKycTypes = new Set(currentDocumentNumbers
+    .filter((document) => !documents.some((savedDocument) => savedDocument.document_type === document.document_type))
+    .map((document) => document.document_type));
   const tabCounts = {
-    kyc: documents.length,
+    kyc: documents.length + standaloneKycTypes.size,
     loans: loans.length,
     orders: tackOrders.length,
     billing: billings.length
@@ -370,33 +445,70 @@ export default function LoanCustomerDetails() {
       <section hidden={activeTab !== "kyc"} className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-sm sm:p-6">
         <h2 className="mb-4 flex items-center gap-3 text-base font-extrabold text-[#003B3B]">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-700"><FiFileText /></span>
-          KYC Documents <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-slate-500 ring-1 ring-slate-200">{documents.length}</span>
+          KYC Documents <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-slate-500 ring-1 ring-slate-200">{tabCounts.kyc}</span>
         </h2>
-        {documents.length === 0 ? (
-          <p className="rounded-lg bg-white p-4 text-sm text-slate-500">No KYC documents uploaded.</p>
+        {documentNumbersError && (
+          <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{documentNumbersError}</p>
+        )}
+        {loadingDocumentNumbers ? (
+          <p className="rounded-lg bg-white p-4 text-sm text-slate-500">Loading KYC details...</p>
+        ) : kycDocumentTypes.length === 0 ? (
+          <p className="rounded-lg bg-white p-4 text-sm text-slate-500">No KYC document details saved.</p>
         ) : (
-          <div className="grid gap-3 md:grid-cols-2">
-            {documents.map((document) => (
-              <article key={document.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-emerald-200 hover:shadow-md">
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-slate-800">
-                    {DOCUMENT_TYPE_LABELS[document.document_type] || document.document_type} · {document.document_side || "front"}
-                  </p>
-                  <p className="mt-1 truncate text-xs text-slate-500">{document.original_name}</p>
-                  {document.document_number && (
-                    <p className="mt-1 text-xs text-slate-500">Document No: {maskDocumentNumber(document.document_number)}</p>
+          <div className="space-y-4">
+            {kycDocumentTypes.map((documentType) => {
+              const typeDocuments = documents.filter((document) => document.document_type === documentType);
+              const documentNumber = documentNumbersByType.get(documentType);
+              return (
+                <article key={documentType} className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-slate-800">
+                        {DOCUMENT_TYPE_LABELS[documentType] || documentType}
+                      </h3>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {documentNumber
+                          ? `Document No: ${maskDocumentNumber(documentNumber)}`
+                          : "No document number saved."}
+                      </p>
+                    </div>
+                    {typeDocuments.length === 0 && (
+                      <p className="text-xs text-slate-500">No document image uploaded.</p>
+                    )}
+                  </div>
+                  {typeDocuments.length > 0 && (
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      {typeDocuments.map((document) => (
+                        <div key={document.id} className="min-w-0 rounded-lg border border-slate-200 p-3">
+                          <div className="mb-2 flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold uppercase text-slate-600">{document.document_side || "front"} side</p>
+                            <p className="text-[11px] text-slate-500">{document.mime_type?.startsWith("image/") ? "Image" : "File"}</p>
+                          </div>
+                          {document.mime_type?.startsWith("image/") ? (
+                            activeTab === "kyc"
+                              ? <KycDocumentImage document={document} />
+                              : <div className="h-40 rounded-lg bg-slate-50" />
+                          ) : (
+                            <div className="flex h-40 items-center justify-center rounded-lg bg-slate-50 text-slate-500">
+                              <FiFileText size={28} />
+                            </div>
+                          )}
+                          <p className="mt-2 truncate text-xs text-slate-500">{document.original_name}</p>
+                          <button
+                            type="button"
+                            onClick={() => openDocument(document)}
+                            disabled={openingDocument === String(document.id)}
+                            className="mt-2 inline-flex min-h-9 items-center gap-2 rounded-lg border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs font-bold text-[#008577] transition hover:bg-emerald-100 disabled:opacity-50"
+                          >
+                            <FiDownload /> {openingDocument === String(document.id) ? "Opening..." : "Open file"}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
                   )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => openDocument(document)}
-                  disabled={openingDocument === String(document.id)}
-                  className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-emerald-100 bg-emerald-50 px-3 py-2 text-xs font-bold text-[#008577] transition hover:bg-emerald-100 disabled:opacity-50"
-                >
-                  <FiDownload /> {openingDocument === String(document.id) ? "Opening..." : "Open"}
-                </button>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         )}
       </section>

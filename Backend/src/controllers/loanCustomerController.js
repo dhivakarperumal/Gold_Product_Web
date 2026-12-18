@@ -8,6 +8,7 @@ const {
   getLoanCustomerDocumentByRef,
   getLoanCustomerById,
   linkExistingLoanCustomer,
+  listLoanCustomerDocumentNumbers,
   listLoanCustomerDocuments,
   listLoanCustomers,
   searchExistingLoanCustomers,
@@ -301,6 +302,21 @@ async function getCustomerDocuments(req, res, next) {
   }
 }
 
+async function getCustomerDocumentNumbers(req, res, next) {
+  if (!validId(req.params.id)) return res.status(400).json({ message: 'Customer ID is invalid' });
+  try {
+    if (!await getLoanCustomerById(req.params.id, getCustomerOwnerUserId(req))) {
+      return res.status(404).json({ message: 'Customer not found' });
+    }
+    return res.json(await listLoanCustomerDocumentNumbers(
+      req.params.id,
+      getCustomerOwnerShopId(req)
+    ));
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function putCustomerDocumentNumber(req, res, next) {
   if (!validId(req.params.id)) return res.status(400).json({ message: 'Customer ID is invalid' });
   const documentType = String(req.body?.document_type || '').trim();
@@ -313,15 +329,12 @@ async function putCustomerDocumentNumber(req, res, next) {
     if (!await getLoanCustomerById(req.params.id, getCustomerOwnerUserId(req))) {
       return res.status(404).json({ message: 'Customer not found' });
     }
-    const updated = await updateLoanCustomerDocumentNumber(
+    await updateLoanCustomerDocumentNumber(
       req.params.id,
       documentType,
       documentNumber,
       getCustomerOwnerShopId(req)
     );
-    if (!updated) {
-      return res.status(404).json({ message: 'Upload a document of this type before saving its number' });
-    }
     return res.json(await listLoanCustomerDocuments(
       req.params.id,
       getCustomerOwnerShopId(req)
@@ -530,6 +543,7 @@ module.exports = {
   getCustomerById,
   getCustomerDocument,
   getCustomerDocuments,
+  getCustomerDocumentNumbers,
   putCustomerDocumentNumber,
   getCustomerPhoto,
   getCustomers,

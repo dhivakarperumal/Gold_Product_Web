@@ -265,6 +265,7 @@ export default function LoanCustomerManagement() {
   const [documents, setDocuments] = useState([]);
   const [pendingDocuments, setPendingDocuments] = useState([]);
   const [documentNumbers, setDocumentNumbers] = useState({});
+  const autoVerifiedKycStatus = useRef({ active: false, previousStatus: "Pending" });
   const pendingPreviewUrls = useRef(new Set());
   const handledEditCustomerId = useRef(null);
   const editCustomerRequestId = useRef(0);
@@ -366,6 +367,7 @@ export default function LoanCustomerManagement() {
 
   const openAddCustomer = () => {
     editCustomerRequestId.current += 1;
+    autoVerifiedKycStatus.current = { active: false, previousStatus: "Pending" };
     setLoadingDocuments(false);
     setEditingCustomer(null);
     setForm(EMPTY_CUSTOMER);
@@ -379,6 +381,7 @@ export default function LoanCustomerManagement() {
   const openEditCustomer = async (customer) => {
     const requestId = editCustomerRequestId.current + 1;
     editCustomerRequestId.current = requestId;
+    autoVerifiedKycStatus.current = { active: false, previousStatus: "Pending" };
     setEditingCustomer(customer);
     setDocuments([]);
     setPendingDocuments([]);
@@ -393,9 +396,10 @@ export default function LoanCustomerManagement() {
     });
     setIsFormOpen(true);
     try {
-      const [customerResult, documentsResult] = await Promise.allSettled([
+      const [customerResult, documentsResult, documentNumbersResult] = await Promise.allSettled([
         api.get(`/loan-customers/${customer.id}`),
-        api.get(`/loan-customers/${customer.id}/documents`)
+        api.get(`/loan-customers/${customer.id}/documents`),
+        api.get(`/loan-customers/${customer.id}/documents/numbers`)
       ]);
       if (customerResult.status === "rejected") throw customerResult.reason;
       const currentCustomer = customerResult.value.data;
@@ -425,12 +429,31 @@ export default function LoanCustomerManagement() {
         return;
       }
       setDocuments(loadedDocuments);
-      setDocumentNumbers(loadedDocuments.reduce((numbers, document) => {
+      const savedNumbers = loadedDocuments.reduce((numbers, document) => {
         if (document.document_number && !numbers[document.document_type]) {
           numbers[document.document_type] = document.document_number;
         }
         return numbers;
-      }, {}));
+      }, {});
+      const loadedDocumentNumbers = documentNumbersResult.status === "fulfilled"
+        && Array.isArray(documentNumbersResult.value.data)
+        ? documentNumbersResult.value.data
+        : null;
+      if (!loadedDocumentNumbers) {
+        const error = documentNumbersResult.status === "rejected"
+          ? documentNumbersResult.reason
+          : new Error("The server returned invalid customer KYC numbers.");
+        console.error("Failed to load customer KYC document numbers:", error);
+        toast.error(error.response?.data?.message || error.message || "Could not load KYC document numbers.");
+      } else {
+        loadedDocumentNumbers.forEach((document) => {
+          if (document.document_number && document.document_type) {
+            savedNumbers[document.document_type] = document.document_number;
+          }
+        });
+      }
+      setDocumentType(loadedDocuments[0]?.document_type || Object.keys(savedNumbers)[0] || "");
+      setDocumentNumbers(savedNumbers);
     } catch (error) {
       if (requestId !== editCustomerRequestId.current) return;
       console.error("Failed to load customer details:", error);
@@ -469,9 +492,38 @@ export default function LoanCustomerManagement() {
     setForm((current) => ({ ...current, [name]: value }));
   };
 
+  const updateAutoKycStatus = (type, value) => {
+    const { error } = normalizeKycDocumentNumber(type, value || "");
+    if (!error) {
+      if (!autoVerifiedKycStatus.current.active && form.kyc_status !== "Verified") {
+        autoVerifiedKycStatus.current = {
+          active: true,
+          previousStatus: form.kyc_status || "Pending"
+        };
+      }
+      setForm((current) => ({ ...current, kyc_status: "Verified" }));
+    } else if (autoVerifiedKycStatus.current.active) {
+      const { previousStatus } = autoVerifiedKycStatus.current;
+      autoVerifiedKycStatus.current = { active: false, previousStatus: "Pending" };
+      setForm((current) => ({ ...current, kyc_status: previousStatus }));
+    }
+  };
+
+  const handleDocumentTypeChange = (event) => {
+    const type = event.target.value;
+    setDocumentType(type);
+    updateAutoKycStatus(type, documentNumbers[type]);
+  };
+
   const handleDocumentNumberChange = (event) => {
     const { value } = event.target;
     setDocumentNumbers((current) => ({ ...current, [documentType]: value }));
+    updateAutoKycStatus(documentType, value);
+  };
+
+  const handleKycStatusChange = (event) => {
+    autoVerifiedKycStatus.current = { active: false, previousStatus: "Pending" };
+    handleChange(event);
   };
 
   const handlePhotoUpload = async (event) => {
@@ -619,9 +671,13 @@ export default function LoanCustomerManagement() {
 
   const handleSave = async (event) => {
     event.preventDefault();
+    const enteredDocumentNumber = documentNumbers[documentType];
     const documentTypes = Array.from(new Set([
       ...documents.map((document) => document.document_type),
-      ...pendingDocuments.map((document) => document.document_type)
+      ...pendingDocuments.map((document) => document.document_type),
+      ...(documentType && typeof enteredDocumentNumber === "string" && enteredDocumentNumber.trim()
+        ? [documentType]
+        : [])
     ]));
     const normalizedDocumentNumbers = {};
     for (const type of documentTypes) {
@@ -650,10 +706,13 @@ export default function LoanCustomerManagement() {
     let customerPersisted = false;
     const payload = {
       ...form,
-      full_name: form.full_name.trim(),
-      mobile: form.mobile.trim(),
-      alternate_mobile: form.alternate_mobile.trim(),
-      photo_url: form.photo_url.trim()
+      kyc_status: autoVerifiedKycStatus.current.active
+        ? autoVerifiedKycStatus.current.previousStatus
+        : form.kyc_status,
+      full_name: String(form.full_name ?? "").trim(),
+      mobile: String(form.mobile ?? "").trim(),
+      alternate_mobile: String(form.alternate_mobile ?? "").trim(),
+      photo_url: String(form.photo_url ?? "").trim()
     };
     try {
       let savedCustomer;
@@ -690,9 +749,18 @@ export default function LoanCustomerManagement() {
         });
         setDocuments(response.data);
       }
+      if (autoVerifiedKycStatus.current.active) {
+        const response = await api.patch(`/loan-customers/${savedCustomer.id}/verify-kyc`);
+        savedCustomer = { ...savedCustomer, ...response.data };
+        setEditingCustomer(savedCustomer);
+        setForm((current) => ({ ...current, kyc_status: savedCustomer.kyc_status }));
+        autoVerifiedKycStatus.current = { active: false, previousStatus: "Pending" };
+      }
       toast.success(savedCustomer.linked_existing
         ? "Existing customer linked to your shop."
-        : pendingDocuments.length ? "Customer and KYC documents saved." : "Customer saved.");
+        : pendingDocuments.length
+          ? "Customer and KYC documents saved."
+          : documentTypes.length ? "Customer and KYC details saved." : "Customer saved.");
       pendingDocuments.forEach(({ previewUrl }) => {
         URL.revokeObjectURL(previewUrl);
         pendingPreviewUrls.current.delete(previewUrl);
@@ -706,7 +774,7 @@ export default function LoanCustomerManagement() {
       console.error("Failed to save loan customer:", error);
       const message = error.response?.data?.message || error.message;
       const errorMessage = customerPersisted
-        ? `Customer saved, but KYC documents could not be saved${message ? `: ${message}` : ". Try saving again to retry."}`
+        ? `Customer saved, but KYC details could not be saved${message ? `: ${message}` : ". Try saving again to retry."}`
         : message || "Could not save customer.";
       reportSaveError(errorMessage);
     } finally {
@@ -1110,7 +1178,7 @@ export default function LoanCustomerManagement() {
                   <>
                       <div className="space-y-2">
                         <label className={labelClass} htmlFor="kyc-document-type">1. Select document type</label>
-                        <CustomSelect id="kyc-document-type" className={`${inputClass} mt-0`} value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
+                        <CustomSelect id="kyc-document-type" className={`${inputClass} mt-0`} value={documentType} onChange={handleDocumentTypeChange}>
                           {DOCUMENT_TYPES.map((document) => (
                             <option key={document.value} value={document.value}>{document.label}</option>
                           ))}
@@ -1229,7 +1297,7 @@ export default function LoanCustomerManagement() {
                   <label className={`${labelClass} sm:col-span-2`}>Internal Notes
                     <textarea className={`${inputClass} min-h-24`} name="notes" value={form.notes || ""} onChange={handleChange} rows="3" placeholder="Add any internal remarks" />
                   </label>
-                  <CustomerSelect label="KYC Status" name="kyc_status" value={form.kyc_status} onChange={handleChange} options={["Pending", "Verified", "Rejected"]} />
+                  <CustomerSelect label="KYC Status" name="kyc_status" value={form.kyc_status} onChange={handleKycStatusChange} options={["Pending", "Verified", "Rejected"]} />
                 </section>
                 </div>
               </div>
