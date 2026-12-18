@@ -10,6 +10,7 @@ const {
   postLinkExistingCustomer,
   postCustomerDocuments,
   postCustomerPhoto,
+  putCustomerDocumentNumber,
   putCustomer,
   verifyCustomerKyc,
   removeCustomerDocument,
@@ -36,6 +37,7 @@ router.get('/documents/:filename', getCustomerDocument);
 router.get('/matches', getExistingCustomerMatches);
 router.post('/link-existing', postLinkExistingCustomer);
 router.get('/:id/documents', getCustomerDocuments);
+router.put('/:id/documents/number', putCustomerDocumentNumber);
 router.post('/:id/documents', (req, res, next) => {
   uploadLoanCustomerDocuments.array('documents', 10)(req, res, (error) => {
     if (!error) return next();

@@ -11,8 +11,10 @@ const {
   listLoanCustomerDocuments,
   listLoanCustomers,
   searchExistingLoanCustomers,
+  updateLoanCustomerDocumentNumber,
   updateLoanCustomer
 } = require('../modules/loanCustomerModule');
+const { normalizeLoanCustomerDocumentNumber } = require('../utils/loanCustomerDocumentNumber');
 const { parseDateRange } = require('../utils/dateRange');
 const {
   getLoanCustomerDocumentPath,
@@ -299,6 +301,36 @@ async function getCustomerDocuments(req, res, next) {
   }
 }
 
+async function putCustomerDocumentNumber(req, res, next) {
+  if (!validId(req.params.id)) return res.status(400).json({ message: 'Customer ID is invalid' });
+  const documentType = String(req.body?.document_type || '').trim();
+  const { documentNumber, error } = normalizeLoanCustomerDocumentNumber(
+    documentType,
+    req.body?.document_number
+  );
+  if (error) return res.status(400).json({ message: error });
+  try {
+    if (!await getLoanCustomerById(req.params.id, getCustomerOwnerUserId(req))) {
+      return res.status(404).json({ message: 'Customer not found' });
+    }
+    const updated = await updateLoanCustomerDocumentNumber(
+      req.params.id,
+      documentType,
+      documentNumber,
+      getCustomerOwnerShopId(req)
+    );
+    if (!updated) {
+      return res.status(404).json({ message: 'Upload a document of this type before saving its number' });
+    }
+    return res.json(await listLoanCustomerDocuments(
+      req.params.id,
+      getCustomerOwnerShopId(req)
+    ));
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function postCustomerDocuments(req, res, next) {
   const files = req.files || [];
   const cleanup = () => Promise.all(files.map((file) => fs.promises.unlink(file.path).catch((error) => {
@@ -319,6 +351,14 @@ async function postCustomerDocuments(req, res, next) {
     await cleanup();
     return res.status(400).json({ message: 'Select the front or back side of the document' });
   }
+  const { documentNumber, error } = normalizeLoanCustomerDocumentNumber(
+    documentType,
+    req.body.document_number
+  );
+  if (error) {
+    await cleanup();
+    return res.status(400).json({ message: error });
+  }
   if (files.length === 0) return res.status(400).json({ message: 'Choose at least one document file' });
 
   try {
@@ -335,6 +375,7 @@ async function postCustomerDocuments(req, res, next) {
     const documents = files.map((file) => ({
       document_type: documentType,
       document_side: documentSide,
+      document_number: documentNumber,
       file_ref: `/api/loan-customers/documents/${file.filename}`,
       original_name: file.originalname.slice(0, 255),
       mime_type: file.mimetype,
@@ -489,6 +530,7 @@ module.exports = {
   getCustomerById,
   getCustomerDocument,
   getCustomerDocuments,
+  putCustomerDocumentNumber,
   getCustomerPhoto,
   getCustomers,
   duplicateCustomerAccountMessage,

@@ -24,6 +24,11 @@ function formatDate(value, includeTime = false) {
     : date.toLocaleString("en-IN", includeTime ? undefined : { dateStyle: "medium" });
 }
 
+function maskDocumentNumber(value) {
+  const documentNumber = String(value || "").replace(/\s/g, "");
+  return documentNumber ? `•••• ${documentNumber.slice(-4)}` : "";
+}
+
 function parseArray(value) {
   if (Array.isArray(value)) return value;
   if (typeof value !== "string") return [];
@@ -378,6 +383,9 @@ export default function LoanCustomerDetails() {
                     {DOCUMENT_TYPE_LABELS[document.document_type] || document.document_type} · {document.document_side || "front"}
                   </p>
                   <p className="mt-1 truncate text-xs text-slate-500">{document.original_name}</p>
+                  {document.document_number && (
+                    <p className="mt-1 text-xs text-slate-500">Document No: {maskDocumentNumber(document.document_number)}</p>
+                  )}
                 </div>
                 <button
                   type="button"

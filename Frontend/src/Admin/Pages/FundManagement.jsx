@@ -13,7 +13,13 @@ const TRANSACTION_TYPES = [
   ["DEBIT", "Debit"]
 ];
 const PAYMENT_METHODS = ["Cash", "UPI", "Card", "Bank Transfer", "Cheque", "Other"];
-const today = () => new Date().toLocaleDateString("en-CA");
+const today = () => {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
 const emptyEntry = () => ({
   transaction_type: "FUND_ADDED",
   transaction_date: `${today()}T12:00`,
@@ -95,6 +101,8 @@ function FundManagement() {
       await api.post("/funds/transactions", {
         ...entry,
         amount: Number(entry.amount),
+        description: entry.description.trim()
+          || `${typeLabel(entry.transaction_type)} via ${entry.payment_method}`,
         idempotency_key: crypto.randomUUID()
       });
       toast.success("Fund entry recorded.");
@@ -340,7 +348,7 @@ function FundManagement() {
                 </CustomSelect>
               </label>
               <label className="text-xs font-bold text-slate-600 sm:col-span-2">
-                Description <span className="font-medium text-slate-400">(optional)</span>
+                Description <span className="font-medium text-slate-400">(optional; generated if blank)</span>
                 <textarea maxLength={2000} rows="3" value={entry.description} onChange={(event) => setEntry({ ...entry, description: event.target.value })} placeholder="Enter a description for this fund transaction" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-normal" />
               </label>
               <label className="text-xs font-bold text-slate-600 sm:col-span-2">

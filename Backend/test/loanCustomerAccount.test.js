@@ -14,13 +14,75 @@ const {
   resolveBillingCustomerProfile,
   listLoanCustomerDocuments,
   listLoanCustomers,
-  updateLoanCustomer
+  updateLoanCustomer,
+  updateLoanCustomerDocumentNumber
 } = require('../src/modules/loanCustomerModule');
 const {
   duplicateCustomerAccountMessage,
   normalizeCustomer,
   normalizeCustomerUsername
 } = require('../src/controllers/loanCustomerController');
+const {
+  normalizeLoanCustomerDocumentNumber
+} = require('../src/utils/loanCustomerDocumentNumber');
+
+test('normalizes and validates KYC document numbers by document type', () => {
+  assert.deepEqual(normalizeLoanCustomerDocumentNumber('aadhaar', ' 1234-5678-9012 '), {
+    documentNumber: '123456789012'
+  });
+  assert.deepEqual(normalizeLoanCustomerDocumentNumber('pan', 'abcde1234f'), {
+    documentNumber: 'ABCDE1234F'
+  });
+  assert.deepEqual(normalizeLoanCustomerDocumentNumber('passport', 'a1234567'), {
+    documentNumber: 'A1234567'
+  });
+  assert.deepEqual(normalizeLoanCustomerDocumentNumber('voter_id', 'abc1234567'), {
+    documentNumber: 'ABC1234567'
+  });
+  assert.deepEqual(normalizeLoanCustomerDocumentNumber('driving_license', 'TN-0123456789'), {
+    documentNumber: 'TN-0123456789'
+  });
+  assert.deepEqual(normalizeLoanCustomerDocumentNumber('ration_card', 'TN/123456'), {
+    documentNumber: 'TN/123456'
+  });
+  assert.deepEqual(normalizeLoanCustomerDocumentNumber('other', 'ID 12345'), {
+    documentNumber: 'ID 12345'
+  });
+  assert.equal(
+    normalizeLoanCustomerDocumentNumber('aadhaar', '12345678901').error,
+    'Enter a valid Aadhaar Card number (12 digits)'
+  );
+  assert.equal(
+    normalizeLoanCustomerDocumentNumber('pan', 'ABCDE12345').error,
+    'Enter a valid PAN Card number (ABCDE1234F)'
+  );
+  assert.equal(
+    normalizeLoanCustomerDocumentNumber('unsupported', 'ABC123').error,
+    'Select a supported KYC document type'
+  );
+});
+
+test('allows an unchanged KYC document number when its document exists', async () => {
+  const originalExecute = pool.execute;
+  const queries = [];
+  pool.execute = async (sql, values) => {
+    queries.push({ sql, values });
+    if (sql.startsWith('UPDATE loan_customer_documents')) return [{ affectedRows: 0 }, []];
+    if (sql.startsWith('SELECT id FROM loan_customer_documents')) return [[{ id: 8 }], []];
+    throw new Error(`Unexpected statement: ${sql}`);
+  };
+
+  try {
+    assert.equal(
+      await updateLoanCustomerDocumentNumber(25, 'aadhaar', '123456789012', 7),
+      true
+    );
+    assert.deepEqual(queries[0].values, ['123456789012', 25, 'aadhaar', 7]);
+    assert.deepEqual(queries[1].values, [25, 'aadhaar', 7]);
+  } finally {
+    pool.execute = originalExecute;
+  }
+});
 
 function handleCodeGenerationQuery(sql, values, ownerUserId, sequences) {
   const sequenceKey = `${ownerUserId}:${values[1]}`;

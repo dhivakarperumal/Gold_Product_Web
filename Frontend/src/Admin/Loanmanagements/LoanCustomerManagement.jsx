@@ -22,8 +22,10 @@ import {
 import { toast } from "react-hot-toast";
 import api, { getPrivateFile } from "../../api";
 import DateRangeFilter from "../Components/DateRangeFilter";
+import { normalizeKycDocumentNumber } from "./kycDocumentNumber";
 
 const EMPTY_CUSTOMER = {
+  customer_type: "Individual",
   full_name: "",
   mobile: "",
   alternate_mobile: "",
@@ -96,6 +98,15 @@ const DOCUMENT_TYPES = [
   { label: "Ration Card", value: "ration_card" },
   { label: "Other Government-Issued ID", value: "other" }
 ];
+const DOCUMENT_NUMBER_PLACEHOLDERS = {
+  aadhaar: "12-digit Aadhaar number",
+  pan: "ABCDE1234F",
+  voter_id: "ABC1234567",
+  driving_license: "TN-0123456789",
+  passport: "A1234567",
+  ration_card: "TN/123456",
+  other: "Enter the number printed on the ID"
+};
 const DOCUMENT_TYPE_LABELS = new Map([
   ...DOCUMENT_TYPES.map(({ label, value }) => [value, label]),
   ...["Aadhaar", "PAN", "Voter ID", "Driving Licence", "Passport", "Other"].map((type) => [type, type])
@@ -253,8 +264,10 @@ export default function LoanCustomerManagement() {
   const [customerPhotoPreviews, setCustomerPhotoPreviews] = useState({});
   const [documents, setDocuments] = useState([]);
   const [pendingDocuments, setPendingDocuments] = useState([]);
+  const [documentNumbers, setDocumentNumbers] = useState({});
   const pendingPreviewUrls = useRef(new Set());
   const handledEditCustomerId = useRef(null);
+  const editCustomerRequestId = useRef(0);
   const [documentType, setDocumentType] = useState("");
   const [nextPendingDocumentId, setNextPendingDocumentId] = useState(0);
   const [loadingDocuments, setLoadingDocuments] = useState(false);
@@ -352,18 +365,24 @@ export default function LoanCustomerManagement() {
   }, [customers, search, kycFilter]);
 
   const openAddCustomer = () => {
+    editCustomerRequestId.current += 1;
+    setLoadingDocuments(false);
     setEditingCustomer(null);
     setForm(EMPTY_CUSTOMER);
     setDocuments([]);
     setPendingDocuments([]);
+    setDocumentNumbers({});
     setDocumentType("");
     setIsFormOpen(true);
   };
 
   const openEditCustomer = async (customer) => {
+    const requestId = editCustomerRequestId.current + 1;
+    editCustomerRequestId.current = requestId;
     setEditingCustomer(customer);
     setDocuments([]);
     setPendingDocuments([]);
+    setDocumentNumbers({});
     setDocumentType("");
     setLoadingDocuments(true);
     setForm({
@@ -374,13 +393,50 @@ export default function LoanCustomerManagement() {
     });
     setIsFormOpen(true);
     try {
-      const response = await api.get(`/loan-customers/${customer.id}/documents`);
-      setDocuments(response.data);
+      const [customerResult, documentsResult] = await Promise.allSettled([
+        api.get(`/loan-customers/${customer.id}`),
+        api.get(`/loan-customers/${customer.id}/documents`)
+      ]);
+      if (customerResult.status === "rejected") throw customerResult.reason;
+      const currentCustomer = customerResult.value.data;
+      if (!currentCustomer || typeof currentCustomer !== "object" || Array.isArray(currentCustomer)) {
+        throw new Error("The server returned invalid customer details.");
+      }
+      if (requestId !== editCustomerRequestId.current) return;
+      setEditingCustomer(currentCustomer);
+      setForm({
+        ...EMPTY_CUSTOMER,
+        ...currentCustomer,
+        date_of_birth: currentCustomer.date_of_birth ? String(currentCustomer.date_of_birth).slice(0, 10) : "",
+        photo_url: currentCustomer.photo_url || ""
+      });
+      const loadedDocuments = documentsResult.status === "fulfilled"
+        && Array.isArray(documentsResult.value.data)
+        ? documentsResult.value.data
+        : null;
+      if (!loadedDocuments) {
+        const error = documentsResult.status === "rejected"
+          ? documentsResult.reason
+          : new Error("The server returned invalid customer documents.");
+        console.error("Failed to load customer KYC documents:", error);
+        toast.error(error.response?.data?.message || error.message || "Could not load KYC documents.");
+        setDocuments([]);
+        setDocumentNumbers({});
+        return;
+      }
+      setDocuments(loadedDocuments);
+      setDocumentNumbers(loadedDocuments.reduce((numbers, document) => {
+        if (document.document_number && !numbers[document.document_type]) {
+          numbers[document.document_type] = document.document_number;
+        }
+        return numbers;
+      }, {}));
     } catch (error) {
-      console.error("Failed to load customer documents:", error);
-      toast.error(error.response?.data?.message || "Could not load KYC documents.");
+      if (requestId !== editCustomerRequestId.current) return;
+      console.error("Failed to load customer details:", error);
+      toast.error(error.response?.data?.message || error.message || "Could not load customer details.");
     } finally {
-      setLoadingDocuments(false);
+      if (requestId === editCustomerRequestId.current) setLoadingDocuments(false);
     }
   };
 
@@ -396,8 +452,11 @@ export default function LoanCustomerManagement() {
 
   const closeForm = () => {
     if (saving || uploadingPhoto) return;
+    editCustomerRequestId.current += 1;
     setIsFormOpen(false);
     setEditingCustomer(null);
+    setLoadingDocuments(false);
+    setDocumentNumbers({});
     pendingDocuments.forEach(({ previewUrl }) => {
       URL.revokeObjectURL(previewUrl);
       pendingPreviewUrls.current.delete(previewUrl);
@@ -408,6 +467,11 @@ export default function LoanCustomerManagement() {
   const handleChange = (event) => {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
+  };
+
+  const handleDocumentNumberChange = (event) => {
+    const { value } = event.target;
+    setDocumentNumbers((current) => ({ ...current, [documentType]: value }));
   };
 
   const handlePhotoUpload = async (event) => {
@@ -446,6 +510,14 @@ export default function LoanCustomerManagement() {
     if (!file) return;
     if (!documentType) {
       toast.error("Select a document type before uploading files.");
+      return;
+    }
+    const { error: documentNumberError } = normalizeKycDocumentNumber(
+      documentType,
+      documentNumbers[documentType] || ""
+    );
+    if (documentNumberError) {
+      toast.error(documentNumberError);
       return;
     }
     const validTypes = ["application/pdf", "image/png", "image/jpeg"];
@@ -547,6 +619,20 @@ export default function LoanCustomerManagement() {
 
   const handleSave = async (event) => {
     event.preventDefault();
+    const documentTypes = Array.from(new Set([
+      ...documents.map((document) => document.document_type),
+      ...pendingDocuments.map((document) => document.document_type)
+    ]));
+    const normalizedDocumentNumbers = {};
+    for (const type of documentTypes) {
+      const { documentNumber, error } = normalizeKycDocumentNumber(type, documentNumbers[type] || "");
+      if (error) {
+        reportSaveError(error);
+        setDocumentType(type);
+        return;
+      }
+      normalizedDocumentNumbers[type] = documentNumber;
+    }
     const stagedTypes = new Set(pendingDocuments.map((document) => document.document_type));
     for (const type of stagedTypes) {
       const savedSides = new Set(documents
@@ -584,6 +670,7 @@ export default function LoanCustomerManagement() {
         const data = new FormData();
         data.append("document_type", document.document_type);
         data.append("document_side", document.document_side);
+        data.append("document_number", normalizedDocumentNumbers[document.document_type]);
         data.append("documents", document.file);
         const response = await api.post(`/loan-customers/${savedCustomer.id}/documents`, data);
         setDocuments(response.data);
@@ -596,6 +683,13 @@ export default function LoanCustomerManagement() {
           return current.filter(({ id }) => id !== document.id);
         });
       }
+      for (const type of documentTypes) {
+        const response = await api.put(`/loan-customers/${savedCustomer.id}/documents/number`, {
+          document_type: type,
+          document_number: normalizedDocumentNumbers[type]
+        });
+        setDocuments(response.data);
+      }
       toast.success(savedCustomer.linked_existing
         ? "Existing customer linked to your shop."
         : pendingDocuments.length ? "Customer and KYC documents saved." : "Customer saved.");
@@ -604,6 +698,7 @@ export default function LoanCustomerManagement() {
         pendingPreviewUrls.current.delete(previewUrl);
       });
       setPendingDocuments([]);
+      setDocumentNumbers({});
       await loadCustomers();
       setEditingCustomer(null);
       setIsFormOpen(false);
@@ -611,7 +706,7 @@ export default function LoanCustomerManagement() {
       console.error("Failed to save loan customer:", error);
       const message = error.response?.data?.message || error.message;
       const errorMessage = customerPersisted
-        ? `Customer saved, but a KYC document could not be uploaded${message ? `: ${message}` : ". Try saving again to retry."}`
+        ? `Customer saved, but KYC documents could not be saved${message ? `: ${message}` : ". Try saving again to retry."}`
         : message || "Could not save customer.";
       reportSaveError(errorMessage);
     } finally {
@@ -653,6 +748,14 @@ export default function LoanCustomerManagement() {
   const addedTodayCount = customers.filter((customer) =>
     customer.created_at && new Date(customer.created_at).toDateString() === todayKey
   ).length;
+  const selectedDocumentNumber = documentNumbers[documentType] || "";
+  const selectedDocumentHasFiles = documentType && (
+    documents.some((document) => document.document_type === documentType)
+    || pendingDocuments.some((document) => document.document_type === documentType)
+  );
+  const selectedDocumentNumberError = documentType
+    ? normalizeKycDocumentNumber(documentType, selectedDocumentNumber).error
+    : "";
 
   return (
     <main className="min-h-screen space-y-5 text-slate-800">
@@ -917,6 +1020,7 @@ export default function LoanCustomerManagement() {
                     <p className="mt-1 text-xs text-slate-500">Basic identity and account information.</p>
                   </div>
                   <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    <CustomerSelect label="Customer Type" name="customer_type" value={form.customer_type} onChange={handleChange} options={["Individual", "Business"]} required />
                     <CustomerField label="Full Name" name="full_name" value={form.full_name} onChange={handleChange} required placeholder="Enter full name" />
                     <CustomerField label="Mobile" name="mobile" value={form.mobile} onChange={handleChange} required placeholder="Enter phone number" />
                     <CustomerField label="Alternate Mobile" name="alternate_mobile" value={form.alternate_mobile} onChange={handleChange} placeholder="Enter alternate phone number" />
@@ -1001,7 +1105,7 @@ export default function LoanCustomerManagement() {
                 <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
                   <div>
                     <h3 className="text-sm font-bold text-[#003B3B]">KYC Documents</h3>
-                    <p className="mt-1 text-xs text-slate-500">Select a document type, then upload both front and back as PDF, PNG, or JPG (up to 10 MB each).</p>
+                    <p className="mt-1 text-xs text-slate-500">Select a document type and enter its document number, then upload the front and back as PDF, PNG, or JPG (up to 10 MB each).</p>
                   </div>
                   <>
                       <div className="space-y-2">
@@ -1011,7 +1115,28 @@ export default function LoanCustomerManagement() {
                             <option key={document.value} value={document.value}>{document.label}</option>
                           ))}
                         </CustomSelect>
-                        <p className={labelClass}>2. Upload front and back separately</p>
+                        {documentType && (
+                          <label className={labelClass} htmlFor="kyc-document-number">
+                            2. Document Number — {DOCUMENT_TYPE_LABELS.get(documentType)}
+                            {selectedDocumentHasFiles && <span className="ml-1 text-red-500">*</span>}
+                            <input
+                              id="kyc-document-number"
+                              className={inputClass}
+                              type="text"
+                              autoCapitalize="characters"
+                              inputMode={documentType === "aadhaar" ? "numeric" : "text"}
+                              maxLength={100}
+                              value={selectedDocumentNumber}
+                              onChange={handleDocumentNumberChange}
+                              placeholder={DOCUMENT_NUMBER_PLACEHOLDERS[documentType]}
+                              aria-invalid={Boolean(selectedDocumentNumberError && (selectedDocumentNumber || selectedDocumentHasFiles))}
+                            />
+                            {selectedDocumentNumberError && (selectedDocumentNumber || selectedDocumentHasFiles) && (
+                              <span className="mt-1 block font-medium text-rose-600">{selectedDocumentNumberError}</span>
+                            )}
+                          </label>
+                        )}
+                        <p className={labelClass}>{documentType ? "3. Upload front and back separately" : "2. Upload front and back separately"}</p>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           {DOCUMENT_SIDES.map((side) => {
                             const staged = pendingDocuments.find((document) =>
@@ -1110,8 +1235,8 @@ export default function LoanCustomerManagement() {
               </div>
               <footer className="flex shrink-0 justify-end gap-2 border-t border-slate-200 bg-white px-4 py-3 shadow-[0_-8px_20px_rgba(15,23,42,0.06)] sm:px-6">
                 <button type="button" onClick={closeForm} disabled={saving || uploadingPhoto} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Close</button>
-                <button type="submit" disabled={saving || uploadingPhoto} className="rounded-lg bg-[#003B3B] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#008577] disabled:opacity-60">
-                  {saving ? "Saving..." : editingCustomer ? "Save Changes" : "Add Customer"}
+                <button type="submit" disabled={saving || uploadingPhoto || loadingDocuments} className="rounded-lg bg-[#003B3B] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#008577] disabled:opacity-60">
+                  {saving ? "Saving..." : loadingDocuments ? "Loading customer..." : editingCustomer ? "Save Changes" : "Add Customer"}
                 </button>
               </footer>
             </form>

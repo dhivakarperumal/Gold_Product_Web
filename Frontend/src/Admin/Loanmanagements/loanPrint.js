@@ -452,7 +452,8 @@ function createDocument(loan, settings) {
           <h1 class="brand">${shopName}</h1>
           ${shopAddress ? `<p>${shopAddress}</p>` : ""}
           ${shopPhone ? `<p>${translated("Phone:", "தொலைபேசி:")} ${shopPhone}</p>` : ""}
-          ${shopEmail || shopGstNumber || shopLicenseNumber ? `<p>${[shopEmail, shopGstNumber && `GSTIN: ${shopGstNumber}`, shopLicenseNumber && `License No: ${shopLicenseNumber}`].filter(Boolean).join(" · ")}</p>` : ""}
+          ${shopEmail || shopGstNumber ? `<p>${[shopEmail, shopGstNumber && `GSTIN: ${shopGstNumber}`].filter(Boolean).join(" · ")}</p>` : ""}
+          ${shopLicenseNumber ? `<p><strong>License Number:</strong> ${shopLicenseNumber}</p>` : ""}
         </div>
       </div>
       <div class="doc-title">
