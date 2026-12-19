@@ -186,6 +186,24 @@ test('uses the manually entered rate with the selected metal purity unit', () =>
   assert.equal(result.billing.exchanges[0].weight_unit, 'gram');
 });
 
+test('allows an exchange item without purity and calculates credit from the entered amount rate', () => {
+  const result = normalizeBilling(billingInput({
+    payment_type: 'EXCHANGE_GOLD',
+    exchanges: [exchangeItem({
+      product_name: 'Silver Anklet',
+      metal_type: 'Silver',
+      purity: '',
+      weight: 20,
+      wastage_weight: 0,
+      rate_per_unit: 200
+    })]
+  }), currentRates);
+  assert.equal(result.error, undefined);
+  assert.equal(result.billing.exchanges[0].purity, '');
+  assert.equal(result.billing.exchanges[0].net_weight, 20);
+  assert.equal(result.billing.exchanges[0].credit_amount, 4000);
+});
+
 test('allows a manually entered exchange rate and calculates the exchange amount from it', () => {
   const result = normalizeBilling(billingInput({
     payment_type: 'EXCHANGE_GOLD',

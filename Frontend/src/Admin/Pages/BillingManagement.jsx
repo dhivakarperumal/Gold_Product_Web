@@ -10,6 +10,7 @@ import { getReceiptSettings } from "./receiptSettings";
 import { formatCompactCurrency as compactCurrency, formatCurrency as currency, roundCurrencyAmount } from "../../utils/currency";
 import { resolveBackendImageUrl } from "../../Components/Home/productDisplay";
 import { printHtmlDocument } from "../printerAgent";
+import { getExchangeAmount, getExchangeNetWeight, getExchangeRate } from "./billingExchange";
 
 const EMPTY_CUSTOMER = { name: "", phone: "", email: "", address: "" };
 const PAYMENT_METHOD_OPTIONS = ["Cash", "UPI", "Card", "Bank Transfer", "Cheque", "Other"];
@@ -78,7 +79,7 @@ const EMPTY_MANUAL_PRODUCT = {
   quantity: 1,
   price: ""
 };
-const EMPTY_EXCHANGE = { product_name: "", product_name_tamil: "", category: "Exchange", metal_type: "Gold", purity: "22K", weight: "", wastage_weight: "", rate_per_unit: "" };
+const EMPTY_EXCHANGE = { product_name: "", product_name_tamil: "", category: "Exchange", metal_type: "Gold", purity: "", weight: "", wastage_weight: "", exchange_amount: "", rate_per_unit: "" };
 const PURITY_LABELS = { "999": "24K", "916": "22K", "833": "20K", "750": "18K", "585": "14K" };
 const inputClass = "mt-1 block w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-[#008577] focus:ring-2 focus:ring-emerald-100";
 const labelClass = "block text-xs font-semibold text-slate-600";
@@ -574,11 +575,11 @@ function ItemFields({
   ));
   const weightUnit = selectedMetalRate?.rate_unit === "carat" ? "carat" : "g";
   const rateUnit = selectedMetalRate?.rate_unit || "gram";
-  const enteredRate = Number(item.rate_per_unit) || 0;
   const weight = Math.round((Number(item.weight) || 0) * 1000) / 1000;
   const wastageWeight = Math.round((Number(item.wastage_weight) || 0) * 1000) / 1000;
   const netWeight = Math.round(Math.max(0, weight - wastageWeight) * 1000) / 1000;
-  const exchangeAmount = Math.round(netWeight * enteredRate * 100) / 100;
+  const exchangeAmount = exchange ? getExchangeAmount(item) : 0;
+  const exchangeRate = netWeight > 0 && exchangeAmount > 0 ? exchangeAmount / netWeight : 0;
 
   return (
     <div className={`grid gap-3 md:grid-cols-2 ${exchange ? "xl:grid-cols-4" : "xl:grid-cols-4"}`}>
@@ -613,12 +614,7 @@ function ItemFields({
             className={inputClass}
             value={item.metal_type}
             onChange={(event) => {
-              const selectedRates = metalRates.filter((rate) => rate.metal_type === event.target.value);
-              const firstRate = selectedRates[0];
-              const nextPurity = firstRate
-                ? event.target.value === "Gold" ? PURITY_LABELS[firstRate.purity] || firstRate.purity : firstRate.purity
-                : "";
-              onMetalSelect(event.target.value, nextPurity);
+              onMetalSelect(event.target.value, "");
             }}
             required
           >
@@ -629,12 +625,11 @@ function ItemFields({
         </label>
       )}
       <label className={labelClass}>
-        {item.metal_type || "Gold"} Purity<span className="ml-1 text-rose-500">*</span>
+        {exchange ? "Purity (optional)" : `${item.metal_type || "Gold"} Purity`}
         <CustomSelect className={inputClass} value={item.purity} onChange={(event) => {
           onChange("purity", event.target.value);
-          if (exchange) onChange("rate_per_unit", "");
-        }} required disabled={exchange && purityOptions.length === 0}>
-          {purityOptions.length === 0 && <option value="">No active purity rates</option>}
+        }} required={!exchange}>
+          <option value="">Not required</option>
           {purityOptions.map((purity) => <option key={purity}>{purity}</option>)}
         </CustomSelect>
       </label>
@@ -643,8 +638,8 @@ function ItemFields({
           <TextField label={`${item.metal_type || "Gold"} Weight (${weightUnit})`} type="number" value={item.weight} onChange={(value) => onChange("weight", value)} required min="0" step="0.001" placeholder="Enter weight" />
           <TextField label={`${item.metal_type || "Gold"} Wastage Weight (${weightUnit})`} type="number" value={item.wastage_weight} onChange={(value) => onChange("wastage_weight", value)} min="0" step="0.001" placeholder="0.000" />
           <TextField label={`Net Weight (${weightUnit})`} type="number" value={weight > 0 ? netWeight.toFixed(3) : ""} onChange={() => {}} readOnly placeholder="Calculated weight" />
-          <TextField label={`Rate (₹ / ${rateUnit})`} type="number" value={item.rate_per_unit ?? ""} onChange={(value) => onChange("rate_per_unit", value)} required min="0.01" step="0.01" placeholder="Enter rate manually" />
-          <TextField label="Exchange Amount (₹)" type="number" value={weight > 0 && enteredRate > 0 ? exchangeAmount.toFixed(2) : ""} onChange={() => {}} readOnly placeholder="Calculated from rate" />
+          <TextField label={`Rate (₹ / ${rateUnit})`} type="number" value={exchangeRate > 0 ? exchangeRate.toFixed(2) : ""} onChange={() => {}} readOnly placeholder="Calculated from amount" helperText="Calculated from exchange amount ÷ net weight." />
+          <TextField label="Exchange Amount (₹)" type="number" value={item.exchange_amount ?? ""} onChange={(value) => onChange("exchange_amount", value)} required min="0.01" step="0.01" placeholder="Enter exchange amount" />
         </>
       ) : (
         <TextField label="Unit Price (₹)" type="number" value={item.price} onChange={(value) => onChange("price", value)} required min="0" step="0.01" placeholder="0.00" />
@@ -1002,19 +997,21 @@ export default function BillingManagement() {
   const [discountInput, setDiscountInput] = useState(tackOrderPrefill?.discount || "");
   const [exchanges, setExchanges] = useState([]);
   const [paymentType, setPaymentType] = useState("FULL_PAYMENT");
+  const manualDefaultsInitialized = useRef(false);
   const metalRates = useMemo(
     () => currentGoldRates?.rates || [],
     [currentGoldRates]
   );
 
   useEffect(() => {
-    if (productEntryMode !== "manual"
-      || productToAdd.product_name
-      || productToAdd.purity
-      || productToAdd.rate_per_gram
-      || metalRates.length === 0) return;
-    setProductToAdd(getEmptyManualProduct(metalRates));
-  }, [metalRates, productEntryMode, productToAdd.product_name, productToAdd.purity, productToAdd.rate_per_gram]);
+    if (productEntryMode !== "manual" || metalRates.length === 0 || manualDefaultsInitialized.current) return;
+    manualDefaultsInitialized.current = true;
+    setProductToAdd((product) => {
+      const hasUserInput = Object.entries(EMPTY_MANUAL_PRODUCT)
+        .some(([field, defaultValue]) => product[field] !== defaultValue);
+      return hasUserInput ? product : getEmptyManualProduct(metalRates);
+    });
+  }, [metalRates, productEntryMode]);
   const getProductWithCatalogDetails = (product) => {
     const savedProductName = savedProductNames.find(
       (item) => String(item.name_english || "").trim().toLocaleLowerCase()
@@ -1143,14 +1140,7 @@ export default function BillingManagement() {
   );
   const exchangeCredit = useMemo(
     () => paymentType === "EXCHANGE_GOLD"
-      ? exchanges.reduce((sum, exchange) => {
-        const weight = Math.round((Number(exchange.weight) || 0) * 1000) / 1000;
-        const wastageWeight = Math.round((Number(exchange.wastage_weight) || 0) * 1000) / 1000;
-        const netWeight = Math.round(Math.max(0, weight - wastageWeight) * 1000) / 1000;
-        const ratePerUnit = Number(exchange.rate_per_unit) || 0;
-        const credit = netWeight * ratePerUnit;
-        return sum + (Number.isFinite(credit) ? Math.round(credit * 100) / 100 : 0);
-      }, 0)
+      ? exchanges.reduce((sum, exchange) => sum + getExchangeAmount(exchange), 0)
       : 0,
     [exchanges, paymentType]
   );
@@ -1673,6 +1663,9 @@ export default function BillingManagement() {
       ...exchange,
       weight: String(exchange.weight ?? ""),
       wastage_weight: String(exchange.wastage_weight ?? ""),
+      exchange_amount: String(exchange.credit_amount ?? (
+        getExchangeNetWeight(exchange) * (Number(exchange.rate_per_unit) || 0)
+      )),
       rate_per_unit: String(exchange.rate_per_unit ?? "")
     })));
     setPaymentType(bill.payment_type);
@@ -1997,15 +1990,16 @@ export default function BillingManagement() {
       || !Number.isFinite(Number(exchange.wastage_weight || 0))
       || Number(exchange.wastage_weight || 0) < 0
       || Number(exchange.wastage_weight || 0) > Number(exchange.weight)
+      || getExchangeNetWeight(exchange) <= 0
     ))) {
-      toast.error("Enter a valid weight and wastage weight for each exchange item.");
+      toast.error("Enter a valid positive net weight for each exchange item.");
       return;
     }
-    if (paymentType === "EXCHANGE_GOLD" && exchanges.some((exchange) => {
-      const rate = Number(exchange.rate_per_unit);
-      return !Number.isFinite(rate) || rate <= 0;
-    })) {
-      toast.error("Enter a valid rate for each exchange item.");
+    if (paymentType === "EXCHANGE_GOLD" && exchanges.some((exchange) => (
+      !Number.isFinite(Number(exchange.exchange_amount))
+      || Number(exchange.exchange_amount) <= 0
+    ))) {
+      toast.error("Enter a valid exchange amount for each exchange item.");
       return;
     }
     if (exchangeCredit > subtotalForBill) {
@@ -2104,7 +2098,7 @@ export default function BillingManagement() {
             purity: exchange.purity,
             weight: Number(exchange.weight),
             wastage_weight: Number(exchange.wastage_weight || 0),
-            rate_per_unit: Number(exchange.rate_per_unit)
+            rate_per_unit: getExchangeRate(exchange)
           }))
           : [],
         payment_type: paymentType,
@@ -2767,7 +2761,7 @@ export default function BillingManagement() {
             {paymentType === "EXCHANGE_GOLD" && (
               <div className="space-y-4 rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50 to-white p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div><h3 className="font-bold text-slate-800">Exchange Gold Items</h3><p className="text-xs text-slate-500">Enter the rate manually; exchange amount is calculated from net weight and your rate.</p></div>
+                  <div><h3 className="font-bold text-slate-800">Exchange Gold Items</h3><p className="text-xs text-slate-500">Enter the exchange amount; rate is calculated from the net weight.</p></div>
                   <button type="button" onClick={() => setExchanges((rows) => [...rows, { ...EMPTY_EXCHANGE }])} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100"><FiPlus /> Add Multiple Exchange Items</button>
                 </div>
                 {exchanges.map((exchange, index) => (
