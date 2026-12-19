@@ -980,6 +980,8 @@ export default function BillingManagement() {
   const [cashCollectedManuallyEdited, setCashCollectedManuallyEdited] = useState(false);
   const [cashCollectionMethod, setCashCollectionMethod] = useState("Cash");
   const [viewingBill, setViewingBill] = useState(null);
+  const [pendingBillShare, setPendingBillShare] = useState(null);
+  const [preparingShareBillId, setPreparingShareBillId] = useState(null);
   const [collectingPayment, setCollectingPayment] = useState(null);
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("Cash");
@@ -1292,6 +1294,7 @@ export default function BillingManagement() {
       return;
     }
 
+    setPreparingShareBillId(String(bill.id));
     try {
       const pdf = await createBillPdf(bill);
       if (!pdf) return;
@@ -1305,11 +1308,36 @@ export default function BillingManagement() {
         toast.error("This browser cannot share PDF attachments. Download the bill PDF and share it from WhatsApp.");
         return;
       }
+      setPendingBillShare({ file, bill, customer });
+    } catch (error) {
+      console.error("Failed to prepare bill PDF for sharing:", error);
+      toast.error(error.response?.data?.message || "Could not prepare the bill PDF for sharing.");
+    } finally {
+      setPreparingShareBillId(null);
+    }
+  };
+
+  const confirmBillShare = async () => {
+    if (!pendingBillShare) return;
+    const { file, bill, customer } = pendingBillShare;
+    const shareData = {
+      files: [file],
+      title: `Bill ${bill.invoice_no}`,
+      text: `Bill ${bill.invoice_no} for ${customer.name || "customer"}`
+    };
+
+    try {
+      if (!navigator.canShare(shareData)) {
+        setPendingBillShare(null);
+        toast.error("This browser cannot share PDF attachments. Download the bill PDF and share it from WhatsApp.");
+        return;
+      }
       await navigator.share(shareData);
+      setPendingBillShare(null);
     } catch (error) {
       if (error.name === "AbortError") return;
-      console.error("Failed to prepare bill for WhatsApp:", error);
-      toast.error(error.response?.data?.message || "Could not share the bill PDF. Please try again.");
+      console.error("Failed to share bill PDF:", error);
+      toast.error("Could not share the bill PDF. Try again or download it and attach it in WhatsApp.");
     }
   };
 
@@ -2334,7 +2362,7 @@ export default function BillingManagement() {
                             <button type="button" onClick={() => setViewingBill(bill)} className="rounded-md p-2 text-sky-700 hover:bg-sky-50" aria-label={`View bill ${bill.invoice_no}`} title="View"><FiEye /></button>
                             <button type="button" onClick={() => printBill(bill)} className="rounded-md p-2 text-[#00695C] hover:bg-emerald-50" aria-label={`Print bill ${bill.invoice_no}`} title="Print"><FiPrinter /></button>
                             <button type="button" onClick={() => downloadBillPdf(bill)} className="rounded-md p-2 text-violet-700 hover:bg-violet-50" aria-label={`Download bill ${bill.invoice_no} as PDF`} title="Download PDF"><FiDownload /></button>
-                            <button type="button" onClick={() => shareBillOnWhatsApp(bill)} className="rounded-md p-2 text-emerald-700 hover:bg-emerald-50" aria-label={`Share bill ${bill.invoice_no} on WhatsApp`} title="WhatsApp"><FiMessageCircle /></button>
+                            <button type="button" disabled={preparingShareBillId === String(bill.id)} onClick={() => shareBillOnWhatsApp(bill)} className="rounded-md p-2 text-emerald-700 hover:bg-emerald-50 disabled:cursor-wait disabled:opacity-50" aria-label={`Share bill ${bill.invoice_no} on WhatsApp`} title={preparingShareBillId === String(bill.id) ? "Preparing PDF..." : "WhatsApp"}><FiMessageCircle /></button>
                             {Number(bill.paid_amount) === 0 && <button type="button" onClick={() => editBill(bill)} className="rounded-md p-2 text-amber-700 hover:bg-amber-50" aria-label={`Edit bill ${bill.invoice_no}`} title="Edit"><FiEdit2 /></button>}
                             <button type="button" onClick={() => deleteBill(bill)} disabled={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0} className="rounded-md p-2 text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40" aria-label={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0 ? `Cannot delete ${bill.invoice_no}; payment history exists` : `Delete bill ${bill.invoice_no}`} title={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0 ? "Payment history is preserved; this bill cannot be deleted" : "Delete"}><FiTrash2 /></button>
                           </div>
@@ -2399,7 +2427,7 @@ export default function BillingManagement() {
                             <button type="button" onClick={() => setViewingBill(bill)} className="rounded-lg p-2 text-sky-700 transition hover:bg-sky-50" aria-label={`View bill ${bill.invoice_no}`} title="View"><FiEye /></button>
                             <button type="button" onClick={() => printBill(bill)} className="rounded-lg p-2 text-[#00695C] transition hover:bg-emerald-50" aria-label={`Print bill ${bill.invoice_no}`} title="Print"><FiPrinter /></button>
                             <button type="button" onClick={() => downloadBillPdf(bill)} className="rounded-lg p-2 text-violet-700 transition hover:bg-violet-50" aria-label={`Download bill ${bill.invoice_no} as PDF`} title="Download PDF"><FiDownload /></button>
-                            <button type="button" onClick={() => shareBillOnWhatsApp(bill)} className="rounded-lg p-2 text-emerald-700 transition hover:bg-emerald-50" aria-label={`Share bill ${bill.invoice_no} on WhatsApp`} title="WhatsApp"><FiMessageCircle /></button>
+                            <button type="button" disabled={preparingShareBillId === String(bill.id)} onClick={() => shareBillOnWhatsApp(bill)} className="rounded-lg p-2 text-emerald-700 transition hover:bg-emerald-50 disabled:cursor-wait disabled:opacity-50" aria-label={`Share bill ${bill.invoice_no} on WhatsApp`} title={preparingShareBillId === String(bill.id) ? "Preparing PDF..." : "WhatsApp"}><FiMessageCircle /></button>
                             {Number(bill.balance_due) > 0 && <button type="button" onClick={() => startPaymentCollection(bill)} className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-2 text-xs font-bold text-sky-800 transition hover:bg-sky-100" aria-label={`Collect ${currency(bill.balance_due)} for ${bill.invoice_no}`}><FiDollarSign size={13} />Collect</button>}
                             {Number(bill.paid_amount) === 0 && <button type="button" onClick={() => editBill(bill)} className="rounded-lg p-2 text-amber-700 transition hover:bg-amber-50" aria-label={`Edit bill ${bill.invoice_no}`} title="Edit"><FiEdit2 /></button>}
                             <button type="button" onClick={() => deleteBill(bill)} disabled={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0} className="rounded-lg p-2 text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40" aria-label={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0 ? `Cannot delete ${bill.invoice_no}; payment history exists` : `Delete bill ${bill.invoice_no}`} title={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0 ? "Payment history is preserved; this bill cannot be deleted" : "Delete"}><FiTrash2 /></button>
@@ -2952,6 +2980,33 @@ export default function BillingManagement() {
           </form>
         </div>
       )}
+      {pendingBillShare && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setPendingBillShare(null);
+        }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="share-bill-title" className="w-full max-w-md space-y-5 rounded-2xl bg-white p-6 shadow-2xl">
+            <header className="flex items-start gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><FiMessageCircle size={20} /></span>
+              <div>
+                <h2 id="share-bill-title" className="text-lg font-extrabold text-slate-900">Share bill PDF</h2>
+                <p className="mt-1 text-sm text-slate-500">The bill is ready to share as a document.</p>
+              </div>
+            </header>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
+              <p className="font-bold text-slate-800">{pendingBillShare.customer.name || "Customer"}</p>
+              <p className="mt-1 text-slate-500">{pendingBillShare.customer.phone}</p>
+              <p className="mt-3 break-all text-xs font-semibold text-slate-600">{pendingBillShare.file.name}</p>
+            </div>
+            <p className="text-xs leading-relaxed text-slate-500">Choose WhatsApp in the share options, then select this customer to send the attached PDF.</p>
+            <footer className="flex justify-end gap-2">
+              <button type="button" onClick={() => setPendingBillShare(null)} className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-50">Cancel</button>
+              <button type="button" onClick={confirmBillShare} className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700">
+                <FiMessageCircle /> Share PDF
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
       {viewingBill && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onMouseDown={(event) => {
           if (event.target === event.currentTarget) setViewingBill(null);
@@ -2966,7 +3021,7 @@ export default function BillingManagement() {
                 <button type="button" onClick={() => downloadBillPdf(viewingBill)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
                   <FiDownload /> Download PDF
                 </button>
-                <button type="button" onClick={() => shareBillOnWhatsApp(viewingBill)} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700">
+                <button type="button" disabled={preparingShareBillId === String(viewingBill.id)} onClick={() => shareBillOnWhatsApp(viewingBill)} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-50">
                   <FiMessageCircle /> WhatsApp
                 </button>
                 {Number(viewingBill.balance_due) > 0 && (
