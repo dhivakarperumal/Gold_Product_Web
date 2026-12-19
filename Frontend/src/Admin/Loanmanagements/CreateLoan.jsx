@@ -8,6 +8,7 @@ import api, { getPrivateFile } from "../../api";
 import { formatRateDate } from "../../PrivateRouter/goldRateUtils";
 import useGoldRates from "../../PrivateRouter/useGoldRates";
 import { printLoanAgreement, printLoanDraft } from "./loanPrint";
+import { amountInWords } from "./loanAmountWords";
 import { getLoanFormWeights } from "./loanWeights";
 import { getRateFromTotalValue } from "./loanValuation";
 import { formatCurrency } from "../../utils/currency";
@@ -584,6 +585,9 @@ export default function CreateLoan() {
   const stoneWeight = Number(form.stone_weight || 0);
   const netWeight = Math.max(0, grossWeight - stoneWeight);
   const totalValue = Number(form.total_value || 0);
+  const totalValueWords = Number.isFinite(totalValue) && totalValue > 0
+    ? amountInWords(totalValue)
+    : null;
   const appliedGoldRate = getRateFromTotalValue(totalValue, netWeight);
   const goldValuation = Number(form.gold_valuation || 0);
   const calculatedLoanAmount = Number.isFinite(totalValue) && totalValue > 0
@@ -1385,6 +1389,12 @@ export default function CreateLoan() {
                 aria-label="Total value"
               />
               <span className="mt-1 block text-[11px] font-normal text-slate-400">Rate is calculated as total value ÷ net weight.</span>
+              {totalValueWords && (
+                <span className="mt-2 block rounded-lg border border-emerald-100 bg-emerald-50/60 px-3 py-2 text-[11px] leading-5 text-slate-700">
+                  <span className="block"><span className="font-semibold text-emerald-800">English:</span> {totalValueWords.english}</span>
+                  <span className="mt-0.5 block" lang="ta"><span className="font-semibold text-emerald-800">தமிழ்:</span> {totalValueWords.tamil}</span>
+                </span>
+              )}
             </label>
             <FormField
               label="Gold Valuation (₹)"

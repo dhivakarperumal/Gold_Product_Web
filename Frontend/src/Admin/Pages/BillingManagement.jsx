@@ -1,7 +1,7 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { FiArrowLeft, FiBox, FiCalendar, FiCheckCircle, FiChevronDown, FiCreditCard, FiDollarSign, FiDownload, FiEdit2, FiEye, FiFileText, FiGrid, FiImage, FiList, FiPlus, FiPrinter, FiRepeat, FiSave, FiSearch, FiTrash2, FiUpload, FiUser, FiX } from "react-icons/fi";
+import { FiArrowLeft, FiBox, FiCalendar, FiCheckCircle, FiChevronDown, FiCreditCard, FiDollarSign, FiDownload, FiEdit2, FiEye, FiFileText, FiGrid, FiImage, FiList, FiMessageCircle, FiPlus, FiPrinter, FiRepeat, FiSave, FiSearch, FiTrash2, FiUpload, FiUser, FiX } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import api from "../../api";
 import DateRangeFilter from "../Components/DateRangeFilter";
@@ -200,7 +200,20 @@ function downloadFile(blob, filename) {
   anchor.href = url;
   anchor.download = filename;
   anchor.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function getBillPdfFilename(invoiceNumber) {
+  const safeInvoiceNumber = String(invoiceNumber || "invoice").replace(/[^a-zA-Z0-9._-]/g, "-");
+  return `bill-${safeInvoiceNumber}.pdf`;
+}
+
+function getWhatsAppNumber(phone) {
+  let digits = String(phone || "").replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  if (digits.length === 10) digits = `91${digits}`;
+  return /^\d{8,15}$/.test(digits) ? digits : "";
 }
 
 function readBackupRows(sheet, expectedColumns) {
@@ -1259,10 +1272,51 @@ export default function BillingManagement() {
     }
   };
 
-  const printBill = async (bill) => {
+  const createBillPdf = (bill) => printBill(bill, { asPdf: true });
+
+  const downloadBillPdf = async (bill) => {
+    const pdf = await createBillPdf(bill);
+    if (!pdf) return;
+    downloadFile(pdf, getBillPdfFilename(bill.invoice_no));
+    toast.success("Bill PDF downloaded.");
+  };
+
+  const shareBillOnWhatsApp = async (bill) => {
+    const customer = decodeArray(bill.customers).find((entry) => getWhatsAppNumber(entry.phone));
+    if (!customer) {
+      toast.error("Add a customer with a valid phone number before sharing this bill.");
+      return;
+    }
+    if (typeof navigator.share !== "function" || typeof navigator.canShare !== "function") {
+      toast.error("This browser cannot share PDF attachments. Use a browser with file-sharing support or download the bill PDF.");
+      return;
+    }
+
+    try {
+      const pdf = await createBillPdf(bill);
+      if (!pdf) return;
+      const file = new File([pdf], getBillPdfFilename(bill.invoice_no), { type: "application/pdf" });
+      const shareData = {
+        files: [file],
+        title: `Bill ${bill.invoice_no}`,
+        text: `Bill ${bill.invoice_no} for ${customer.name || "customer"}`
+      };
+      if (!navigator.canShare(shareData)) {
+        toast.error("This browser cannot share PDF attachments. Download the bill PDF and share it from WhatsApp.");
+        return;
+      }
+      await navigator.share(shareData);
+    } catch (error) {
+      if (error.name === "AbortError") return;
+      console.error("Failed to prepare bill for WhatsApp:", error);
+      toast.error(error.response?.data?.message || "Could not share the bill PDF. Please try again.");
+    }
+  };
+
+  const printBill = async (bill, { asPdf = false } = {}) => {
     const printWindow = window.open("", "_blank", "width=900,height=700");
     if (!printWindow) {
-      toast.error("Allow pop-ups to print this bill.");
+      toast.error(asPdf ? "Allow pop-ups to download this bill as a PDF." : "Allow pop-ups to print this bill.");
       return;
     }
 
@@ -1481,6 +1535,41 @@ export default function BillingManagement() {
       </html>`);
       printWindow.document.close();
       printWindow.focus();
+      if (asPdf) {
+        await printWindow.document.fonts.ready;
+        await Promise.all(Array.from(printWindow.document.images, (image) => image.decode().catch(() => undefined)));
+        const invoice = printWindow.document.querySelector(".invoice");
+        if (!invoice) throw new Error("The invoice document could not be rendered.");
+        const { default: html2canvas } = await import("html2canvas");
+        const canvas = await html2canvas(invoice, {
+          backgroundColor: "#ffffff",
+          logging: false,
+          scale: 2,
+          useCORS: true,
+          windowWidth: printWindow.document.documentElement.scrollWidth
+        });
+        const { jsPDF } = await import("jspdf");
+        const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const pageHeight = pdf.internal.pageSize.getHeight();
+        const margin = 12;
+        const invoiceWidth = Math.min(170, pageWidth - margin * 2);
+        const invoiceHeight = canvas.height * invoiceWidth / canvas.width;
+        const availableHeight = pageHeight - margin * 2;
+        const pageCount = Math.max(1, Math.ceil(invoiceHeight / availableHeight));
+        const image = canvas.toDataURL("image/png");
+
+        for (let page = 0; page < pageCount; page += 1) {
+          if (page > 0) pdf.addPage();
+          const imageY = pageCount === 1
+            ? (pageHeight - invoiceHeight) / 2
+            : margin - page * availableHeight;
+          pdf.addImage(image, "PNG", (pageWidth - invoiceWidth) / 2, imageY, invoiceWidth, invoiceHeight, undefined, "FAST");
+        }
+        const pdfBlob = pdf.output("blob");
+        printWindow.close();
+        return pdfBlob;
+      }
       const routedToPrinter = await printHtmlDocument(
         printWindow.document.documentElement.outerHTML,
         { context: "invoice", title: `Bill ${bill.invoice_no || ""}` }
@@ -1505,8 +1594,8 @@ export default function BillingManagement() {
       }
     } catch (error) {
       printWindow.close();
-      console.error("Failed to open bill print dialog:", error);
-      toast.error("Could not open the print dialog. Please try again.");
+      console.error(asPdf ? "Failed to render bill PDF:" : "Failed to open bill print dialog:", error);
+      toast.error(asPdf ? "Could not create the bill PDF. Please try again." : "Could not open the print dialog. Please try again.");
     }
   };
 
@@ -2244,6 +2333,8 @@ export default function BillingManagement() {
                           <div className="flex justify-end gap-0.5">
                             <button type="button" onClick={() => setViewingBill(bill)} className="rounded-md p-2 text-sky-700 hover:bg-sky-50" aria-label={`View bill ${bill.invoice_no}`} title="View"><FiEye /></button>
                             <button type="button" onClick={() => printBill(bill)} className="rounded-md p-2 text-[#00695C] hover:bg-emerald-50" aria-label={`Print bill ${bill.invoice_no}`} title="Print"><FiPrinter /></button>
+                            <button type="button" onClick={() => downloadBillPdf(bill)} className="rounded-md p-2 text-violet-700 hover:bg-violet-50" aria-label={`Download bill ${bill.invoice_no} as PDF`} title="Download PDF"><FiDownload /></button>
+                            <button type="button" onClick={() => shareBillOnWhatsApp(bill)} className="rounded-md p-2 text-emerald-700 hover:bg-emerald-50" aria-label={`Share bill ${bill.invoice_no} on WhatsApp`} title="WhatsApp"><FiMessageCircle /></button>
                             {Number(bill.paid_amount) === 0 && <button type="button" onClick={() => editBill(bill)} className="rounded-md p-2 text-amber-700 hover:bg-amber-50" aria-label={`Edit bill ${bill.invoice_no}`} title="Edit"><FiEdit2 /></button>}
                             <button type="button" onClick={() => deleteBill(bill)} disabled={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0} className="rounded-md p-2 text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40" aria-label={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0 ? `Cannot delete ${bill.invoice_no}; payment history exists` : `Delete bill ${bill.invoice_no}`} title={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0 ? "Payment history is preserved; this bill cannot be deleted" : "Delete"}><FiTrash2 /></button>
                           </div>
@@ -2307,6 +2398,8 @@ export default function BillingManagement() {
                           <div className="flex shrink-0 items-center gap-1 border-l border-slate-100 pl-2">
                             <button type="button" onClick={() => setViewingBill(bill)} className="rounded-lg p-2 text-sky-700 transition hover:bg-sky-50" aria-label={`View bill ${bill.invoice_no}`} title="View"><FiEye /></button>
                             <button type="button" onClick={() => printBill(bill)} className="rounded-lg p-2 text-[#00695C] transition hover:bg-emerald-50" aria-label={`Print bill ${bill.invoice_no}`} title="Print"><FiPrinter /></button>
+                            <button type="button" onClick={() => downloadBillPdf(bill)} className="rounded-lg p-2 text-violet-700 transition hover:bg-violet-50" aria-label={`Download bill ${bill.invoice_no} as PDF`} title="Download PDF"><FiDownload /></button>
+                            <button type="button" onClick={() => shareBillOnWhatsApp(bill)} className="rounded-lg p-2 text-emerald-700 transition hover:bg-emerald-50" aria-label={`Share bill ${bill.invoice_no} on WhatsApp`} title="WhatsApp"><FiMessageCircle /></button>
                             {Number(bill.balance_due) > 0 && <button type="button" onClick={() => startPaymentCollection(bill)} className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-2 text-xs font-bold text-sky-800 transition hover:bg-sky-100" aria-label={`Collect ${currency(bill.balance_due)} for ${bill.invoice_no}`}><FiDollarSign size={13} />Collect</button>}
                             {Number(bill.paid_amount) === 0 && <button type="button" onClick={() => editBill(bill)} className="rounded-lg p-2 text-amber-700 transition hover:bg-amber-50" aria-label={`Edit bill ${bill.invoice_no}`} title="Edit"><FiEdit2 /></button>}
                             <button type="button" onClick={() => deleteBill(bill)} disabled={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0} className="rounded-lg p-2 text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40" aria-label={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0 ? `Cannot delete ${bill.invoice_no}; payment history exists` : `Delete bill ${bill.invoice_no}`} title={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0 ? "Payment history is preserved; this bill cannot be deleted" : "Delete"}><FiTrash2 /></button>
@@ -2870,6 +2963,12 @@ export default function BillingManagement() {
                 <h2 id="bill-view-title" className="mt-1 text-xl font-extrabold text-slate-900">{viewingBill.invoice_no}</h2>
               </div>
               <div className="flex items-center gap-2">
+                <button type="button" onClick={() => downloadBillPdf(viewingBill)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                  <FiDownload /> Download PDF
+                </button>
+                <button type="button" onClick={() => shareBillOnWhatsApp(viewingBill)} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700">
+                  <FiMessageCircle /> WhatsApp
+                </button>
                 {Number(viewingBill.balance_due) > 0 && (
                   <button type="button" onClick={() => startPaymentCollection(viewingBill)} className="inline-flex items-center gap-1.5 rounded-lg bg-[#00695C] px-3 py-2 text-xs font-bold text-white hover:bg-[#008577]">
                     <FiDollarSign /> Collect Payment
