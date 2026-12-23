@@ -53,6 +53,7 @@ const LoanCustomerDetails = React.lazy(() => import("./Admin/Loanmanagements/Loa
 const CreateLoan = React.lazy(() => import("./Admin/Loanmanagements/CreateLoan.jsx"));
 const AllLoans = React.lazy(() => import("./Admin/Loanmanagements/AllLoans.jsx"));
 const LoanStickerPrintPage = React.lazy(() => import("./Admin/Loanmanagements/LoanStickerPrintPage.jsx"));
+const BackSheet = React.lazy(() => import("./Admin/Loanmanagements/BackSheet.jsx"));
 const LoanDetails = React.lazy(() => import("./Admin/Loanmanagements/LoanDetails.jsx"));
 const InterestManagement = React.lazy(() => import("./Admin/Loanmanagements/InterestManagement.jsx"));
 const LoanRenewal = React.lazy(() => import("./Admin/Loanmanagements/LoanRenewal.jsx"));
@@ -137,6 +138,7 @@ const router = createHashRouter([
       { path: "loans/edit/:id", element: <CreateLoan /> },
       { path: "loans/allloans", element: <AllLoans /> },
       { path: "loans/stickerprint", element: <LoanStickerPrintPage /> },
+      { path: "loans/back-sheet", element: <BackSheet /> },
       { path: "loans/details/:id", element: <LoanDetails /> },
       { path: "loans/interestmanagement", element: <InterestManagement /> },
       { path: "loans/overdueloans", element: <OverdueLoans /> },

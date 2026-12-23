@@ -1,4 +1,4 @@
-import { FiArrowRight, FiPrinter, FiSettings, FiDollarSign, FiBookOpen, FiHash, FiFileText } from "react-icons/fi";
+import { FiArrowRight, FiPrinter, FiSettings, FiDollarSign, FiBookOpen, FiHash, FiFileText, FiCopy } from "react-icons/fi";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../PrivateRouter/AuthContext";
 
@@ -36,6 +36,13 @@ const settingsLinks = [
         path: "/admin/settings/loan-terms",
         label: "Configure loan terms",
         icon: <FiFileText />
+    },
+    {
+        title: "Print Loan Sheet",
+        description: "Preview and print four cut-ready copies using your saved bilingual loan terms.",
+        path: "/admin/loans/back-sheet",
+        label: "Open print sheet",
+        icon: <FiCopy />
     },
     {
         title: "Code Generation",
