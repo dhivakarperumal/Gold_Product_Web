@@ -989,6 +989,7 @@ export default function BillingManagement() {
   const [billView, setBillView] = useState("list");
   const [todayKey] = useState(() => new Date().toLocaleDateString("en-CA"));
   const [customers, setCustomers] = useState(() => tackOrderPrefill?.customers || [{ ...EMPTY_CUSTOMER }]);
+  const billingCustomerLookupTimers = useRef(new Map());
   const [products, setProducts] = useState(() => tackOrderPrefill?.products || []);
   const [productToAdd, setProductToAdd] = useState({ ...EMPTY_MANUAL_PRODUCT });
   const [gstRateInput, setGstRateInput] = useState(() => (
@@ -1003,6 +1004,11 @@ export default function BillingManagement() {
     () => currentGoldRates?.rates || [],
     [currentGoldRates]
   );
+
+  useEffect(() => () => {
+    billingCustomerLookupTimers.current.forEach((timer) => window.clearTimeout(timer));
+    billingCustomerLookupTimers.current.clear();
+  }, []);
 
   useEffect(() => {
     if (productEntryMode !== "manual" || metalRates.length === 0 || manualDefaultsInitialized.current) return;
@@ -1621,6 +1627,8 @@ export default function BillingManagement() {
   };
 
   const resetForm = () => {
+    billingCustomerLookupTimers.current.forEach((timer) => window.clearTimeout(timer));
+    billingCustomerLookupTimers.current.clear();
     setEditingBillId(null);
     setProductEntryMode("manual");
     setTackOrderSourceId(null);
@@ -1760,6 +1768,19 @@ export default function BillingManagement() {
       : row));
   };
 
+  const scheduleBillingCustomerLookup = (index, phone) => {
+    const timers = billingCustomerLookupTimers.current;
+    const existingTimer = timers.get(index);
+    if (existingTimer) window.clearTimeout(existingTimer);
+    timers.delete(index);
+
+    if (String(phone || "").replace(/\D/g, "").length < 10) return;
+    timers.set(index, window.setTimeout(() => {
+      timers.delete(index);
+      lookupBillingCustomerByPhone(index, phone);
+    }, 600));
+  };
+
   const lookupBillingCustomerByPhone = async (index, phone) => {
     const mobileDigits = String(phone || "").replace(/\D/g, "");
     if (mobileDigits.length < 6) return;
@@ -1776,11 +1797,18 @@ export default function BillingManagement() {
 
       let previousDueBills = [];
       let previousDueLookupFailed = false;
+      let historicalCustomer = null;
       try {
         const { data: billingHistory } = await api.get("/billings", {
-          params: match?.id ? { customer_id: match.id } : { phone }
+          params: { phone }
         });
         if (!Array.isArray(billingHistory)) throw new TypeError("The billing history response must be an array");
+        historicalCustomer = billingHistory
+          .flatMap((bill) => decodeArray(bill.customers))
+          .find((customer) => (
+            String(customer.phone || "").replace(/\D/g, "") === mobileDigits
+            || (match?.id && String(customer.customer_id || "") === String(match.id))
+          )) || null;
         previousDueBills = billingHistory
           .filter((bill) => Number(bill.balance_due) > 0)
           .map((bill) => ({
@@ -1794,14 +1822,16 @@ export default function BillingManagement() {
 
       setCustomers((rows) => rows.map((row, rowIndex) => {
         if (rowIndex !== index || String(row.phone || "").replace(/\D/g, "") !== mobileDigits) return row;
+        const customerFound = Boolean(match || historicalCustomer);
+        const historicalAddress = historicalCustomer?.address || "";
         return {
           ...row,
-          ...(match ? {
-            customer_id: match.id ? String(match.id) : "",
-            name: match.full_name || row.name,
-            alternate_mobile: match.alternate_mobile || "",
-            email: match.email || "",
-            address,
+          ...(customerFound ? {
+            customer_id: match?.id ? String(match.id) : "",
+            name: match?.full_name || historicalCustomer?.name || row.name,
+            alternate_mobile: match?.alternate_mobile || historicalCustomer?.alternate_mobile || row.alternate_mobile || "",
+            email: match?.email || historicalCustomer?.email || row.email || "",
+            address: address || historicalAddress || row.address || "",
             lookup_status: "found"
           } : {
             customer_id: "",
@@ -2362,8 +2392,7 @@ export default function BillingManagement() {
                             <button type="button" onClick={() => setViewingBill(bill)} className="rounded-md p-2 text-sky-700 hover:bg-sky-50" aria-label={`View bill ${bill.invoice_no}`} title="View"><FiEye /></button>
                             <button type="button" onClick={() => printBill(bill)} className="rounded-md p-2 text-[#00695C] hover:bg-emerald-50" aria-label={`Print bill ${bill.invoice_no}`} title="Print"><FiPrinter /></button>
                             <button type="button" onClick={() => downloadBillPdf(bill)} className="rounded-md p-2 text-violet-700 hover:bg-violet-50" aria-label={`Download bill ${bill.invoice_no} as PDF`} title="Download PDF"><FiDownload /></button>
-                            <button type="button" disabled={preparingShareBillId === String(bill.id)} onClick={() => shareBillOnWhatsApp(bill)} className="rounded-md p-2 text-emerald-700 hover:bg-emerald-50 disabled:cursor-wait disabled:opacity-50" aria-label={`Share bill ${bill.invoice_no} on WhatsApp`} title={preparingShareBillId === String(bill.id) ? "Preparing PDF..." : "WhatsApp"}><FiMessageCircle /></button>
-                            {Number(bill.paid_amount) === 0 && <button type="button" onClick={() => editBill(bill)} className="rounded-md p-2 text-amber-700 hover:bg-amber-50" aria-label={`Edit bill ${bill.invoice_no}`} title="Edit"><FiEdit2 /></button>}
+                            <button type="button" onClick={() => editBill(bill)} className="rounded-md p-2 text-amber-700 hover:bg-amber-50" aria-label={`Edit bill ${bill.invoice_no}`} title="Edit"><FiEdit2 /></button>
                             <button type="button" onClick={() => deleteBill(bill)} disabled={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0} className="rounded-md p-2 text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40" aria-label={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0 ? `Cannot delete ${bill.invoice_no}; payment history exists` : `Delete bill ${bill.invoice_no}`} title={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0 ? "Payment history is preserved; this bill cannot be deleted" : "Delete"}><FiTrash2 /></button>
                           </div>
                         </td>
@@ -2427,9 +2456,8 @@ export default function BillingManagement() {
                             <button type="button" onClick={() => setViewingBill(bill)} className="rounded-lg p-2 text-sky-700 transition hover:bg-sky-50" aria-label={`View bill ${bill.invoice_no}`} title="View"><FiEye /></button>
                             <button type="button" onClick={() => printBill(bill)} className="rounded-lg p-2 text-[#00695C] transition hover:bg-emerald-50" aria-label={`Print bill ${bill.invoice_no}`} title="Print"><FiPrinter /></button>
                             <button type="button" onClick={() => downloadBillPdf(bill)} className="rounded-lg p-2 text-violet-700 transition hover:bg-violet-50" aria-label={`Download bill ${bill.invoice_no} as PDF`} title="Download PDF"><FiDownload /></button>
-                            <button type="button" disabled={preparingShareBillId === String(bill.id)} onClick={() => shareBillOnWhatsApp(bill)} className="rounded-lg p-2 text-emerald-700 transition hover:bg-emerald-50 disabled:cursor-wait disabled:opacity-50" aria-label={`Share bill ${bill.invoice_no} on WhatsApp`} title={preparingShareBillId === String(bill.id) ? "Preparing PDF..." : "WhatsApp"}><FiMessageCircle /></button>
                             {Number(bill.balance_due) > 0 && <button type="button" onClick={() => startPaymentCollection(bill)} className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-2 text-xs font-bold text-sky-800 transition hover:bg-sky-100" aria-label={`Collect ${currency(bill.balance_due)} for ${bill.invoice_no}`}><FiDollarSign size={13} />Collect</button>}
-                            {Number(bill.paid_amount) === 0 && <button type="button" onClick={() => editBill(bill)} className="rounded-lg p-2 text-amber-700 transition hover:bg-amber-50" aria-label={`Edit bill ${bill.invoice_no}`} title="Edit"><FiEdit2 /></button>}
+                            <button type="button" onClick={() => editBill(bill)} className="rounded-lg p-2 text-amber-700 transition hover:bg-amber-50" aria-label={`Edit bill ${bill.invoice_no}`} title="Edit"><FiEdit2 /></button>
                             <button type="button" onClick={() => deleteBill(bill)} disabled={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0} className="rounded-lg p-2 text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40" aria-label={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0 ? `Cannot delete ${bill.invoice_no}; payment history exists` : `Delete bill ${bill.invoice_no}`} title={Number(bill.payment_count) > 0 || Number(bill.paid_amount) > 0 ? "Payment history is preserved; this bill cannot be deleted" : "Delete"}><FiTrash2 /></button>
                           </div>
                         </div>
@@ -2508,15 +2536,28 @@ export default function BillingManagement() {
               </div>
               {customers.map((customer, index) => (
                 <div key={`customer-${index}`} className="space-y-3 rounded-xl border border-slate-100 bg-slate-50/60 p-4">
-                  {customers.length > 1 && <div className="flex justify-end"><button type="button" onClick={() => setCustomers((rows) => rows.filter((_, rowIndex) => rowIndex !== index))} className="text-rose-500" aria-label={`Remove customer ${index + 1}`}><FiTrash2 /></button></div>}
+                  {customers.length > 1 && <div className="flex justify-end"><button type="button" onClick={() => {
+                    billingCustomerLookupTimers.current.forEach((timer) => window.clearTimeout(timer));
+                    billingCustomerLookupTimers.current.clear();
+                    setCustomers((rows) => rows.filter((_, rowIndex) => rowIndex !== index));
+                  }} className="text-rose-500" aria-label={`Remove customer ${index + 1}`}><FiTrash2 /></button></div>}
                   <div className="grid gap-3 md:grid-cols-2">
                     <TextField label="Customer Name" value={customer.name} onChange={(value) => updateBillingCustomer(index, "name", value)} required placeholder="Enter customer name" />
                     <div>
                       <TextField
                         label="Phone Number"
                         value={customer.phone}
-                        onChange={(value) => updateBillingCustomer(index, "phone", value)}
-                        onBlur={() => lookupBillingCustomerByPhone(index, customer.phone)}
+                        onChange={(value) => {
+                          updateBillingCustomer(index, "phone", value);
+                          scheduleBillingCustomerLookup(index, value);
+                        }}
+                        onBlur={() => {
+                          const timers = billingCustomerLookupTimers.current;
+                          const timer = timers.get(index);
+                          if (timer) window.clearTimeout(timer);
+                          timers.delete(index);
+                          lookupBillingCustomerByPhone(index, customer.phone);
+                        }}
                         type="tel"
                         required
                         maxLength={15}

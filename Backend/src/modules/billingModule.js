@@ -590,6 +590,11 @@ async function updateBilling(id, billing, userId) {
     }
 
     const bill = bills[0];
+    if (Number(bill.paid_amount) > Number(billing.total_amount)) {
+      const error = new Error('The updated bill total cannot be less than the amount already paid.');
+      error.code = 'BILL_TOTAL_BELOW_PAID';
+      throw error;
+    }
     const { balanceDue } = getPaymentState(billing.total_amount, bill.paid_amount);
     await connection.execute(
       `UPDATE billings

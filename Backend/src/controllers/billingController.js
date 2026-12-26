@@ -937,9 +937,6 @@ async function putBilling(req, res, next) {
   try {
     const existing = await getBillingById(id, req.adminUser.user_id);
     if (!existing) return res.status(404).json({ message: 'Bill not found' });
-    if (Number(existing.paid_amount) > 0) {
-      return res.status(409).json({ message: 'A bill with recorded payments cannot be edited.' });
-    }
     const { products, error: productsError } = await resolveBillingProducts(req.body?.products, req.adminUser.user_id);
     if (productsError) return res.status(400).json({ message: productsError });
     const currentRateSet = req.body?.payment_type === 'EXCHANGE_GOLD'
@@ -951,6 +948,9 @@ async function putBilling(req, res, next) {
     };
     const { billing, error } = normalizeBilling({ ...req.body, products }, currentRateSet, gstDefaults);
     if (error) return res.status(400).json({ message: error });
+    if (Number(existing.paid_amount) > billing.total_amount) {
+      return res.status(409).json({ message: 'The updated bill total cannot be less than the amount already paid.' });
+    }
     const customerError = await validateRegisteredBillingCustomers(billing.customers, req.adminUser.user_id);
     if (customerError) return res.status(400).json({ message: customerError });
     billing.invoice_no = existing.invoice_no;
@@ -958,6 +958,9 @@ async function putBilling(req, res, next) {
     if (!updated) return res.status(404).json({ message: 'Bill not found' });
     return res.json(updated);
   } catch (error) {
+    if (error.code === 'BILL_TOTAL_BELOW_PAID') {
+      return res.status(409).json({ message: error.message });
+    }
     return next(error);
   }
 }

@@ -5,6 +5,7 @@ const {
   mapSelectedProducts,
   normalizeBilling,
   normalizeBillingHistoryImport,
+  putBilling,
   resolveBillingProducts
 } = require('../src/controllers/billingController');
 const { pool } = require('../src/config/db');
@@ -112,6 +113,67 @@ test('preserves and validates each customer alternate mobile number', () => {
     customers: [{ ...billingInput().customers[0], alternate_mobile: '1234567890123456' }]
   }));
   assert.match(invalid.error, /alternate mobile/i);
+});
+
+test('allows editing a paid bill when its new total covers existing payments', async () => {
+  const originalExecute = pool.execute;
+  const originalGetConnection = pool.getConnection;
+  const existing = {
+    id: 84,
+    invoice_no: 'BILL-TEST',
+    customers: JSON.stringify([{ name: 'A Customer', phone: '9876543210' }]),
+    products: JSON.stringify([]),
+    exchanges: JSON.stringify([]),
+    payment_type: 'FULL_PAYMENT',
+    gst_rate: 0,
+    tax_mode: 'Tax Exclusive',
+    total_amount: 100,
+    paid_amount: 100,
+    balance_due: 0
+  };
+  let updated = false;
+  pool.execute = async () => [[existing], []];
+  pool.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {},
+    execute: async (query) => {
+      if (query.startsWith('UPDATE billings')) updated = true;
+      return [[{ paid_amount: 100, source_tack_order_id: null }], []];
+    }
+  });
+  const response = {
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    }
+  };
+  try {
+    await putBilling({
+      params: { id: '84' },
+      adminUser: { user_id: 'shop-user-1' },
+      body: {
+        customers: [{ name: 'A Customer', phone: '9876543210' }],
+        products: [{ product_name: 'Gold chain', category: 'Chain', purity: '22K', price: 120 }],
+        exchanges: [],
+        payment_type: 'FULL_PAYMENT',
+        discount_amount: 0,
+        gst_rate: 0,
+        tax_mode: 'Tax Exclusive'
+      }
+    }, response, (error) => { throw error; });
+  } finally {
+    pool.execute = originalExecute;
+    pool.getConnection = originalGetConnection;
+  }
+  assert.equal(updated, true);
+  assert.equal(response.statusCode, undefined);
+  assert.equal(response.body.invoice_no, 'BILL-TEST');
 });
 
 test('preserves registered customer IDs and rejects invalid IDs in billing details', () => {
@@ -1453,6 +1515,43 @@ test('syncs linked-order completion when an edited bill becomes fully paid', asy
   assert.equal(committed, true);
   const statusUpdate = executions.find(({ query }) => query.includes('UPDATE tack_orders'));
   assert.deepEqual(statusUpdate.values, ['Paid', '0.00', 'Completed', 42, 'shop-user-1']);
+});
+
+test('rejects an edited bill total below its recorded payments', async () => {
+  const originalGetConnection = pool.getConnection;
+  const executions = [];
+  let rolledBack = false;
+  pool.getConnection = async () => ({
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => { rolledBack = true; },
+    release: () => {},
+    execute: async (query) => {
+      executions.push(query);
+      if (query.includes('SELECT paid_amount, source_tack_order_id')) {
+        return [[{ paid_amount: 100, source_tack_order_id: null }], []];
+      }
+      return [{ affectedRows: 1 }, []];
+    }
+  });
+  try {
+    await assert.rejects(updateBilling(84, {
+      customers: [{ name: 'A Customer' }],
+      products: [],
+      exchanges: [],
+      payment_type: 'FULL_PAYMENT',
+      sub_total: 99,
+      discount_amount: 0,
+      gst_amount: 0,
+      gst_rate: 0,
+      tax_mode: 'Tax Exclusive',
+      total_amount: 99
+    }, 'shop-user-1'), { code: 'BILL_TOTAL_BELOW_PAID' });
+  } finally {
+    pool.getConnection = originalGetConnection;
+  }
+  assert.equal(rolledBack, true);
+  assert.equal(executions.some((query) => query.includes('UPDATE billings')), false);
 });
 
 test('updates linked tack-order payment status when a bill is paid or refunded', async () => {
