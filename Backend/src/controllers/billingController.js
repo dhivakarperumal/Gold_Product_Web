@@ -59,12 +59,16 @@ async function validateRegisteredBillingCustomers(customers, userId) {
 function normalizeBillingCustomerProfile(body) {
   const name = normalizeText(body.full_name, 'Customer name', 150, true);
   const mobile = normalizeText(body.mobile, 'Customer mobile', 15, true);
+  const alternateMobile = normalizeText(body.alternate_mobile, 'Customer alternate mobile', 15);
   const email = normalizeText(body.email, 'Customer email', 254);
   const address = normalizeText(body.address, 'Customer address', 500);
-  const error = name.error || mobile.error || email.error || address.error;
+  const error = name.error || mobile.error || alternateMobile.error || email.error || address.error;
   if (error) return { error };
   if (!/^[+\d][\d\s()-]{5,14}$/.test(mobile.value)) {
     return { error: 'Enter a valid customer mobile number' };
+  }
+  if (alternateMobile.value && !/^[+\d][\d\s()-]{5,14}$/.test(alternateMobile.value)) {
+    return { error: 'Enter a valid customer alternate mobile number' };
   }
   if (email.value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value)) {
     return { error: 'Enter a valid customer email address' };
@@ -73,6 +77,7 @@ function normalizeBillingCustomerProfile(body) {
     customer: {
       full_name: name.value,
       mobile: mobile.value,
+      alternate_mobile: alternateMobile.value,
       email: email.value,
       address: address.value
     }
@@ -323,10 +328,14 @@ function normalizePeople(value, field) {
     }
     const name = normalizeText(person.name, `${field} ${index + 1} name`, 150, true);
     const phone = normalizeText(person.phone, `${field} ${index + 1} phone`, 32, true);
+    const alternateMobile = normalizeText(person.alternate_mobile, `${field} ${index + 1} alternate mobile`, 15);
     const email = normalizeText(person.email, `${field} ${index + 1} email`, 254);
     const address = normalizeText(person.address, `${field} ${index + 1} address`, 500);
-    if (name.error || phone.error || email.error || address.error) {
-      return { error: name.error || phone.error || email.error || address.error };
+    if (name.error || phone.error || alternateMobile.error || email.error || address.error) {
+      return { error: name.error || phone.error || alternateMobile.error || email.error || address.error };
+    }
+    if (alternateMobile.value && !/^[+\d][\d\s()-]{5,14}$/.test(alternateMobile.value)) {
+      return { error: `${field} ${index + 1} alternate mobile is invalid` };
     }
     const customerId = normalizeCustomerReferenceId(person.customer_id, `${field} ${index + 1} customer ID`);
     if (customerId.error) return customerId;
@@ -336,6 +345,7 @@ function normalizePeople(value, field) {
     entries.push({
       name: name.value,
       phone: phone.value,
+      alternate_mobile: alternateMobile.value,
       email: email.value,
       address: address.value,
       ...(customerId.value ? { customer_id: customerId.value } : {})

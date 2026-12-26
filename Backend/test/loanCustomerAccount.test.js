@@ -212,6 +212,7 @@ test('stores a billing customer profile without creating a login account', async
     const result = await resolveBillingCustomerProfile({
       full_name: 'Billing Customer',
       mobile: '9876543210',
+      alternate_mobile: '9876543211',
       email: 'customer@example.com',
       address: 'Tirupattur'
     }, adminUserId);
@@ -219,7 +220,11 @@ test('stores a billing customer profile without creating a login account', async
     assert.equal(result.created, true);
     assert.equal(result.customer.id, 31);
     assert.equal(result.customer.created_by, adminUserId);
-    assert.ok(queries.some(({ sql }) => sql.startsWith('INSERT INTO loan_customers')));
+    const insertQuery = queries.find(({ sql }) => sql.startsWith('INSERT INTO loan_customers'));
+    assert.ok(insertQuery);
+    assert.match(insertQuery.sql, /alternate_mobile/);
+    assert.equal(insertQuery.values[6], '9876543211');
+    assert.equal(result.customer.alternate_mobile, '9876543211');
     assert.ok(queries.some(({ sql }) => sql.startsWith('INSERT INTO customer_shops')));
     assert.ok(!queries.some(({ sql }) => sql.startsWith('INSERT INTO users')));
   } finally {

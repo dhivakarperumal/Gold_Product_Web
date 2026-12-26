@@ -12,7 +12,7 @@ import { resolveBackendImageUrl } from "../../Components/Home/productDisplay";
 import { printHtmlDocument } from "../printerAgent";
 import { getExchangeAmount, getExchangeNetWeight, getExchangeRate } from "./billingExchange";
 
-const EMPTY_CUSTOMER = { name: "", phone: "", email: "", address: "" };
+const EMPTY_CUSTOMER = { name: "", phone: "", alternate_mobile: "", email: "", address: "" };
 const PAYMENT_METHOD_OPTIONS = ["Cash", "UPI", "Card", "Bank Transfer", "Cheque", "Other"];
 const BILL_PAGE_SIZE = 10;
 const BILLING_BACKUP_FORMAT = "gold-shop-billing-backup";
@@ -493,6 +493,7 @@ function getTackOrderPrefill(order) {
       customer_id: customer.customer_id ? String(customer.customer_id) : "",
       name: customer.name || "",
       phone: customer.phone || "",
+      alternate_mobile: customer.alternate_mobile || "",
       email: customer.email || "",
       address
     }],
@@ -1434,6 +1435,7 @@ export default function BillingManagement() {
     const footerMessage = escapeHtml(receiptSettings.footerMessage);
     const customerNames = billCustomers.map((customer) => customer.name).filter(Boolean).join(", ");
     const customerPhones = billCustomers.map((customer) => customer.phone).filter(Boolean).join(", ");
+    const customerAlternatePhones = billCustomers.map((customer) => customer.alternate_mobile).filter(Boolean).join(", ");
     const customerAddresses = billCustomers.map((customer) => customer.address).filter(Boolean).join(", ");
     const customerEmails = billCustomers.map((customer) => customer.email).filter(Boolean).join(", ");
     const paymentMethod = escapeHtml(bill.payment_method || "—");
@@ -1526,6 +1528,7 @@ export default function BillingManagement() {
               <div class="party-row">
                 <div class="party-field"><span>Date:</span><strong>${escapeHtml(date)}</strong></div>
                 ${customerPhones ? `<div class="party-field"><span>Cell:</span><strong>${escapeHtml(customerPhones)}</strong></div>` : "<div></div>"}
+                ${customerAlternatePhones ? `<div class="party-field"><span>Alternate Cell:</span><strong>${escapeHtml(customerAlternatePhones)}</strong></div>` : ""}
               </div>
               <div class="party-row"><div class="party-field"><span>Party Name:</span><strong>${escapeHtml(customerNames || "—")}</strong></div></div>
               ${customerAddresses ? `<div class="party-row"><div class="party-field"><span>Party Address:</span><strong>${escapeHtml(customerAddresses)}</strong></div></div>` : ""}
@@ -1750,7 +1753,7 @@ export default function BillingManagement() {
           previous_due_bills: [],
           previous_due_lookup_failed: false,
           ...(row.customer_id || row.lookup_status === "found"
-            ? { name: "", email: "", address: "" }
+            ? { name: "", alternate_mobile: "", email: "", address: "" }
             : {})
         } : {})
       }
@@ -1796,6 +1799,7 @@ export default function BillingManagement() {
           ...(match ? {
             customer_id: match.id ? String(match.id) : "",
             name: match.full_name || row.name,
+            alternate_mobile: match.alternate_mobile || "",
             email: match.email || "",
             address,
             lookup_status: "found"
@@ -2035,6 +2039,7 @@ export default function BillingManagement() {
         const { data } = await api.post("/billings/customers/resolve", {
           full_name: customer.name.trim(),
           mobile: customer.phone.trim(),
+          alternate_mobile: (customer.alternate_mobile || "").trim(),
           email: customer.email.trim(),
           address: customer.address.trim()
         });
@@ -2044,6 +2049,7 @@ export default function BillingManagement() {
           customer_id: String(data.id),
           name: data.full_name || customer.name,
           phone: data.mobile || customer.phone,
+          alternate_mobile: data.alternate_mobile || customer.alternate_mobile,
           email: data.email || "",
           address: data.address || ""
         };
@@ -2549,11 +2555,19 @@ export default function BillingManagement() {
                         </p>
                       )}
                     </div>
+                    <TextField
+                      label="Alternate Mobile"
+                      value={customer.alternate_mobile || ""}
+                      onChange={(value) => updateBillingCustomer(index, "alternate_mobile", value)}
+                      type="tel"
+                      maxLength={15}
+                      placeholder="Enter alternate mobile"
+                    />
                     <TextField label="Email Address" value={customer.email} onChange={(value) => updateBillingCustomer(index, "email", value)} type="email" placeholder="Enter email address" />
-                    <label className={labelClass}>
+                    <label className={`${labelClass} md:col-span-2`}>
                       Address
                       <textarea
-                        className={`${inputClass} min-h-20`}
+                        className={`${inputClass} min-h-20 w-full`}
                         value={customer.address}
                         onChange={(event) => updateBillingCustomer(index, "address", event.target.value)}
                         rows="2"
@@ -3033,6 +3047,7 @@ export default function BillingManagement() {
                   <div key={`${customer.email || customer.name}-${index}`} className="mb-3 text-sm text-slate-600 last:mb-0">
                     <p className="font-semibold text-slate-800">{customer.name}</p>
                     {customer.phone && <p>{customer.phone}</p>}
+                    {customer.alternate_mobile && <p>Alternate: {customer.alternate_mobile}</p>}
                     {customer.email && <p>{customer.email}</p>}
                     {customer.address && <p>{customer.address}</p>}
                   </div>

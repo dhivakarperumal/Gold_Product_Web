@@ -583,14 +583,15 @@ async function resolveBillingCustomerProfile(customer, ownerUserId) {
       const profile = accounts[0] ? {
         full_name: accounts[0].name || customer.full_name,
         mobile: accounts[0].phone || customer.mobile,
+        alternate_mobile: customer.alternate_mobile || null,
         email: accounts[0].email || customer.email,
         address: accounts[0].address || customer.address
       } : customer;
       const [result] = await connection.execute(
         `INSERT INTO loan_customers
           (customer_code, user_id, created_by, updated_by, customer_type,
-           full_name, mobile, email, address)
-         VALUES (?, ?, ?, ?, 'Individual', ?, ?, ?, ?)`,
+           full_name, mobile, alternate_mobile, email, address)
+         VALUES (?, ?, ?, ?, 'Individual', ?, ?, ?, ?, ?)`,
         [
           customerCode,
           linkedUserId,
@@ -598,6 +599,7 @@ async function resolveBillingCustomerProfile(customer, ownerUserId) {
           ownerUserId,
           profile.full_name,
           profile.mobile,
+          profile.alternate_mobile || null,
           profile.email || null,
           profile.address || null
         ]
@@ -616,6 +618,7 @@ async function resolveBillingCustomerProfile(customer, ownerUserId) {
         customer_type: 'Individual',
         full_name: profile.full_name,
         mobile: profile.mobile,
+        alternate_mobile: profile.alternate_mobile || null,
         email: profile.email || null,
         address: profile.address || null
       };

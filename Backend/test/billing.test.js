@@ -24,6 +24,7 @@ const billingInput = (overrides = {}) => ({
   customers: [{
     name: 'A Customer',
     phone: '9876543210',
+    alternate_mobile: '9876543211',
     email: 'a@example.com',
     address: '12 Gold Street'
   }],
@@ -100,6 +101,17 @@ test('defaults GST to 0% for full-payment billing totals', () => {
 test('preserves each customer address in the saved billing payload', () => {
   const result = normalizeBilling(billingInput());
   assert.equal(result.billing.customers[0].address, '12 Gold Street');
+});
+
+test('preserves and validates each customer alternate mobile number', () => {
+  const result = normalizeBilling(billingInput());
+  assert.equal(result.error, undefined);
+  assert.equal(result.billing.customers[0].alternate_mobile, '9876543211');
+
+  const invalid = normalizeBilling(billingInput({
+    customers: [{ ...billingInput().customers[0], alternate_mobile: '1234567890123456' }]
+  }));
+  assert.match(invalid.error, /alternate mobile/i);
 });
 
 test('preserves registered customer IDs and rejects invalid IDs in billing details', () => {
