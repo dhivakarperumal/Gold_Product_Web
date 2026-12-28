@@ -13,6 +13,7 @@ const {
   createBilling,
   exportBillingHistory,
   getBillingById,
+  getBillingPaymentHistory,
   listBillings,
   deleteBilling,
   recordBillingPayment,
@@ -834,6 +835,60 @@ test('only returns a bill when it belongs to the authenticated user', async () =
     pool.execute = originalExecute;
   }
   assert.match(capturedQuery.query, /WHERE b\.id = \? AND b\.user_id = \?/);
+  assert.deepEqual(capturedQuery.values, [42, 'shop-user-1']);
+});
+
+test('returns payment history with the remaining bill balance after each installment', async () => {
+  const originalExecute = pool.execute;
+  let capturedQuery;
+  pool.execute = async (query, values) => {
+    capturedQuery = { query, values };
+    return [[
+      {
+        total_amount: 150000,
+        id: 1,
+        payment_kind: 'PAYMENT',
+        amount: 50000,
+        payment_method: 'Cash',
+        reference_number: '',
+        payment_date: '2026-12-01 10:00:00'
+      },
+      {
+        total_amount: 150000,
+        id: 2,
+        payment_kind: 'PAYMENT',
+        amount: 25000,
+        payment_method: 'UPI',
+        reference_number: 'UPI-001',
+        payment_date: '2026-12-02 10:00:00'
+      },
+      {
+        total_amount: 150000,
+        id: 3,
+        payment_kind: 'PAYMENT',
+        amount: 50000,
+        payment_method: 'Cash',
+        reference_number: '',
+        payment_date: '2026-12-03 10:00:00'
+      }
+    ], []];
+  };
+  try {
+    const payments = await getBillingPaymentHistory(42, 'shop-user-1');
+    assert.deepEqual(payments.map(({ amount, paid_total_after, balance_due_after }) => ({
+      amount,
+      paid_total_after,
+      balance_due_after
+    })), [
+      { amount: 50000, paid_total_after: 50000, balance_due_after: 100000 },
+      { amount: 25000, paid_total_after: 75000, balance_due_after: 75000 },
+      { amount: 50000, paid_total_after: 125000, balance_due_after: 25000 }
+    ]);
+  } finally {
+    pool.execute = originalExecute;
+  }
+  assert.match(capturedQuery.query, /WHERE b\.id = \? AND b\.user_id = \?/);
+  assert.match(capturedQuery.query, /ORDER BY p\.payment_date, p\.id/);
   assert.deepEqual(capturedQuery.values, [42, 'shop-user-1']);
 });
 

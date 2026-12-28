@@ -9,12 +9,14 @@ import {
   FiEdit2,
   FiEye,
   FiFilter,
+  FiFileText,
   FiGrid,
   FiList,
   FiMapPin,
   FiPlus,
   FiSearch,
   FiTrash2,
+  FiUpload,
   FiUser,
   FiUsers,
   FiX
@@ -48,6 +50,166 @@ const EMPTY_CUSTOMER = {
   photo_url: "",
   notes: ""
 };
+const CUSTOMER_EXPORT_COLUMNS = [
+  { header: "Full Name", key: "full_name", width: 28 },
+  { header: "Mobile", key: "mobile", width: 18 },
+  { header: "Alternate Mobile", key: "alternate_mobile", width: 18 },
+  { header: "Email", key: "email", width: 30 },
+  { header: "Date of Birth", key: "date_of_birth", width: 16 },
+  { header: "Gender", key: "gender", width: 14 },
+  { header: "Occupation", key: "occupation", width: 22 },
+  { header: "Address", key: "address", width: 36 },
+  { header: "City", key: "city", width: 20 },
+  { header: "District", key: "district", width: 20 },
+  { header: "State", key: "state", width: 20 },
+  { header: "Pincode", key: "pincode", width: 14 },
+  { header: "Guarantor Name", key: "guarantor_name", width: 26 },
+  { header: "Guarantor Mobile", key: "guarantor_mobile", width: 18 },
+  { header: "Guarantor Email", key: "guarantor_email", width: 30 },
+  { header: "Guarantor Relationship", key: "guarantor_relationship", width: 24 },
+  { header: "Guarantor Address", key: "guarantor_address", width: 36 },
+  { header: "KYC Status", key: "kyc_status", width: 16 },
+  { header: "Notes", key: "notes", width: 36 }
+];
+const CUSTOMER_IMPORT_FIELDS = CUSTOMER_EXPORT_COLUMNS
+  .map(({ key }) => key)
+  .filter((key) => key !== "kyc_status");
+const CUSTOMER_TEMPLATE_COLUMNS = CUSTOMER_EXPORT_COLUMNS
+  .filter(({ key }) => CUSTOMER_IMPORT_FIELDS.includes(key));
+const MAX_CUSTOMER_IMPORT_SIZE = 8 * 1024 * 1024;
+const MAX_CUSTOMER_IMPORT_ROWS = 5000;
+const CUSTOMER_EXCEL_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+async function createCustomerWorkbook(customerRows) {
+  const { default: ExcelJS } = await import("exceljs");
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "Gold Shop Customer Management";
+  workbook.created = new Date();
+  const worksheet = workbook.addWorksheet("Customers");
+  worksheet.columns = CUSTOMER_EXPORT_COLUMNS;
+  worksheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+  worksheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF07564B" } };
+  customerRows.forEach((customer) => {
+    const row = {};
+    CUSTOMER_EXPORT_COLUMNS.forEach(({ key }) => {
+      const value = customer[key];
+      row[key] = key === "date_of_birth" && value ? String(value).slice(0, 10) : value ?? "";
+    });
+    worksheet.addRow(row);
+  });
+  worksheet.views = [{ state: "frozen", ySplit: 1 }];
+  return new Blob([await workbook.xlsx.writeBuffer()], { type: CUSTOMER_EXCEL_CONTENT_TYPE });
+}
+
+async function createCustomerTemplateWorkbook() {
+  const { default: ExcelJS } = await import("exceljs");
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "Gold Shop Customer Management";
+  workbook.created = new Date();
+  const worksheet = workbook.addWorksheet("Customers");
+  worksheet.columns = CUSTOMER_TEMPLATE_COLUMNS;
+  worksheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+  worksheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF07564B" } };
+  worksheet.views = [{ state: "frozen", ySplit: 1 }];
+
+  const instructions = workbook.addWorksheet("Instructions");
+  instructions.columns = [{ width: 28 }, { width: 90 }];
+  instructions.addRows([
+    ["Customer Import Template", "Enter customer details in the Customers sheet."],
+    ["Required fields", "Full Name, Mobile, and Gender are required."],
+    ["Gender", "Use Male, Female, or Other."],
+    ["Date of Birth", "If provided, use YYYY-MM-DD format."],
+    ["Duplicate records", "Rows with a mobile number or email already in the shop or file are skipped."],
+    ["Customer Code and Customer Type", "Do not enter these fields; they are generated/defaulted automatically."]
+  ]);
+  instructions.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+  instructions.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF07564B" } };
+
+  return new Blob([await workbook.xlsx.writeBuffer()], { type: CUSTOMER_EXCEL_CONTENT_TYPE });
+}
+
+async function parseCustomerWorkbook(file) {
+  if (file.size > MAX_CUSTOMER_IMPORT_SIZE) throw new Error("Excel files must be 8 MB or smaller.");
+  const { default: ExcelJS } = await import("exceljs");
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await file.arrayBuffer());
+  const worksheet = workbook.getWorksheet("Customers") || workbook.worksheets[0];
+  if (!worksheet || worksheet.rowCount < 1) throw new Error("The Excel file has no customer worksheet.");
+
+  const normalizeHeader = (value) => String(value || "").toLowerCase().replace(/[^a-z]/g, "");
+  const headers = worksheet.getRow(1).values.slice(1).map(normalizeHeader);
+  const aliases = {
+    fullname: "full_name",
+    customername: "full_name",
+    name: "full_name",
+    phone: "mobile",
+    primarymobile: "mobile",
+    customermobile: "mobile",
+    customerphone: "mobile",
+    emailaddress: "email",
+    emailid: "email",
+    mailid: "email",
+    alternatemobile: "alternate_mobile",
+    dateofbirth: "date_of_birth",
+    dob: "date_of_birth",
+    guarantorphone: "guarantor_mobile"
+  };
+  const fieldColumns = new Map();
+  headers.forEach((header, index) => {
+    const key = aliases[header] || CUSTOMER_IMPORT_FIELDS.find(
+      (field) => normalizeHeader(field) === header
+    );
+    if (key && !fieldColumns.has(key)) fieldColumns.set(key, index + 1);
+  });
+  const missingFields = ["full_name", "mobile", "gender"].filter((field) => !fieldColumns.has(field));
+  if (missingFields.length) {
+    throw new Error(`Excel file must include these columns: ${missingFields.join(", ")}.`);
+  }
+
+  const cellText = (value) => {
+    if (value == null) return "";
+    if (value instanceof Date) return value.toISOString().slice(0, 10);
+    if (typeof value === "string" || typeof value === "number") return String(value).trim();
+    if (typeof value === "object" && typeof value.text === "string") return value.text.trim();
+    if (typeof value === "object" && Array.isArray(value.richText)) {
+      return value.richText.map((part) => part.text || "").join("").trim();
+    }
+    return "";
+  };
+  const importedRows = [];
+  for (let rowNumber = 2; rowNumber <= worksheet.rowCount; rowNumber += 1) {
+    const row = worksheet.getRow(rowNumber);
+    const customer = Object.fromEntries(CUSTOMER_IMPORT_FIELDS.map((field) => [
+      field,
+      fieldColumns.has(field) ? cellText(row.getCell(fieldColumns.get(field)).value) : ""
+    ]));
+    if (Object.values(customer).every((value) => !value)) continue;
+    if (!customer.full_name || !customer.mobile || !customer.gender) {
+      throw new Error(`Excel row ${rowNumber} must include Full Name, Mobile, and Gender.`);
+    }
+    if (!["Male", "Female", "Other"].includes(customer.gender)) {
+      throw new Error(`Excel row ${rowNumber} Gender must be Male, Female, or Other.`);
+    }
+    if (customer.date_of_birth && !/^\d{4}-\d{2}-\d{2}$/.test(customer.date_of_birth)) {
+      throw new Error(`Excel row ${rowNumber} Date of Birth must use YYYY-MM-DD format.`);
+    }
+    importedRows.push({ rowNumber, customer });
+    if (importedRows.length > MAX_CUSTOMER_IMPORT_ROWS) {
+      throw new Error(`Excel file cannot contain more than ${MAX_CUSTOMER_IMPORT_ROWS} customer rows.`);
+    }
+  }
+  if (!importedRows.length) throw new Error("The Excel file contains no customer data rows.");
+  return importedRows;
+}
+
+function downloadCustomerWorkbook(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 const INDIAN_STATES_AND_UTS = [
   "Andhra Pradesh",
@@ -259,6 +421,10 @@ export default function LoanCustomerManagement() {
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [form, setForm] = useState(EMPTY_CUSTOMER);
   const [saving, setSaving] = useState(false);
+  const [importingCustomers, setImportingCustomers] = useState(false);
+  const [exportingCustomers, setExportingCustomers] = useState(false);
+  const [preparingCustomerTemplate, setPreparingCustomerTemplate] = useState(false);
+  const customerImportInputRef = useRef(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [photoPreview, setPhotoPreview] = useState({ reference: "", url: "" });
   const [customerPhotoPreviews, setCustomerPhotoPreviews] = useState({});
@@ -376,6 +542,116 @@ export default function LoanCustomerManagement() {
     setDocumentNumbers({});
     setDocumentType("");
     setIsFormOpen(true);
+  };
+
+  const exportCustomers = async () => {
+    setExportingCustomers(true);
+    try {
+      const workbook = await createCustomerWorkbook(filteredCustomers);
+      downloadCustomerWorkbook(
+        workbook,
+        `gold-shop-customers-${new Date().toISOString().slice(0, 10)}.xlsx`
+      );
+      toast.success(`${filteredCustomers.length} customer record${filteredCustomers.length === 1 ? "" : "s"} exported.`);
+    } catch (error) {
+      console.error("Failed to export customer records:", error);
+      toast.error(error.message || "Could not export customer records.");
+    } finally {
+      setExportingCustomers(false);
+    }
+  };
+
+  const downloadCustomerTemplate = async () => {
+    setPreparingCustomerTemplate(true);
+    try {
+      const workbook = await createCustomerTemplateWorkbook();
+      downloadCustomerWorkbook(workbook, "gold-shop-customer-import-template.xlsx");
+      toast.success("Customer import template downloaded.");
+    } catch (error) {
+      console.error("Failed to create customer import template:", error);
+      toast.error(error.message || "Could not create customer import template.");
+    } finally {
+      setPreparingCustomerTemplate(false);
+    }
+  };
+
+  const importCustomers = async (event) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    setImportingCustomers(true);
+    try {
+      const importedRows = await parseCustomerWorkbook(file);
+      const { data: existingCustomers } = await api.get("/loan-customers");
+      if (!Array.isArray(existingCustomers)) {
+        throw new Error("The server returned an invalid customer list for duplicate checking.");
+      }
+      const existingMobiles = new Set(existingCustomers.map((customer) =>
+        String(customer.mobile || "").replace(/\D/g, "")
+      ).filter(Boolean));
+      const existingEmails = new Set(existingCustomers.map((customer) =>
+        String(customer.email || "").trim().toLowerCase()
+      ).filter(Boolean));
+      const seenImportMobiles = new Set();
+      const seenImportEmails = new Set();
+      const rowErrors = [];
+      let importedCount = 0;
+      let skippedCount = 0;
+      let linkedExistingCount = 0;
+
+      for (const { rowNumber, customer } of importedRows) {
+        const mobileKey = String(customer.mobile || "").replace(/\D/g, "");
+        const emailKey = String(customer.email || "").trim().toLowerCase();
+        if (existingMobiles.has(mobileKey) || seenImportMobiles.has(mobileKey)
+          || (emailKey && (existingEmails.has(emailKey) || seenImportEmails.has(emailKey)))) {
+          skippedCount += 1;
+          continue;
+        }
+        seenImportMobiles.add(mobileKey);
+        if (emailKey) seenImportEmails.add(emailKey);
+        try {
+          const { data } = await api.post("/loan-customers", {
+            ...customer,
+            kyc_status: "Pending"
+          });
+          if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new Error("The server returned an invalid customer record.");
+          }
+          if (data.linked_existing) {
+            linkedExistingCount += 1;
+            existingMobiles.add(mobileKey);
+            if (emailKey) existingEmails.add(emailKey);
+          } else {
+            importedCount += 1;
+            existingMobiles.add(mobileKey);
+            if (emailKey) existingEmails.add(emailKey);
+          }
+        } catch (error) {
+          console.error(`Failed to import customer from Excel row ${rowNumber}:`, error);
+          rowErrors.push({
+            rowNumber,
+            message: error.response?.data?.message || error.message || "Import failed"
+          });
+        }
+      }
+
+      await loadCustomers();
+      const summary = `${importedCount} imported, ${skippedCount} duplicate${skippedCount === 1 ? "" : "s"} skipped by mobile/email, ${linkedExistingCount} existing profile${linkedExistingCount === 1 ? "" : "s"} linked, ${rowErrors.length} failed.`;
+      if (rowErrors.length) {
+        const errorDetails = rowErrors.slice(0, 3)
+          .map(({ rowNumber, message }) => `Row ${rowNumber}: ${message}`)
+          .join(" ");
+        toast.error(`${summary} ${errorDetails}`);
+      } else {
+        toast.success(summary);
+      }
+    } catch (error) {
+      console.error("Failed to import customer records:", error);
+      toast.error(error.response?.data?.message || error.message || "Could not import customer records.");
+    } finally {
+      setImportingCustomers(false);
+    }
   };
 
   const openEditCustomer = async (customer) => {
@@ -827,19 +1103,53 @@ export default function LoanCustomerManagement() {
 
   return (
     <main className="min-h-screen space-y-5 text-slate-800">
-      <header className="flex flex-col justify-between gap-5 overflow-hidden rounded-2xl bg-gradient-to-r from-[#064A41] to-[#087568] px-6 py-6 text-white shadow-[0_14px_35px_rgba(0,59,59,0.16)] sm:flex-row sm:items-center sm:px-8 sm:py-7">
-        <div>
+      <header className="flex flex-col justify-between gap-5 overflow-hidden rounded-2xl bg-gradient-to-r from-[#064A41] to-[#087568] px-6 py-6 text-white shadow-[0_14px_35px_rgba(0,59,59,0.16)] xl:flex-row xl:items-center xl:px-8 xl:py-7">
+        <div className="xl:min-w-0 xl:flex-1">
           <p className="text-[11px] font-black uppercase tracking-[0.2em] text-emerald-200">Loan Management · Customer Records</p>
           <h1 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">Customer overview</h1>
           <p className="mt-1.5 text-sm text-emerald-50/80">Manage borrower profiles, contact information, and KYC verification.</p>
         </div>
-        <button
-          type="button"
-          onClick={openAddCustomer}
-          className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-extrabold text-[#064A41] shadow-lg transition hover:-translate-y-0.5 hover:bg-emerald-50"
-        >
-          <FiPlus size={18} /> Add New Customer
-        </button>
+        <div className="grid w-full grid-cols-2 items-center gap-2 xl:w-auto xl:min-w-[440px] xl:max-w-[500px] 2xl:flex 2xl:flex-nowrap 2xl:max-w-none">
+          <input
+            ref={customerImportInputRef}
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            onChange={importCustomers}
+            className="hidden"
+            aria-label="Import customer records from Excel"
+          />
+          <button
+            type="button"
+            onClick={() => customerImportInputRef.current?.click()}
+            disabled={importingCustomers || exportingCustomers || preparingCustomerTemplate}
+            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-white/40 bg-white/10 px-4 py-3 text-sm font-bold text-white transition hover:bg-white/20 disabled:cursor-wait disabled:opacity-60 2xl:w-auto 2xl:whitespace-nowrap"
+          >
+            <FiUpload size={16} /> {importingCustomers ? "Importing..." : "Import Excel"}
+          </button>
+          <button
+            type="button"
+            onClick={exportCustomers}
+            disabled={importingCustomers || exportingCustomers || preparingCustomerTemplate || loading}
+            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-white/40 bg-white/10 px-4 py-3 text-sm font-bold text-white transition hover:bg-white/20 disabled:cursor-wait disabled:opacity-60 2xl:w-auto 2xl:whitespace-nowrap"
+          >
+            <FiDownload size={16} /> {exportingCustomers ? "Exporting..." : "Export Excel"}
+          </button>
+          <button
+            type="button"
+            onClick={downloadCustomerTemplate}
+            disabled={importingCustomers || exportingCustomers || preparingCustomerTemplate}
+            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-white/40 bg-white/10 px-4 py-3 text-sm font-bold text-white transition hover:bg-white/20 disabled:cursor-wait disabled:opacity-60 2xl:w-auto 2xl:whitespace-nowrap"
+          >
+            <FiFileText size={16} /> {preparingCustomerTemplate ? "Preparing..." : "Download Template"}
+          </button>
+          <button
+            type="button"
+            onClick={openAddCustomer}
+            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-extrabold text-[#064A41] shadow-lg transition hover:-translate-y-0.5 hover:bg-emerald-50 2xl:w-auto 2xl:whitespace-nowrap"
+          >
+            <FiPlus size={18} /> Add New Customer
+          </button>
+        </div>
       </header>
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1088,7 +1398,6 @@ export default function LoanCustomerManagement() {
                     <p className="mt-1 text-xs text-slate-500">Basic identity and account information.</p>
                   </div>
                   <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                    <CustomerSelect label="Customer Type" name="customer_type" value={form.customer_type} onChange={handleChange} options={["Individual", "Business"]} required />
                     <CustomerField label="Full Name" name="full_name" value={form.full_name} onChange={handleChange} required placeholder="Enter full name" />
                     <CustomerField label="Mobile" name="mobile" value={form.mobile} onChange={handleChange} required placeholder="Enter phone number" />
                     <CustomerField label="Alternate Mobile" name="alternate_mobile" value={form.alternate_mobile} onChange={handleChange} placeholder="Enter alternate phone number" />

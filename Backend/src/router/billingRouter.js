@@ -1,6 +1,7 @@
 const express = require('express');
 const {
   exportBillingHistory,
+  getBillingPayments,
   getBillingCustomerByMobile,
   getBillings,
   getBillingByTackOrder,
@@ -20,6 +21,7 @@ router.get('/export', exportBillingHistory);
 router.post('/import', importBillingHistory);
 router.get('/customers/lookup', getBillingCustomerByMobile);
 router.post('/customers/resolve', postBillingCustomerProfile);
+router.get('/:id/payments', getBillingPayments);
 router.get('/', getBillings);
 router.get('/by-tack-order/:tackOrderId', getBillingByTackOrder);
 router.post('/', postBilling);

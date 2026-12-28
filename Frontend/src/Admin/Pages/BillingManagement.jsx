@@ -1,7 +1,7 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { FiArrowLeft, FiBox, FiCalendar, FiCheckCircle, FiChevronDown, FiCreditCard, FiDollarSign, FiDownload, FiEdit2, FiEye, FiFileText, FiGrid, FiImage, FiList, FiMessageCircle, FiPlus, FiPrinter, FiRepeat, FiSave, FiSearch, FiTrash2, FiUpload, FiUser, FiX } from "react-icons/fi";
+import { FiArrowLeft, FiBox, FiCalendar, FiCheckCircle, FiChevronDown, FiClock, FiCreditCard, FiDollarSign, FiDownload, FiEdit2, FiEye, FiFileText, FiGrid, FiImage, FiList, FiMessageCircle, FiPlus, FiPrinter, FiRepeat, FiSave, FiSearch, FiTrash2, FiUpload, FiUser, FiX } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import api from "../../api";
 import DateRangeFilter from "../Components/DateRangeFilter";
@@ -976,6 +976,9 @@ export default function BillingManagement() {
   const [cashCollectedManuallyEdited, setCashCollectedManuallyEdited] = useState(false);
   const [cashCollectionMethod, setCashCollectionMethod] = useState("Cash");
   const [viewingBill, setViewingBill] = useState(null);
+  const [viewingPaymentHistoryBill, setViewingPaymentHistoryBill] = useState(null);
+  const [billPaymentHistoryResult, setBillPaymentHistoryResult] = useState(null);
+  const [billPaymentHistoryVersion, setBillPaymentHistoryVersion] = useState(0);
   const [pendingBillShare, setPendingBillShare] = useState(null);
   const [preparingShareBillId, setPreparingShareBillId] = useState(null);
   const [collectingPayment, setCollectingPayment] = useState(null);
@@ -992,6 +995,8 @@ export default function BillingManagement() {
   const billingCustomerLookupTimers = useRef(new Map());
   const [products, setProducts] = useState(() => tackOrderPrefill?.products || []);
   const [productToAdd, setProductToAdd] = useState({ ...EMPTY_MANUAL_PRODUCT });
+  const [editingProductIndex, setEditingProductIndex] = useState(null);
+  const productFormRef = useRef(null);
   const [gstRateInput, setGstRateInput] = useState(() => (
     tackOrderPrefill?.gstEnabled ? String(tackOrderPrefill.gstRate) : "0"
   ));
@@ -1103,6 +1108,40 @@ export default function BillingManagement() {
 
   useEffect(() => { loadBills(); }, [loadBills]);
   useEffect(() => { loadCatalogProducts(); }, [loadCatalogProducts]);
+  const paymentHistoryBill = viewingPaymentHistoryBill || viewingBill;
+  const viewingBillId = paymentHistoryBill?.id;
+  useEffect(() => {
+    if (viewingBillId == null) return undefined;
+
+    let active = true;
+    const requestVersion = billPaymentHistoryVersion;
+    api.get(`/billings/${viewingBillId}/payments`)
+      .then(({ data }) => {
+        if (!Array.isArray(data?.payments)) {
+          throw new TypeError("The payment history response must contain a payments array.");
+        }
+        if (active) {
+          setBillPaymentHistoryResult({
+            billId: String(viewingBillId),
+            version: requestVersion,
+            payments: data.payments,
+            error: ""
+          });
+        }
+      })
+      .catch((error) => {
+        console.error("Failed to load bill payment history:", error);
+        if (active) {
+          setBillPaymentHistoryResult({
+            billId: String(viewingBillId),
+            version: requestVersion,
+            payments: [],
+            error: error.response?.data?.message || error.message || "Could not load payment history."
+          });
+        }
+      });
+    return () => { active = false; };
+  }, [viewingBillId, billPaymentHistoryVersion]);
   useEffect(() => {
     let active = true;
     api.get("/product-names")
@@ -1209,6 +1248,12 @@ export default function BillingManagement() {
       return searchableValues.some((value) => String(value || "").toLowerCase().includes(query));
     });
   }, [bills, billSearch, paymentFilter]);
+  const hasCurrentPaymentHistory = billPaymentHistoryResult
+    && billPaymentHistoryResult.billId === String(viewingBillId)
+    && billPaymentHistoryResult.version === billPaymentHistoryVersion;
+  const billPaymentHistory = hasCurrentPaymentHistory ? billPaymentHistoryResult.payments : [];
+  const billPaymentHistoryLoading = Boolean(viewingBillId) && !hasCurrentPaymentHistory;
+  const billPaymentHistoryError = hasCurrentPaymentHistory ? billPaymentHistoryResult.error : "";
   const billPageCount = Math.max(1, Math.ceil(visibleBills.length / BILL_PAGE_SIZE));
   const displayBillPage = Math.min(billPage, billPageCount);
   const pageBills = useMemo(() => {
@@ -1640,6 +1685,7 @@ export default function BillingManagement() {
     setCashCollectionMethod("Cash");
     setCustomers([{ ...EMPTY_CUSTOMER }]);
     setProducts([]);
+    setEditingProductIndex(null);
     setProductToAdd(getEmptyManualProduct(metalRates));
     setDiscountInput("");
     setGstRateInput("0");
@@ -1661,6 +1707,7 @@ export default function BillingManagement() {
       product_id: String(product.product_id || ""),
       quantity: Number(product.quantity) || 1
     })));
+    setEditingProductIndex(null);
     setTackOrderSourceId(null);
     setTackOrderSourceNo("");
     setTackOrderAdvanceAmount("0");
@@ -1735,6 +1782,8 @@ export default function BillingManagement() {
         idempotency_key: `billing-payment:${collectingPayment.id}:${Date.now()}:${Math.random().toString(36).slice(2, 12)}`
       });
       if (viewingBill?.id === data.id) setViewingBill(data);
+      if (viewingPaymentHistoryBill?.id === data.id) setViewingPaymentHistoryBill(data);
+      setBillPaymentHistoryVersion((version) => version + 1);
       setCollectingPayment(null);
       toast.success("Payment recorded and bill balance updated.");
       await loadBills();
@@ -1935,20 +1984,80 @@ export default function BillingManagement() {
   };
 
   const addSelectedProduct = () => {
+    let product;
     if (productEntryMode === "catalog") {
       if (!productToAdd.product_id) {
         toast.error("Choose a catalog product before adding it.");
         return;
       }
-      setProducts((rows) => [...rows, productToAdd]);
+      product = productToAdd;
     } else {
-      const { product, error } = buildManualBillProduct(productToAdd, savedProductNames);
-      if (error) {
-        toast.error(error);
+      const result = buildManualBillProduct(productToAdd, savedProductNames);
+      if (result.error) {
+        toast.error(result.error);
         return;
       }
+      product = result.product;
+    }
+    if (editingProductIndex !== null) {
+      const originalProduct = products[editingProductIndex];
+      setProducts((rows) => rows.map((row, index) => (
+        index === editingProductIndex
+          ? {
+            ...product,
+            product_id: product.product_id || originalProduct?.product_id || "",
+            ...(product.product_name === originalProduct?.product_name
+              ? { product_name_tamil: originalProduct.product_name_tamil || product.product_name_tamil }
+              : {})
+          }
+          : row
+      )));
+      setEditingProductIndex(null);
+      toast.success("Product details updated.");
+    } else {
       setProducts((rows) => [...rows, product]);
     }
+    setProductToAdd(productEntryMode === "manual"
+      ? getEmptyManualProduct(metalRates)
+      : { ...EMPTY_PRODUCT });
+  };
+
+  const editBillProduct = (index, product) => {
+    const isManualProduct = !product.product_id;
+    setProductEntryMode(isManualProduct ? "manual" : "catalog");
+    setEditingProductIndex(index);
+    if (isManualProduct) {
+      setProductToAdd({
+        ...getEmptyManualProduct(metalRates),
+        ...product,
+        product_id: "",
+        metal_type: product.metal_type || "Gold",
+        gross_weight: String(product.gross_weight ?? product.net_gold_weight ?? ""),
+        stone_weight: String(product.stone_weight ?? 0),
+        making_charge_type: product.making_charge_type || "Fixed Amount",
+        making_charge: String(product.making_charge ?? 0),
+        coolie: String(product.coolie ?? 0),
+        wastage_type: product.wastage_type || "Fixed Amount",
+        wastage: String(product.wastage ?? 0),
+        rate_per_gram: String(product.rate_per_gram ?? ""),
+        quantity: Number(product.quantity) || 1,
+        price: ""
+      });
+    } else {
+      setProductToAdd({
+        ...EMPTY_PRODUCT,
+        ...product,
+        product_id: String(product.product_id),
+        quantity: Number(product.quantity) || 1
+      });
+    }
+    window.requestAnimationFrame(() => {
+      productFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
+
+  const cancelProductEdit = () => {
+    setEditingProductIndex(null);
     setProductToAdd(productEntryMode === "manual"
       ? getEmptyManualProduct(metalRates)
       : { ...EMPTY_PRODUCT });
@@ -2390,6 +2499,7 @@ export default function BillingManagement() {
                         <td className="px-4 py-4">
                           <div className="flex justify-end gap-0.5">
                             <button type="button" onClick={() => setViewingBill(bill)} className="rounded-md p-2 text-sky-700 hover:bg-sky-50" aria-label={`View bill ${bill.invoice_no}`} title="View"><FiEye /></button>
+                            <button type="button" onClick={() => setViewingPaymentHistoryBill(bill)} className="rounded-md p-2 text-indigo-700 hover:bg-indigo-50" aria-label={`View payment history for ${bill.invoice_no}`} title="Payment history"><FiClock /></button>
                             <button type="button" onClick={() => printBill(bill)} className="rounded-md p-2 text-[#00695C] hover:bg-emerald-50" aria-label={`Print bill ${bill.invoice_no}`} title="Print"><FiPrinter /></button>
                             <button type="button" onClick={() => downloadBillPdf(bill)} className="rounded-md p-2 text-violet-700 hover:bg-violet-50" aria-label={`Download bill ${bill.invoice_no} as PDF`} title="Download PDF"><FiDownload /></button>
                             <button type="button" onClick={() => editBill(bill)} className="rounded-md p-2 text-amber-700 hover:bg-amber-50" aria-label={`Edit bill ${bill.invoice_no}`} title="Edit"><FiEdit2 /></button>
@@ -2454,6 +2564,7 @@ export default function BillingManagement() {
                           </div>
                           <div className="flex shrink-0 items-center gap-1 border-l border-slate-100 pl-2">
                             <button type="button" onClick={() => setViewingBill(bill)} className="rounded-lg p-2 text-sky-700 transition hover:bg-sky-50" aria-label={`View bill ${bill.invoice_no}`} title="View"><FiEye /></button>
+                            <button type="button" onClick={() => setViewingPaymentHistoryBill(bill)} className="rounded-lg p-2 text-indigo-700 transition hover:bg-indigo-50" aria-label={`View payment history for ${bill.invoice_no}`} title="Payment history"><FiClock /></button>
                             <button type="button" onClick={() => printBill(bill)} className="rounded-lg p-2 text-[#00695C] transition hover:bg-emerald-50" aria-label={`Print bill ${bill.invoice_no}`} title="Print"><FiPrinter /></button>
                             <button type="button" onClick={() => downloadBillPdf(bill)} className="rounded-lg p-2 text-violet-700 transition hover:bg-violet-50" aria-label={`Download bill ${bill.invoice_no} as PDF`} title="Download PDF"><FiDownload /></button>
                             {Number(bill.balance_due) > 0 && <button type="button" onClick={() => startPaymentCollection(bill)} className="inline-flex items-center gap-1 rounded-lg bg-sky-50 px-2.5 py-2 text-xs font-bold text-sky-800 transition hover:bg-sky-100" aria-label={`Collect ${currency(bill.balance_due)} for ${bill.invoice_no}`}><FiDollarSign size={13} />Collect</button>}
@@ -2622,13 +2733,13 @@ export default function BillingManagement() {
             </section>
 
             <div className="space-y-4">
-              {!tackOrderSourceId && <section className="flex min-h-[300px] flex-col space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+              {!tackOrderSourceId && <section ref={productFormRef} className="flex min-h-[300px] flex-col space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
                 <div className="flex items-center gap-3">
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-100 text-sky-800"><FiPlus size={20} aria-hidden="true" /></span>
                   <div>
                     <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-sky-700">Step 2 · Products</p>
-                    <h2 className="mt-0.5 text-base font-extrabold text-slate-900">Add a product</h2>
-                    <p className="mt-0.5 text-xs text-slate-500">Choose a catalog product or enter an item manually.</p>
+                    <h2 className="mt-0.5 text-base font-extrabold text-slate-900">{editingProductIndex !== null ? "Edit product" : "Add a product"}</h2>
+                    <p className="mt-0.5 text-xs text-slate-500">{editingProductIndex !== null ? `Update item ${editingProductIndex + 1} and save it back to this bill.` : "Choose a catalog product or enter an item manually."}</p>
                   </div>
                 </div>
                 <div className="flex w-full rounded-lg border border-slate-200 bg-slate-50 p-1" role="group" aria-label="Product entry method">
@@ -2639,6 +2750,7 @@ export default function BillingManagement() {
                     <button
                       key={option.value}
                       type="button"
+                      disabled={editingProductIndex !== null}
                       onClick={() => {
                         setProductEntryMode(option.value);
                         setProductToAdd(option.value === "manual"
@@ -2646,7 +2758,7 @@ export default function BillingManagement() {
                           : { ...EMPTY_PRODUCT });
                       }}
                       aria-pressed={productEntryMode === option.value}
-                      className={`flex-1 rounded-md px-4 py-2 text-sm font-semibold transition ${productEntryMode === option.value ? "bg-[#00695C] text-white shadow-sm" : "text-slate-600 hover:bg-white"}`}
+                      className={`flex-1 rounded-md px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${productEntryMode === option.value ? "bg-[#00695C] text-white shadow-sm" : "text-slate-600 hover:bg-white"}`}
                     >
                       {option.label}
                     </button>
@@ -2666,16 +2778,22 @@ export default function BillingManagement() {
                     productNames={savedProductNames}
                     productNamesLoading={productNamesLoading}
                     metalRates={metalRates}
-                    requiredFields={products.length === 0}
+                    requiredFields={products.length === 0 || editingProductIndex !== null}
                     onChange={(field, value) => setProductToAdd((item) => ({ ...item, [field]: value }))}
                     onProductNameSelect={selectManualProductName}
                     onMetalSelect={selectManualMetal}
                     onPuritySelect={selectManualPurity}
                   />
                 )}
-                <div className="mt-auto flex justify-end">
+                <div className="mt-auto flex justify-end gap-2">
+                  {editingProductIndex !== null && (
+                    <button type="button" onClick={cancelProductEdit} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50">
+                      <FiX /> Cancel
+                    </button>
+                  )}
                   <button type="button" onClick={addSelectedProduct} disabled={productEntryMode === "catalog" && !productToAdd.product_id} className="inline-flex items-center gap-1.5 rounded-lg bg-[#00695C] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#008577] disabled:cursor-not-allowed disabled:opacity-50">
-                    <FiPlus /> Add Product
+                    {editingProductIndex !== null ? <FiSave /> : <FiPlus />}
+                    {editingProductIndex !== null ? "Update Product" : "Add Product"}
                   </button>
                 </div>
               </section>}
@@ -2752,7 +2870,14 @@ export default function BillingManagement() {
                         <td className="px-4 py-3 text-sm font-semibold text-slate-800">{currency(product.price)}</td>
                         <td className="px-4 py-3 text-right text-sm font-semibold text-slate-800">{currency((Number(product.price) || 0) * (Number(product.quantity) || 1))}</td>
                         {!tackOrderSourceId && <td className="px-4 py-3 text-right">
-                          <button type="button" onClick={() => setProducts((rows) => rows.filter((_, rowIndex) => rowIndex !== index))} className="rounded-md p-2 text-rose-500 hover:bg-rose-50" aria-label={`Remove product ${index + 1}`}><FiTrash2 /></button>
+                          <button type="button" onClick={() => editBillProduct(index, savedProduct)} className="rounded-md p-2 text-amber-700 hover:bg-amber-50" aria-label={`Edit product ${index + 1}`} title="Edit product"><FiEdit2 /></button>
+                          <button type="button" onClick={() => {
+                            setProducts((rows) => rows.filter((_, rowIndex) => rowIndex !== index));
+                            if (editingProductIndex === index) cancelProductEdit();
+                            else if (editingProductIndex !== null && editingProductIndex > index) {
+                              setEditingProductIndex(editingProductIndex - 1);
+                            }
+                          }} className="rounded-md p-2 text-rose-500 hover:bg-rose-50" aria-label={`Remove product ${index + 1}`}><FiTrash2 /></button>
                         </td>}
                       </tr>
                       );
@@ -3056,6 +3181,98 @@ export default function BillingManagement() {
           </section>
         </div>
       )}
+      {viewingPaymentHistoryBill && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setViewingPaymentHistoryBill(null);
+        }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="payment-history-title" className="max-h-[90vh] w-full max-w-5xl space-y-5 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
+            <header className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-medium text-slate-500">Invoice payment transactions</p>
+                <h2 id="payment-history-title" className="mt-1 text-xl font-extrabold text-slate-900">Payment History</h2>
+                <p className="mt-1 text-sm text-slate-600">{viewingPaymentHistoryBill.invoice_no}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                {Number(viewingPaymentHistoryBill.balance_due) > 0 && (
+                  <button type="button" onClick={() => startPaymentCollection(viewingPaymentHistoryBill)} className="inline-flex items-center gap-1.5 rounded-lg bg-[#00695C] px-3 py-2 text-xs font-bold text-white hover:bg-[#008577]">
+                    <FiDollarSign /> Collect Payment
+                  </button>
+                )}
+                <button type="button" onClick={() => setViewingPaymentHistoryBill(null)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close payment history"><FiX /></button>
+              </div>
+            </header>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-xl bg-slate-50 p-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bill Amount</p>
+                <p className="mt-1 text-lg font-extrabold text-slate-900">{currency(viewingPaymentHistoryBill.total_amount)}</p>
+              </div>
+              <div className="rounded-xl bg-emerald-50 p-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Paid To Date</p>
+                <p className="mt-1 text-lg font-extrabold text-emerald-800">{currency(viewingPaymentHistoryBill.paid_amount)}</p>
+              </div>
+              <div className="rounded-xl bg-rose-50 p-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-rose-700">Balance Due</p>
+                <p className="mt-1 text-lg font-extrabold text-rose-800">{currency(viewingPaymentHistoryBill.balance_due)}</p>
+              </div>
+            </div>
+            {billPaymentHistoryLoading ? (
+              <p role="status" className="rounded-lg bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">Loading payment history...</p>
+            ) : billPaymentHistoryError ? (
+              <p role="alert" className="rounded-lg bg-rose-50 px-4 py-4 text-sm text-rose-700">{billPaymentHistoryError}</p>
+            ) : billPaymentHistory.length === 0 ? (
+              <p className="rounded-lg bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">No payment transactions have been recorded for this bill yet.</p>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <table className="w-full min-w-[760px] text-left text-sm">
+                  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="px-3 py-3">No.</th>
+                      <th className="px-3 py-3">Date</th>
+                      <th className="px-3 py-3">Transaction</th>
+                      <th className="px-3 py-3 text-right">Amount</th>
+                      <th className="px-3 py-3">Method / Reference</th>
+                      <th className="px-3 py-3 text-right">Paid To Date</th>
+                      <th className="px-3 py-3 text-right">Balance Due</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {billPaymentHistory.map((payment, index) => {
+                      const paymentDateValue = payment.payment_date
+                        ? new Date(String(payment.payment_date).replace(" ", "T"))
+                        : null;
+                      const formattedPaymentDate = paymentDateValue
+                        && !Number.isNaN(paymentDateValue.getTime())
+                        ? paymentDateValue.toLocaleString("en-IN")
+                        : payment.payment_date || "—";
+                      const isRefund = payment.payment_kind === "REFUND";
+                      return (
+                        <tr key={payment.id || `${payment.payment_date}-${index}`}>
+                          <td className="px-3 py-3 text-slate-500">{index + 1}</td>
+                          <td className="whitespace-nowrap px-3 py-3">{formattedPaymentDate}</td>
+                          <td className="px-3 py-3">
+                            <span className={`rounded-full px-2 py-1 text-xs font-bold ${isRefund ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"}`}>
+                              {isRefund ? "Refund" : "Payment"}
+                            </span>
+                          </td>
+                          <td className={`px-3 py-3 text-right font-bold ${isRefund ? "text-rose-700" : "text-slate-800"}`}>
+                            {isRefund ? "−" : ""}{currency(payment.amount)}
+                          </td>
+                          <td className="px-3 py-3">
+                            <span>{payment.payment_method || "—"}</span>
+                            {payment.reference_number && <span className="mt-0.5 block text-xs text-slate-500">{payment.reference_number}</span>}
+                          </td>
+                          <td className="px-3 py-3 text-right text-emerald-700">{currency(payment.paid_total_after)}</td>
+                          <td className="px-3 py-3 text-right font-bold text-rose-700">{currency(payment.balance_due_after)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
       {viewingBill && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onMouseDown={(event) => {
           if (event.target === event.currentTarget) setViewingBill(null);
@@ -3176,6 +3393,74 @@ export default function BillingManagement() {
                 </tbody>
               </table>
             </div>
+            <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">Payment History</h3>
+                  <p className="mt-0.5 text-xs text-slate-500">Each entry shows the remaining balance after that transaction.</p>
+                </div>
+                <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
+                  {billPaymentHistory.length} {billPaymentHistory.length === 1 ? "transaction" : "transactions"}
+                </span>
+              </div>
+              {billPaymentHistoryLoading ? (
+                <p role="status" className="rounded-lg bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">Loading payment history...</p>
+              ) : billPaymentHistoryError ? (
+                <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-700">{billPaymentHistoryError}</p>
+              ) : billPaymentHistory.length === 0 ? (
+                <p className="rounded-lg bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
+                  No payment transactions have been recorded for this bill yet.
+                </p>
+              ) : (
+                <div className="overflow-x-auto rounded-lg border border-slate-200">
+                  <table className="w-full min-w-[760px] text-left text-sm">
+                    <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                      <tr>
+                        <th className="px-3 py-2">No.</th>
+                        <th className="px-3 py-2">Date</th>
+                        <th className="px-3 py-2">Transaction</th>
+                        <th className="px-3 py-2 text-right">Amount</th>
+                        <th className="px-3 py-2">Method / Reference</th>
+                        <th className="px-3 py-2 text-right">Paid To Date</th>
+                        <th className="px-3 py-2 text-right">Balance Due</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {billPaymentHistory.map((payment, index) => {
+                        const paymentDateValue = payment.payment_date
+                          ? new Date(String(payment.payment_date).replace(" ", "T"))
+                          : null;
+                        const formattedPaymentDate = paymentDateValue
+                          && !Number.isNaN(paymentDateValue.getTime())
+                          ? paymentDateValue.toLocaleString("en-IN")
+                          : payment.payment_date || "—";
+                        const isRefund = payment.payment_kind === "REFUND";
+                        return (
+                          <tr key={payment.id || `${payment.payment_date}-${index}`}>
+                            <td className="px-3 py-2 text-slate-500">{index + 1}</td>
+                            <td className="px-3 py-2 whitespace-nowrap">{formattedPaymentDate}</td>
+                            <td className="px-3 py-2">
+                              <span className={`rounded-full px-2 py-1 text-xs font-bold ${isRefund ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"}`}>
+                                {isRefund ? "Refund" : "Payment"}
+                              </span>
+                            </td>
+                            <td className={`px-3 py-2 text-right font-bold ${isRefund ? "text-rose-700" : "text-slate-800"}`}>
+                              {isRefund ? "−" : ""}{currency(payment.amount)}
+                            </td>
+                            <td className="px-3 py-2">
+                              <span>{payment.payment_method || "—"}</span>
+                              {payment.reference_number && <span className="mt-0.5 block text-xs text-slate-500">{payment.reference_number}</span>}
+                            </td>
+                            <td className="px-3 py-2 text-right text-emerald-700">{currency(payment.paid_total_after)}</td>
+                            <td className="px-3 py-2 text-right font-bold text-rose-700">{currency(payment.balance_due_after)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
             <div className="ml-auto max-w-sm space-y-2 text-sm">
               <div className="flex justify-between text-slate-600"><span>Sub-Total</span><span>{currency(viewingBill.sub_total)}</span></div>
               {Number(viewingBill.discount_amount) > 0 && <div className="flex justify-between text-emerald-700"><span>Discount</span><span>−{currency(viewingBill.discount_amount)}</span></div>}

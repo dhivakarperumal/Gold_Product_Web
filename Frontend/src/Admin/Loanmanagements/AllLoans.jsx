@@ -156,7 +156,8 @@ export default function AllLoans() {
   const query = searchTerm.trim().toLowerCase();
   const filteredLoans = loans.filter((loan) => {
     const matchesSearch = !query || [
-      loan.loan_number, loan.customer_name, loan.customer_code, loan.customer_mobile
+      loan.loan_number, loan.manual_bill_no, loan.manual_bill_number,
+      loan.customer_name, loan.customer_code, loan.customer_mobile
     ].some((value) => String(value || "").toLowerCase().includes(query));
     const matchesStatus = statusFilter === "All"
       || String(displayStatus(loan)).trim().toLowerCase() === statusFilter.toLowerCase();
@@ -290,10 +291,10 @@ export default function AllLoans() {
 
       <section aria-label="Loan list controls" className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_8px_30px_rgba(15,23,42,0.05)] sm:flex-row sm:items-center sm:justify-between sm:p-5">
        
-        <label className="relative min-w-0 sm:w-1/3 sm:min-w-[280px] sm:flex-none">
+        <label className="relative min-w-0 sm:min-w-[280px] sm:flex-1 sm:max-w-xl">
           <FiSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
           <span className="sr-only">Search loans</span>
-          <input type="search" placeholder="Search loans by number, customer..." value={searchTerm} onChange={(event) => { setSearchTerm(event.target.value); setCurrentPage(1); }}
+          <input type="search" aria-label="Search loans by loan number, manual bill number, or customer" placeholder="Search loan no., manual bill no., customer..." value={searchTerm} onChange={(event) => { setSearchTerm(event.target.value); setCurrentPage(1); }}
             className="min-h-12 w-full rounded-xl border border-slate-200 bg-slate-50/60 py-3 pl-11 pr-4 text-sm font-medium text-slate-700 outline-none transition placeholder:font-normal placeholder:text-slate-400 hover:border-slate-300 focus:border-[#008577] focus:bg-white focus:ring-4 focus:ring-emerald-700/10" />
         </label>
 
@@ -318,9 +319,9 @@ export default function AllLoans() {
       {viewMode === "table" ? (
         <section aria-label="Loans in table view" className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_8px_30px_rgba(15,23,42,0.05)]">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1120px] border-separate border-spacing-0 text-left">
+            <table className="w-full min-w-[1240px] border-separate border-spacing-0 text-left">
               <thead><tr className="bg-gradient-to-r from-[#064A41] to-[#087568] text-[11px] font-bold uppercase tracking-[0.08em] text-emerald-50/90">
-                {["S No", "Loan Number", "Customer", "Principal", "Rate", "Total", "Maturity", "Status", "Actions"].map((title) => <th key={title} scope="col" className="whitespace-nowrap px-4 py-4 first:pl-5 last:pr-5">
+                {["S No", "Loan Number", "Manual Bill No", "Customer", "Principal", "Rate", "Total", "Maturity", "Status", "Actions"].map((title) => <th key={title} scope="col" className="whitespace-nowrap px-4 py-4 first:pl-5 last:pr-5">
                   {title === "Principal"
                     ? <span className="inline-flex items-baseline gap-2"><span title="Principal">Pri</span><span title="Interest Amount">Inte</span></span>
                     : title === "Total"
@@ -329,12 +330,13 @@ export default function AllLoans() {
                 </th>)}
               </tr></thead>
               <tbody className="divide-y divide-slate-100/80">
-                {loading ? <tr><td colSpan="9" className="px-4 py-16 text-center text-sm font-medium text-slate-400">Loading loans...</td></tr>
-                  : filteredLoans.length === 0 ? <tr><td colSpan="9" className="px-4 py-16 text-center text-sm font-medium text-slate-400">{loans.length === 0 ? "No loans created yet." : "No loans match your search or status filter."}</td></tr>
+                {loading ? <tr><td colSpan="10" className="px-4 py-16 text-center text-sm font-medium text-slate-400">Loading loans...</td></tr>
+                  : filteredLoans.length === 0 ? <tr><td colSpan="10" className="px-4 py-16 text-center text-sm font-medium text-slate-400">{loans.length === 0 ? "No loans created yet." : "No loans match your search or status filter."}</td></tr>
                     : paginatedLoans.map((loan, index) => (
                       <tr key={loan.id} className="text-sm transition-colors odd:bg-white even:bg-emerald-50/35 hover:bg-emerald-50/80">
                         <td className="whitespace-nowrap px-4 py-4 pl-5 text-xs font-medium tabular-nums text-slate-400">{(activePage - 1) * pageSize + index + 1}</td>
                         <td className="whitespace-nowrap px-4 py-4 font-bold text-[#064A41]">{loan.loan_number}</td>
+                        <td className="whitespace-nowrap px-4 py-4 font-medium text-slate-600">{loan.manual_bill_no || loan.manual_bill_number || "—"}</td>
                         <td className="px-4 py-4"><div className="flex min-w-[145px] items-center gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-xs font-bold uppercase text-[#087263] ring-1 ring-inset ring-emerald-800/5">{String(loan.customer_name || "?").trim().charAt(0)}</span><span className="min-w-0"><span className="block truncate font-semibold text-slate-800">{loan.customer_name || "—"}</span><span className="mt-0.5 block text-xs text-slate-400">{loan.customer_code || "—"}</span></span></div></td>
                         <td className="whitespace-nowrap px-4 py-4 tabular-nums">
                           <span className="block font-semibold text-slate-700">{formatCurrency(loan.principal_amount)}</span>

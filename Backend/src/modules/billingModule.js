@@ -345,6 +345,39 @@ async function getBillingById(id, userId) {
   return rows[0] || null;
 }
 
+async function getBillingPaymentHistory(id, userId) {
+  const [rows] = await pool.execute(
+    `SELECT b.total_amount, p.id, p.payment_kind, p.amount, p.payment_method,
+       p.reference_number, DATE_FORMAT(p.payment_date, '%Y-%m-%d %H:%i:%s') AS payment_date
+     FROM billings b
+     LEFT JOIN billing_payments p ON p.billing_id = b.id
+     WHERE b.id = ? AND b.user_id = ?
+     ORDER BY p.payment_date, p.id`,
+    [id, userId]
+  );
+  if (!rows.length) return null;
+
+  const totalAmount = Number(rows[0].total_amount) || 0;
+  let paidAmount = 0;
+  return rows
+    .filter((row) => row.id != null)
+    .map((row) => {
+      const amount = Math.round((Number(row.amount) || 0) * 100) / 100;
+      const signedAmount = row.payment_kind === 'PAYMENT' ? amount : -amount;
+      paidAmount = Math.round((paidAmount + signedAmount) * 100) / 100;
+      return {
+        id: String(row.id),
+        payment_kind: row.payment_kind,
+        amount,
+        payment_method: row.payment_method,
+        reference_number: row.reference_number || '',
+        payment_date: row.payment_date,
+        paid_total_after: Math.max(0, paidAmount),
+        balance_due_after: Math.max(0, totalAmount - paidAmount)
+      };
+    });
+}
+
 async function getBillingByTackOrderId(tackOrderId, userId) {
   const [rows] = await pool.execute(
     `SELECT b.id, b.invoice_no, b.user_id, b.customers, b.products, b.exchanges, b.payment_type,
@@ -781,6 +814,7 @@ module.exports = {
   createBilling,
   deleteBilling,
   getBillingById,
+  getBillingPaymentHistory,
   getBillingByTackOrderId,
   exportBillingHistory,
   getBillingProductsByIds,

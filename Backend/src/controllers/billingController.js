@@ -4,6 +4,7 @@ const {
   deleteBilling,
   exportBillingHistory: getBillingHistoryExport,
   getBillingById,
+  getBillingPaymentHistory,
   getBillingByTackOrderId,
   getBillingProductsByIds,
   listBillings,
@@ -764,6 +765,18 @@ async function getBillings(req, res, next) {
   }
 }
 
+async function getBillingPayments(req, res, next) {
+  const id = validBillingId(req.params.id);
+  if (!id) return res.status(400).json({ message: 'Invalid bill ID' });
+  try {
+    const payments = await getBillingPaymentHistory(id, req.adminUser.user_id);
+    if (payments === null) return res.status(404).json({ message: 'Bill not found' });
+    return res.json({ payments });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function exportBillingHistory(req, res, next) {
   const range = parseDateRange(req.query);
   if (range.error) return res.status(400).json({ message: range.error });
@@ -1032,6 +1045,7 @@ async function postBillingPayment(req, res, next) {
 
 module.exports = {
   exportBillingHistory,
+  getBillingPayments,
   getBillingCustomerByMobile,
   getBillings,
   getBillingByTackOrder,

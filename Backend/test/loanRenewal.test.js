@@ -1,10 +1,12 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { postLoanRenewal } = require('../src/controllers/loanController');
+const { pool } = require('../src/config/db');
 const {
   allocateRenewalPayment,
   applyRenewalInterestDiscount,
   buildLoanInstallmentSchedule,
+  getLoanRenewal,
   isLoanReviewDue,
   makeRenewalPreview
 } = require('../src/modules/loanModule');
@@ -109,7 +111,7 @@ test('waives only the first interest month when enabled', () => {
     interest_calculation_start_date: '2026-03-15',
     maturity_date: '2026-05-15',
     first_month_interest_waiver_applied: 1
-  }, '2026-05-15');
+  }, '2026-05-15', '2026-03-15');
   assert.equal(nextPeriodPreview.regular_interest, 24);
 });
 
@@ -311,7 +313,76 @@ test('uses the loan date as the interest period start when no separate start dat
   assert.equal(preview.total_due, 2800);
 });
 
-test('rejects payment dates before the loan or current interest period start', () => {
+test('uses the loan date for initial interest and the latest payment date for later periods', () => {
+  const loan = {
+    loan_date: '2026-12-02',
+    interest_calculation_start_date: '2027-01-03',
+    maturity_date: '2027-12-02',
+    principal_amount: '2500.00',
+    outstanding_principal: '2500.00',
+    interest_type: 'simple',
+    interest_rate: '2.0000',
+    interest_frequency: 'monthly',
+    grace_period_days: 0,
+    interest_free_days: 0
+  };
+
+  const initialPreview = makeRenewalPreview(loan, '2027-01-02');
+  assert.equal(initialPreview.period_start_date, '2026-12-02');
+  assert.equal(initialPreview.regular_interest, 50);
+
+  const laterPreview = makeRenewalPreview(loan, '2027-02-02', '2027-01-02');
+  assert.equal(laterPreview.period_start_date, '2027-01-02');
+  assert.equal(laterPreview.regular_interest, 50);
+});
+
+test('loads renewal previews from the loan date first and the latest payment date afterward', async (context) => {
+  const originalGetConnection = pool.getConnection;
+  const originalExecute = pool.execute;
+  let lastRenewalDate = '';
+  const loan = {
+    id: 42,
+    loan_date: '2026-12-02',
+    interest_calculation_start_date: '2027-01-03',
+    maturity_date: '2027-12-02',
+    principal_amount: '2500.00',
+    outstanding_principal: '2500.00',
+    interest_type: 'simple',
+    interest_rate: '2.0000',
+    interest_frequency: 'monthly',
+    grace_period_days: 0,
+    interest_free_days: 0
+  };
+  pool.getConnection = async () => ({
+    async query() {
+      return [[{ renewal_date: '2027-02-02' }]];
+    },
+    async execute(sql) {
+      if (sql.includes('FROM loan_renewals')) {
+        return [lastRenewalDate ? [{ renewal_date: lastRenewalDate }] : []];
+      }
+      if (sql.includes('FROM loan_review_actions')) return [[]];
+      throw new Error(`Unexpected query: ${sql}`);
+    },
+    release() {}
+  });
+  pool.execute = async () => [[loan]];
+  context.after(() => {
+    pool.getConnection = originalGetConnection;
+    pool.execute = originalExecute;
+  });
+
+  const initialPreview = await getLoanRenewal(42, undefined, '2027-01-02');
+  assert.equal(initialPreview.preview.period_start_date, '2026-12-02');
+  assert.equal(initialPreview.preview.regular_interest, 50);
+
+  lastRenewalDate = '2027-01-02';
+  const laterPreview = await getLoanRenewal(42, undefined, '2027-02-02');
+  assert.equal(laterPreview.preview.period_start_date, '2027-01-02');
+  assert.equal(laterPreview.preview.regular_interest, 50);
+});
+
+test('rejects payment dates before the loan or latest payment date', () => {
   const loan = {
     loan_date: '2026-12-02',
     interest_calculation_start_date: '2027-01-03',
@@ -327,7 +398,7 @@ test('rejects payment dates before the loan or current interest period start', (
     { code: 'INVALID_LOAN_PAYMENT_DATE' }
   );
   assert.throws(
-    () => makeRenewalPreview(loan, '2027-01-02'),
+    () => makeRenewalPreview(loan, '2027-01-02', '2027-01-03'),
     { code: 'INVALID_LOAN_PAYMENT_DATE' }
   );
 });

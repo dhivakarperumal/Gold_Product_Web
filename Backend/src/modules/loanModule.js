@@ -564,10 +564,18 @@ function isValidDateString(value) {
   return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value;
 }
 
-function validateLoanPaymentDate(loan, value) {
+function renewalPeriodStartDate(loan, lastRenewalDate) {
+  return asDateString(lastRenewalDate)
+    || asDateString(loan.loan_date)
+    || asDateString(loan.interest_calculation_start_date);
+}
+
+function validateLoanPaymentDate(loan, value, periodStartDateOverride) {
   const paymentDate = asDateString(value);
   const loanDate = asDateString(loan.loan_date);
-  const periodStartDate = asDateString(loan.interest_calculation_start_date) || loanDate;
+  const periodStartDate = asDateString(periodStartDateOverride)
+    || asDateString(loan.interest_calculation_start_date)
+    || loanDate;
   const earliestDate = [loanDate, periodStartDate].filter(Boolean).sort().pop();
   if (!isValidDateString(paymentDate) || (earliestDate && paymentDate < earliestDate)) {
     const error = new Error('Payment date cannot be before the loan date or most recent payment date');
@@ -702,10 +710,10 @@ function maturityInterestSnapshot(loan) {
   ).toFixed(2);
 }
 
-function makeRenewalPreview(loan, renewalDate) {
-  renewalDate = validateLoanPaymentDate(loan, renewalDate);
+function makeRenewalPreview(loan, renewalDate, periodStartDateOverride) {
+  const periodStartDate = renewalPeriodStartDate(loan, periodStartDateOverride);
+  renewalDate = validateLoanPaymentDate(loan, renewalDate, periodStartDate);
   const principal = Number(loan.outstanding_principal ?? loan.principal_amount);
-  const periodStartDate = asDateString(loan.interest_calculation_start_date) || asDateString(loan.loan_date);
   const maturityDate = asDateString(loan.maturity_date);
   const regularInterestEnd = maturityDate && maturityDate < renewalDate ? maturityDate : renewalDate;
   const regularInterest = calculateRenewalInterest(
@@ -864,9 +872,9 @@ function buildLoanInstallmentSchedule(loan, renewals, today) {
 
   const totalPayableCents = principalCents + totalInterestCents;
   let remainingBalanceCents = currentPrincipalCents;
-  const interestPeriodStart = asDateString(loan.interest_calculation_start_date) || startDate;
+  const interestPeriodStart = renewalPeriodStartDate(loan, orderedRenewals.at(-1)?.renewal_date);
   if (currentPrincipalCents > 0 && todayDate >= interestPeriodStart) {
-    remainingBalanceCents = Math.round(makeRenewalPreview(loan, todayDate).total_due * 100);
+    remainingBalanceCents = Math.round(makeRenewalPreview(loan, todayDate, interestPeriodStart).total_due * 100);
   }
   const paymentStatus = remainingBalanceCents <= 0
     ? 'Paid'
@@ -917,7 +925,6 @@ async function getLoanRenewal(id, ownerShopId, paymentDate) {
     );
     const loan = await getLoanById(id, ownerShopId);
     if (!loan) return null;
-    const renewalDate = validateLoanPaymentDate(loan, paymentDate || dateRow.renewal_date);
     const [history] = await connection.execute(
       `SELECT id, renewal_date, period_start_date, previous_maturity_date, new_maturity_date,
         payment_amount, interest_paid, late_payment_fee, principal_paid, principal_before, principal_after,
@@ -925,10 +932,12 @@ async function getLoanRenewal(id, ownerShopId, paymentDate) {
        FROM loan_renewals WHERE loan_id = ? ORDER BY renewal_date DESC, id DESC`,
       [id]
     );
+    const periodStartDate = renewalPeriodStartDate(loan, history[0]?.renewal_date);
+    const renewalDate = validateLoanPaymentDate(loan, paymentDate || dateRow.renewal_date, periodStartDate);
     const reviewActions = await getLoanReviewActionsFrom(connection, id);
     return {
       loan,
-      preview: makeRenewalPreview(loan, renewalDate),
+      preview: makeRenewalPreview(loan, renewalDate, periodStartDate),
       history,
       reviewActions
     };
@@ -1095,13 +1104,22 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerSh
       error.code = 'DUPLICATE_RENEWAL';
       throw error;
     }
+    const [latestRenewals] = await connection.execute(
+      'SELECT renewal_date FROM loan_renewals WHERE loan_id = ? ORDER BY renewal_date DESC, id DESC LIMIT 1',
+      [id]
+    );
+    const periodStartDate = renewalPeriodStartDate(loan, latestRenewals[0]?.renewal_date);
     await getFundBalance(connection, renewalDetails.created_by_user_id, true);
     const [[dateRow]] = await connection.query(
       "SELECT DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS renewal_date"
     );
-    const renewalDate = validateLoanPaymentDate(loan, renewalDetails.payment_date || dateRow.renewal_date);
+    const renewalDate = validateLoanPaymentDate(
+      loan,
+      renewalDetails.payment_date || dateRow.renewal_date,
+      periodStartDate
+    );
     const preview = applyRenewalInterestDiscount(
-      makeRenewalPreview(loan, renewalDate),
+      makeRenewalPreview(loan, renewalDate, periodStartDate),
       renewalDetails.interest_discount
     );
     const amount = Math.round(Number(paymentAmount) * 100) / 100;
@@ -1221,7 +1239,7 @@ async function renewLoan(id, paymentAmount, adminUserId, paymentDetails, ownerSh
       loan_status: 'Active',
       release_status: fullyRepaid ? 'Pending Release' : 'Not Ready',
       loan: updatedLoan,
-      preview: makeRenewalPreview(updatedLoan, preview.renewal_date),
+      preview: makeRenewalPreview(updatedLoan, preview.renewal_date, preview.renewal_date),
       history
     };
   } catch (error) {

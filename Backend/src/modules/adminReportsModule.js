@@ -218,7 +218,9 @@ async function getLoanReport(filters, adminUser) {
     const remainsActive = ['Active', 'Suspended'].includes(row.loan_status)
       && row.release_status !== 'Released'
       && principal > 0;
-    const preview = remainsActive ? makeRenewalPreview(row, reportDate) : null;
+    const preview = remainsActive
+      ? makeRenewalPreview(row, reportDate, row.last_payment_date || row.loan_date)
+      : null;
     return {
       ...row,
       accrued_interest: preview?.accrued_interest || 0,

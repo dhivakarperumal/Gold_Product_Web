@@ -29,9 +29,11 @@ function localDateKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function minimumPaymentDate(loan) {
+function minimumPaymentDate(loan, preview) {
   const loanDate = String(loan?.loan_date || "").slice(0, 10);
-  const periodStartDate = String(loan?.interest_calculation_start_date || "").slice(0, 10);
+  const periodStartDate = String(
+    preview?.period_start_date || loan?.interest_calculation_start_date || ""
+  ).slice(0, 10);
   return [loanDate, periodStartDate].filter(Boolean).sort().pop() || "";
 }
 
@@ -204,10 +206,14 @@ export function LoanPaymentModal({ loan: loanRow, onClose, onLoanUpdated }) {
                   <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide ${loan.loan_status === "Active" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>{loan.loan_status}</span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="rounded-xl border border-slate-200 bg-white p-3.5">
                     <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Current principal</p>
                     <p className="mt-1.5 text-lg font-extrabold tabular-nums text-[#064A41]">{money(preview.current_principal)}</p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Loan start date</p>
+                    <p className="mt-1.5 text-sm font-bold tabular-nums text-slate-800">{dateText(loan.loan_date)}</p>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-white p-3.5">
                     <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Maturity date</p>
@@ -247,7 +253,7 @@ export function LoanPaymentModal({ loan: loanRow, onClose, onLoanUpdated }) {
                     <p className="mt-1 text-xs text-slate-500">Enter the amount received and payment details.</p>
                   </div>
                   <label className="block text-sm font-bold text-slate-700">Payment date
-                    <input type="date" lang="en-GB" value={paymentDate} min={minimumPaymentDate(loan)} onChange={(event) => { const nextPaymentDate = event.target.value; setPreviewLoading(nextPaymentDate !== paymentDate); setPreviewError(""); setPaymentDate(nextPaymentDate); }} disabled={saving} required className="mt-1.5 min-h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-sm outline-none transition focus:border-[#008577] focus:ring-4 focus:ring-emerald-700/10" />
+                    <input type="date" lang="en-GB" value={paymentDate} min={minimumPaymentDate(loan, preview)} onChange={(event) => { const nextPaymentDate = event.target.value; setPreviewLoading(nextPaymentDate !== paymentDate); setPreviewError(""); setPaymentDate(nextPaymentDate); }} disabled={saving} required className="mt-1.5 min-h-12 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-sm outline-none transition focus:border-[#008577] focus:ring-4 focus:ring-emerald-700/10" />
                     <span className="mt-1 block text-[11px] font-medium text-slate-500">DD-MM-YYYY: {dateText(paymentDate)}</span>
                   </label>
                   <label className="block text-sm font-bold text-slate-700">
@@ -840,7 +846,7 @@ export default function LoanRenewal() {
               ) : (
                 <>
               <label className="block text-sm font-semibold text-slate-700">Payment date
-                <input type="date" lang="en-GB" value={paymentDate} min={minimumPaymentDate(loan)} onChange={(event) => { setPreviewLoading(true); setPreviewError(""); setPreviewErrorLoanId(""); setPaymentDate(event.target.value); }} disabled={saving} required
+                <input type="date" lang="en-GB" value={paymentDate} min={minimumPaymentDate(loan, preview)} onChange={(event) => { setPreviewLoading(true); setPreviewError(""); setPreviewErrorLoanId(""); setPaymentDate(event.target.value); }} disabled={saving} required
                   className="mt-1.5 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 outline-none focus:border-[#008577]" />
                 <span className="mt-1 block text-[11px] font-medium text-slate-500">DD-MM-YYYY: {dateText(paymentDate)}</span>
               </label>
