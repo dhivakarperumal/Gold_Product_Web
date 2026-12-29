@@ -427,6 +427,18 @@ async function findUserForLogin(identifier) {
   return users[0] || null;
 }
 
+async function findUserForGoogleLogin(email) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const [users] = await pool.execute(
+    `SELECT ${USER_COLUMNS}
+     FROM users
+     WHERE email = ?
+     LIMIT 1`,
+    [normalizedEmail]
+  );
+  return users[0] || null;
+}
+
 async function verifyPassword(password, passwordHash) {
   return bcrypt.compare(password, passwordHash);
 }
@@ -459,6 +471,7 @@ module.exports = {
   deactivateOwnAccount,
   deleteUser,
   findUserForLogin,
+  findUserForGoogleLogin,
   getOwnProfile,
   getManagedUserDetails,
   getPasswordHash,

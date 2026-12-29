@@ -1,5 +1,26 @@
 # Backend configuration
 
+## Google sign-in
+
+To enable Google sign-in on the login page, create a Google OAuth 2.0 Web
+application client ID. Configure its authorized JavaScript origins for the
+frontend domains (including local development), then set the same client ID in
+both environments:
+
+```env
+# Backend/.env
+GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
+
+# Frontend/.env
+VITE_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
+```
+
+Google ID tokens are verified by the backend, including their signature,
+audience, issuer, expiry, and verified email claim. Google sign-in only works
+for an existing admin or superadmin account whose email matches the verified
+Google email; it does not create accounts or link by phone number. Keep the
+normal password login available as a fallback.
+
 ## Razorpay checkout
 
 Set these backend environment variables for the Admin subscription checkout:

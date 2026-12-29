@@ -4,6 +4,7 @@ const {
   createUser,
   deactivateOwnAccount,
   deleteUser,
+  findUserForGoogleLogin,
   findUserForLogin,
   getManagedUserDetails: findManagedUserDetails,
   getOwnProfile,
@@ -17,6 +18,7 @@ const {
   updateUser,
   verifyPassword
 } = require('../modules/authModule');
+const googleAuth = require('../utils/googleAuth');
 const { getAccountPlanForOwner } = require('../modules/shopSubscriptionModule');
 const { isValidProfileImage, removeProfileImage } = require('../middleware/profileImageUpload');
 const { parseDateRange } = require('../utils/dateRange');
@@ -33,32 +35,62 @@ async function login(req, res, next) {
     if (!user || !(await verifyPassword(password, user.password_hash))) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
-    if (!['admin', 'superadmin'].includes(String(user.role || '').toLowerCase())) {
-      return res.status(403).json({ message: 'Only admin and super admin accounts can sign in here' });
-    }
-    let accountPlan = null;
-    if (user.role === 'admin') {
-      accountPlan = await getAccountPlanForOwner(user.user_id);
-      if (['expired', 'pending'].includes(accountPlan?.account_plan_type)) {
-        const expiredTrial = accountPlan.account_plan_type === 'expired';
-        return res.status(403).json({
-          code: expiredTrial ? 'TRIAL_EXPIRED' : 'SUBSCRIPTION_REQUIRED',
-          message: expiredTrial
-            ? 'Your free trial has ended. Subscribe to continue using this shop account.'
-            : 'A paid subscription is required to use this shop account.',
-          accountPlan
-        });
-      }
-    }
-    if (user.status !== 'Active') {
-      return res.status(403).json({ message: 'This account is inactive' });
-    }
-
-    const { password_hash: passwordHash, ...publicUser } = user;
-    return res.json({ user: publicUser, token: createAccessToken(user) });
+    return await completeLogin(user, res);
   } catch (error) {
     return next(error);
   }
+}
+
+async function loginWithGoogle(req, res, next) {
+  const credential = req.body?.credential;
+  if (typeof credential !== 'string' || !credential.trim() || credential.length > 8192) {
+    return res.status(400).json({ message: 'A valid Google sign-in credential is required' });
+  }
+
+  try {
+    const { email } = await googleAuth.verifyGoogleCredential(credential);
+    const user = await findUserForGoogleLogin(email);
+    if (!user) {
+      return res.status(401).json({ message: 'This Google account is not linked to an admin account' });
+    }
+    return await completeLogin(user, res, { googleSignIn: true });
+  } catch (error) {
+    if (error instanceof googleAuth.InvalidGoogleCredentialError) {
+      return res.status(401).json({ message: 'Google sign-in could not be verified. Please try again.' });
+    }
+    if (error instanceof googleAuth.GoogleSignInConfigurationError) {
+      return res.status(503).json({ message: 'Google sign-in is not configured for this application' });
+    }
+    return next(error);
+  }
+}
+
+async function completeLogin(user, res, { googleSignIn = false } = {}) {
+  if (!['admin', 'superadmin'].includes(String(user.role || '').toLowerCase())) {
+    return res.status(403).json({ message: 'Only admin and super admin accounts can sign in here' });
+  }
+  let accountPlan = null;
+  if (user.role === 'admin') {
+    accountPlan = await getAccountPlanForOwner(user.user_id);
+    if (['expired', 'pending'].includes(accountPlan?.account_plan_type)) {
+      const expiredTrial = accountPlan.account_plan_type === 'expired';
+      const response = {
+        code: expiredTrial ? 'TRIAL_EXPIRED' : 'SUBSCRIPTION_REQUIRED',
+        message: expiredTrial
+          ? 'Your free trial has ended. Subscribe to continue using this shop account.'
+          : 'A paid subscription is required to use this shop account.',
+        accountPlan
+      };
+      if (googleSignIn) response.checkoutToken = createSubscriptionAccessToken(user);
+      return res.status(403).json(response);
+    }
+  }
+  if (user.status !== 'Active') {
+    return res.status(403).json({ message: 'This account is inactive' });
+  }
+
+  const { password_hash: passwordHash, ...publicUser } = user;
+  return res.json({ user: publicUser, token: createAccessToken(user) });
 }
 
 async function createSubscriptionAccess(req, res, next) {
@@ -379,6 +411,7 @@ module.exports = {
   getManagedUser,
   getMyProfile,
   login,
+  loginWithGoogle,
 
   removeManagedUser,
   removeMyProfileImage,

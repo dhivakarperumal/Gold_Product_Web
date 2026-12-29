@@ -8,6 +8,7 @@ const {
   getUsers,
   getManagedUser,
   login,
+  loginWithGoogle,
   removeManagedUser,
   removeMyProfileImage,
   saveMyProfileImage,
@@ -29,6 +30,7 @@ const router = express.Router();
 router.get('/registration-plans', getRegistrationPlans);
 router.post('/shop-registration', handleGoldShopDocumentUpload, postShopRegistration);
 router.post('/login', login);
+router.post('/google', loginWithGoogle);
 router.post('/subscription-access', createSubscriptionAccess);
 router.get('/me', requireUser, getMyProfile);
 router.put('/me', requireUser, updateMyProfile);

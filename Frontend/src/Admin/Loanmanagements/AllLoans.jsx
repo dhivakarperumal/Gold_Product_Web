@@ -1,7 +1,7 @@
 import CustomSelect from "../../Components/CustomSelect.jsx";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { FiAlertCircle, FiCheck, FiCheckCircle, FiChevronLeft, FiChevronRight, FiCreditCard, FiEdit2, FiEye, FiGrid, FiLayers, FiList, FiPauseCircle, FiPlus, FiPrinter, FiRefreshCw, FiSearch, FiTrash2 } from "react-icons/fi";
+import { FiAlertCircle, FiCheck, FiCheckCircle, FiChevronLeft, FiChevronRight, FiCreditCard, FiDownload, FiEdit2, FiEye, FiFileText, FiGrid, FiLayers, FiList, FiPauseCircle, FiPlus, FiPrinter, FiRefreshCw, FiSearch, FiTrash2 } from "react-icons/fi";
 import { toast } from "react-hot-toast";
 import api from "../../api";
 import { printLoanAgreement } from "./loanPrint";
@@ -45,6 +45,207 @@ const dateText = (value) => {
   return Number.isNaN(date.valueOf()) ? "—" : date.toLocaleDateString("en-IN");
 };
 
+const LOAN_EXPORT_COLUMNS = [
+  { header: "Loan Number", key: "loan_number", width: 20 },
+  { header: "Manual Bill Number", key: "manual_bill_no", width: 20 },
+  { header: "Customer Name", key: "customer_name", width: 26 },
+  { header: "Customer Code", key: "customer_code", width: 18 },
+  { header: "Mobile", key: "customer_mobile", width: 16 },
+  { header: "Alternate Mobile", key: "customer_alternate_mobile", width: 18 },
+  { header: "Email", key: "customer_email", width: 28 },
+  { header: "Address", key: "customer_address", width: 34 },
+  { header: "City", key: "customer_city", width: 18 },
+  { header: "District", key: "customer_district", width: 18 },
+  { header: "State", key: "customer_state", width: 18 },
+  { header: "Pincode", key: "customer_pincode", width: 12 },
+  { header: "Gender", key: "customer_gender", width: 12 },
+  { header: "Occupation", key: "customer_occupation", width: 20 },
+  { header: "Date of Birth", key: "customer_date_of_birth", width: 16 },
+  { header: "KYC Status", key: "customer_kyc_status", width: 16 },
+  { header: "Guarantor Name", key: "guarantor_name", width: 24 },
+  { header: "Guarantor Mobile", key: "guarantor_mobile", width: 18 },
+  { header: "Guarantor Email", key: "guarantor_email", width: 28 },
+  { header: "Guarantor Relationship", key: "guarantor_relationship", width: 24 },
+  { header: "Guarantor Address", key: "guarantor_address", width: 34 },
+  { header: "Loan Date", key: "loan_date", width: 16 },
+  { header: "Maturity Date", key: "maturity_date", width: 16 },
+  { header: "Principal Amount", key: "principal_amount", width: 18, number: true, currency: true },
+  { header: "Outstanding Principal", key: "outstanding_principal", width: 21, number: true, currency: true },
+  { header: "Interest Type", key: "interest_type", width: 16 },
+  { header: "Interest Rate (%)", key: "interest_rate", width: 16, number: true },
+  { header: "Interest Amount", key: "maturity_interest_amount", width: 18, number: true, currency: true },
+  { header: "Estimated Total", key: "estimated_total", width: 18, number: true, currency: true },
+  { header: "Interest Frequency", key: "interest_frequency", width: 18 },
+  { header: "Payment Frequency", key: "payment_frequency", width: 18 },
+  { header: "Metal Type", key: "metal_type", width: 14 },
+  { header: "Jewellery Type", key: "jewellery_type", width: 20 },
+  { header: "Gold Pledge Number", key: "gold_pledge_number", width: 20 },
+  { header: "Gold Purity", key: "gold_purity", width: 14 },
+  { header: "Gross Weight", key: "gross_weight", width: 16, number: true },
+  { header: "Stone Weight", key: "stone_weight", width: 16, number: true },
+  { header: "Net Gold Weight", key: "net_gold_weight", width: 18, number: true },
+  { header: "Gold Valuation", key: "gold_valuation", width: 18, number: true, currency: true },
+  { header: "Gold Rate per Gram", key: "gold_rate_per_gram", width: 20, number: true, currency: true },
+  { header: "Processing Fee", key: "processing_fee", width: 18, number: true, currency: true },
+  { header: "Other Charges", key: "other_charges", width: 18, number: true, currency: true },
+  { header: "Loan Status", key: "loan_status", width: 16 },
+  { header: "Release Status", key: "release_status", width: 18 },
+  { header: "Gold Released At", key: "gold_released_at", width: 22 },
+  { header: "Gold Released To", key: "gold_released_to", width: 24 },
+  { header: "Notes", key: "notes", width: 36 },
+  { header: "Pledged Products", key: "pledged_products", width: 36 }
+];
+
+async function createLoanWorkbook(loans) {
+  const { default: ExcelJS } = await import("exceljs");
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "Gold Shop Loan Management";
+  workbook.created = new Date();
+  const worksheet = workbook.addWorksheet("Loan Details");
+  worksheet.columns = LOAN_EXPORT_COLUMNS;
+  worksheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+  worksheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF07564B" } };
+  loans.forEach((loan) => {
+    const row = {};
+    LOAN_EXPORT_COLUMNS.forEach(({ key, number }) => {
+      let value = loan[key];
+      if (key === "manual_bill_no") value = loan.manual_bill_no || loan.manual_bill_number;
+      if (key === "outstanding_principal") value = loan.outstanding_principal ?? loan.principal_amount;
+      if (key === "maturity_interest_amount") value = maturityInterestAmount(loan);
+      if (key === "estimated_total") value = estimatedOutstandingBalance(loan);
+      if (number) value = value == null || value === "" || !Number.isFinite(Number(value)) ? null : Number(value);
+      if (key === "pledged_products" && value != null && typeof value !== "string") value = JSON.stringify(value);
+      row[key] = value ?? "";
+    });
+    const excelRow = worksheet.addRow(row);
+    LOAN_EXPORT_COLUMNS.forEach((column, index) => {
+      if (column.currency) excelRow.getCell(index + 1).numFmt = '"₹"#,##0.00;[Red]-"₹"#,##0.00';
+    });
+  });
+  worksheet.views = [{ state: "frozen", ySplit: 1 }];
+  worksheet.autoFilter = {
+    from: "A1",
+    to: `${worksheet.getColumn(LOAN_EXPORT_COLUMNS.length).letter}1`
+  };
+  return new Blob([await workbook.xlsx.writeBuffer()], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  });
+}
+
+async function createLoanPdf(loans) {
+  const { jsPDF } = await import("jspdf");
+  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4", compress: true });
+  const columns = [
+    { label: "Loan Number", value: (loan) => loan.loan_number, weight: 1.15 },
+    { label: "Bill No.", value: (loan) => loan.manual_bill_no || loan.manual_bill_number || "—", weight: 0.8 },
+    { label: "Customer / Code", value: (loan) => `${loan.customer_name || "—"}${loan.customer_code ? ` / ${loan.customer_code}` : ""}`, weight: 1.5 },
+    { label: "Mobile", value: (loan) => loan.customer_mobile || "—", weight: 1 },
+    { label: "Principal", value: (loan) => loan.principal_amount, currency: true, weight: 1.1 },
+    { label: "Interest", value: (loan) => maturityInterestAmount(loan), currency: true, weight: 0.9 },
+    { label: "Rate", value: (loan) => `${rateText(loan.interest_rate)}%`, weight: 0.65 },
+    { label: "Total (Principal + Interest)", value: (loan) => estimatedOutstandingBalance(loan), currency: true, weight: 1.25 },
+    { label: "Maturity", value: (loan) => dateText(loan.maturity_date), weight: 0.9 },
+    { label: "Status", value: (loan) => displayStatus(loan), weight: 1.15 }
+  ];
+  const margin = 28;
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const tableWidth = pageWidth - margin * 2;
+  const totalWeight = columns.reduce((sum, column) => sum + column.weight, 0);
+  const widths = columns.map((column) => (column.weight / totalWeight) * tableWidth);
+  const rowHeight = 23;
+  let y = 0;
+
+  const drawHeader = () => {
+    doc.setFillColor(7, 94, 78);
+    doc.rect(0, 0, pageWidth, 72, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(16);
+    doc.text("Customer Loan Details", margin, 29);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.text(`Generated ${new Date().toLocaleString()}  ·  ${loans.length} loan record${loans.length === 1 ? "" : "s"}`, margin, 49);
+    y = 88;
+  };
+  const drawTableHeader = () => {
+    doc.setFillColor(7, 94, 78);
+    doc.rect(margin, y, tableWidth, rowHeight, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(6.5);
+    doc.setTextColor(255, 255, 255);
+    let x = margin + 4;
+    columns.forEach((column, index) => {
+      doc.text(column.label, x, y + 14, { maxWidth: widths[index] - 8 });
+      x += widths[index];
+    });
+    y += rowHeight;
+  };
+
+  const drawPageHeading = () => {
+    drawHeader();
+    drawTableHeader();
+  };
+  drawPageHeading();
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(6.2);
+  for (const [rowIndex, loan] of loans.entries()) {
+    if (y + rowHeight > pageHeight - 32) {
+      doc.addPage();
+      drawPageHeading();
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6.2);
+    }
+    if (rowIndex % 2 === 1) {
+      doc.setFillColor(242, 249, 246);
+      doc.rect(margin, y, tableWidth, rowHeight, "F");
+    }
+    doc.setDrawColor(222, 231, 225);
+    doc.line(margin, y + rowHeight, pageWidth - margin, y + rowHeight);
+    doc.setTextColor(45, 55, 50);
+    let x = margin + 4;
+    columns.forEach((column, index) => {
+      const rawValue = column.value(loan);
+      const value = column.currency
+        ? (rawValue == null || !Number.isFinite(Number(rawValue))
+          ? "—"
+          : `INR ${Number(rawValue).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
+        : String(rawValue ?? "—").replace(/\s+/g, " ");
+      const text = doc.splitTextToSize(value, widths[index] - 8)[0] || "";
+      doc.text(text, x, y + 14, { maxWidth: widths[index] - 8 });
+      x += widths[index];
+    });
+    y += rowHeight;
+  }
+  const pageCount = doc.getNumberOfPages();
+  for (let page = 1; page <= pageCount; page += 1) {
+    doc.setPage(page);
+    doc.setDrawColor(220, 228, 223);
+    doc.line(margin, pageHeight - 23, pageWidth - margin, pageHeight - 23);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7);
+    doc.setTextColor(100, 116, 110);
+    doc.text("Confidential · Generated from authorized Gold Shop records", margin, pageHeight - 11);
+    doc.text(`Page ${page} of ${pageCount}`, pageWidth - margin, pageHeight - 11, { align: "right" });
+  }
+  return doc.output("blob");
+}
+
+function downloadLoanExport(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function currentDatePart() {
+  return new Date().toISOString().slice(0, 10);
+}
+
 function overdueDays(loan, today) {
   const [year, month, day] = String(loan.maturity_date || "").slice(0, 10).split("-").map(Number);
   if (!year || !month || !day) return 0;
@@ -82,6 +283,7 @@ export default function AllLoans() {
   const [selectedReleaseCustomerId, setSelectedReleaseCustomerId] = useState("");
   const [selectedRenewCustomerId, setSelectedRenewCustomerId] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
+  const [exportingFormat, setExportingFormat] = useState("");
   const pageSize = 10;
   const now = new Date();
   const todayUtc = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
@@ -163,6 +365,22 @@ export default function AllLoans() {
       || String(displayStatus(loan)).trim().toLowerCase() === statusFilter.toLowerCase();
     return matchesSearch && matchesStatus;
   });
+  const exportLoans = async (format) => {
+    setExportingFormat(format);
+    try {
+      const datePart = currentDatePart();
+      const blob = format === "xlsx"
+        ? await createLoanWorkbook(filteredLoans)
+        : await createLoanPdf(filteredLoans);
+      downloadLoanExport(blob, `gold-shop-loan-details-${datePart}.${format === "xlsx" ? "xlsx" : "pdf"}`);
+      toast.success(`${filteredLoans.length} loan record${filteredLoans.length === 1 ? "" : "s"} exported.`);
+    } catch (exportError) {
+      console.error(`Failed to export loan details as ${format}:`, exportError);
+      toast.error("Loan details could not be exported. Please try again.");
+    } finally {
+      setExportingFormat("");
+    }
+  };
   const paymentCustomers = Array.from(new Map(loans.map((loan) => [
     String(loan.customer_id),
     {
@@ -310,6 +528,12 @@ export default function AllLoans() {
             <button type="button" onClick={() => setViewMode("table")} aria-label="List view" aria-pressed={viewMode === "table"} className={`inline-flex h-10 w-10 items-center justify-center rounded-lg transition-all ${viewMode === "table" ? "bg-[#064A41] text-white shadow-sm" : "text-slate-400 hover:text-slate-700"}`}><FiList size={17} /></button>
             <button type="button" onClick={() => setViewMode("grid")} aria-label="Card view" aria-pressed={viewMode === "grid"} className={`inline-flex h-10 w-10 items-center justify-center rounded-lg transition-all ${viewMode === "grid" ? "bg-[#064A41] text-white shadow-sm" : "text-slate-400 hover:text-slate-700"}`}><FiGrid size={17} /></button>
           </div>
+          <button type="button" onClick={() => void exportLoans("xlsx")} disabled={loading || !!exportingFormat || filteredLoans.length === 0} title="Export all loans matching the current filters, across every page" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-sm font-bold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50">
+            <FiDownload size={16} /> {exportingFormat === "xlsx" ? "Exporting..." : "Excel"}
+          </button>
+          <button type="button" onClick={() => void exportLoans("pdf")} disabled={loading || !!exportingFormat || filteredLoans.length === 0} title="Export all loans matching the current filters, across every page" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
+            <FiFileText size={16} /> {exportingFormat === "pdf" ? "Exporting..." : "PDF"}
+          </button>
         </div>
          
 

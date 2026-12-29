@@ -1,9 +1,10 @@
-﻿import { useState, useContext } from "react";
+﻿import { useEffect, useRef, useState, useContext } from "react";
 import api from "../../api";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AuthContext } from "../../PrivateRouter/AuthContext";
 import { toast } from "react-hot-toast";
 import { Eye, EyeOff } from "lucide-react";
+import { GoogleLogin, GoogleOAuthProvider } from "@react-oauth/google";
 import SubscriptionCheckoutModal from "../Subscription/SubscriptionCheckoutModal";
 import AuthLayout from "./AuthLayout";
 
@@ -27,6 +28,21 @@ function Login() {
   const [subscriptionAuthorized, setSubscriptionAuthorized] = useState(false);
   const [subscriptionOneTimePaid, setSubscriptionOneTimePaid] = useState(false);
   const [subscriptionFirstChargeDate, setSubscriptionFirstChargeDate] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [googleButtonWidth, setGoogleButtonWidth] = useState(400);
+  const googleButtonRef = useRef(null);
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
+
+  useEffect(() => {
+    const element = googleButtonRef.current;
+    if (!googleClientId || !element || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = Math.floor(entry.contentRect.width);
+      if (width > 0) setGoogleButtonWidth(Math.min(400, Math.max(200, width)));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [googleClientId]);
 
   const [form, setForm] = useState({
     identifier: location.state?.identifier || "",
@@ -37,22 +53,51 @@ function Login() {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
+  const handleLoginError = (error) => {
+    console.error("Login Error:", error);
+    if (["TRIAL_EXPIRED", "SUBSCRIPTION_REQUIRED"].includes(error.response?.data?.code)) {
+      setExpiredTrialAccount(error.response.data.accountPlan || {});
+      setSubscriptionToken(error.response.data.checkoutToken || "");
+      setAssistanceRequested(false);
+      return;
+    }
+    toast.error(error.response?.data?.message || "Login failed");
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loginBusy) return;
+    setLoginBusy(true);
+    setSubscriptionToken("");
     try {
       const res = await api.post("/auth/login", form);
       login(res.data.user, res.data.token);
       toast.success("Login successful!");
       navigate(getPostLoginPath(res.data.user.role));
     } catch (error) {
-      console.error("Login Error:", error);
-      if (["TRIAL_EXPIRED", "SUBSCRIPTION_REQUIRED"].includes(error.response?.data?.code)) {
-        setExpiredTrialAccount(error.response.data.accountPlan || {});
-        setSubscriptionToken("");
-        setAssistanceRequested(false);
-        return;
-      }
-      toast.error(error.response?.data?.message || "Login failed");
+      handleLoginError(error);
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const handleGoogleSuccess = async ({ credential }) => {
+    if (loginBusy) return;
+    if (!credential) {
+      toast.error("Google did not return a sign-in credential. Please try again.");
+      return;
+    }
+    setLoginBusy(true);
+    setSubscriptionToken("");
+    try {
+      const res = await api.post("/auth/google", { credential });
+      login(res.data.user, res.data.token);
+      toast.success("Signed in with Google.");
+      navigate(getPostLoginPath(res.data.user.role));
+    } catch (error) {
+      handleLoginError(error);
+    } finally {
+      setLoginBusy(false);
     }
   };
 
@@ -178,18 +223,45 @@ function Login() {
             {/* Login Button */}
             <button
               type="submit"
-              className="w-full rounded-xl bg-gradient-to-r from-[#064A41] to-[#008577] py-3.5 font-semibold text-white shadow-lg shadow-emerald-900/20 transition-all hover:-translate-y-0.5 hover:from-[#043D37] hover:to-[#00695C] flex items-center justify-center gap-2 relative overflow-hidden group cursor-pointer"
+              disabled={loginBusy}
+              className="w-full rounded-xl bg-gradient-to-r from-[#064A41] to-[#008577] py-3.5 font-semibold text-white shadow-lg shadow-emerald-900/20 transition-all hover:-translate-y-0.5 hover:from-[#043D37] hover:to-[#00695C] flex items-center justify-center gap-2 relative overflow-hidden group cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
             >
               <span className="relative z-10 flex items-center gap-2 tracking-wide">
                 <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                 </svg>
-                Secure Login
+                {loginBusy ? "Signing in..." : "Secure Login"}
               </span>
               <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300" />
             </button>
 
           </form>
+          <div className="mx-auto mt-5 w-full max-w-md">
+            <div className="mb-4 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-stone-400">
+              <span className="h-px flex-1 bg-stone-200" />
+              <span>Or continue with</span>
+              <span className="h-px flex-1 bg-stone-200" />
+            </div>
+            {googleClientId ? (
+              <div ref={googleButtonRef} className={loginBusy ? "pointer-events-none flex justify-center opacity-60" : "flex justify-center"}>
+                <GoogleOAuthProvider clientId={googleClientId}>
+                  <GoogleLogin
+                    onSuccess={handleGoogleSuccess}
+                    onError={() => toast.error("Google sign-in was cancelled or could not complete.")}
+                    theme="outline"
+                    shape="rect"
+                    size="large"
+                    text="continue_with"
+                    width={googleButtonWidth}
+                  />
+                </GoogleOAuthProvider>
+              </div>
+            ) : (
+              <p role="status" className="text-center text-xs text-stone-500">
+                Google sign-in is unavailable. Use your email and password.
+              </p>
+            )}
+          </div>
 
       {expiredTrialAccount && !checkoutOpen && (
         <div className="fixed inset-0 z-[150] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
