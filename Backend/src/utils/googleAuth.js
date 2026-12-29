@@ -18,7 +18,7 @@ let oauthClient;
 let oauthClientId;
 
 async function verifyGoogleCredential(credential) {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientId = process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID;
   if (!clientId) throw new GoogleSignInConfigurationError();
   if (typeof credential !== 'string' || !credential || credential.length > 8192) {
     throw new InvalidGoogleCredentialError();

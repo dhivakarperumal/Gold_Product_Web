@@ -432,7 +432,7 @@ async function findUserForGoogleLogin(email) {
   const [users] = await pool.execute(
     `SELECT ${USER_COLUMNS}
      FROM users
-     WHERE email = ?
+     WHERE LOWER(TRIM(email)) = ?
      LIMIT 1`,
     [normalizedEmail]
   );

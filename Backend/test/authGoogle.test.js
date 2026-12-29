@@ -1,16 +1,20 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { pool } = require('../src/config/db');
 const authModule = require('../src/modules/authModule');
 const shopSubscriptionModule = require('../src/modules/shopSubscriptionModule');
 const googleAuth = require('../src/utils/googleAuth');
 
 const originalAuthMethods = {
   createAccessToken: authModule.createAccessToken,
+  createUser: authModule.createUser,
   createSubscriptionAccessToken: authModule.createSubscriptionAccessToken,
   findUserForGoogleLogin: authModule.findUserForGoogleLogin
 };
+const originalPoolExecute = pool.execute;
 const originalGetAccountPlanForOwner = shopSubscriptionModule.getAccountPlanForOwner;
 const originalVerifyGoogleCredential = googleAuth.verifyGoogleCredential;
+const mockedFindUserForGoogleLogin = authModule.findUserForGoogleLogin;
 const state = {
   user: {
     id: 8,
@@ -21,9 +25,14 @@ const state = {
   },
   accountPlan: { account_plan_type: 'live' },
   email: 'owner@example.com',
+  createUserCalls: 0,
   verificationError: null
 };
 
+authModule.createUser = async () => {
+  state.createUserCalls += 1;
+  throw new Error('Google login must not create users');
+};
 authModule.findUserForGoogleLogin = async (email) => (
   email === state.email ? state.user : null
 );
@@ -62,8 +71,32 @@ function resetState() {
   };
   state.accountPlan = { account_plan_type: 'live' };
   state.email = 'owner@example.com';
+  state.createUserCalls = 0;
   state.verificationError = null;
 }
+
+test('matches Google sign-ins by normalized email only', async () => {
+  let query;
+  let parameters;
+  authModule.findUserForGoogleLogin = originalAuthMethods.findUserForGoogleLogin;
+  pool.execute = async (sql, values) => {
+    query = sql;
+    parameters = values;
+    return [[{ user_id: 'matched-user' }], []];
+  };
+
+  try {
+    assert.deepEqual(
+      await authModule.findUserForGoogleLogin(' OWNER@EXAMPLE.COM '),
+      { user_id: 'matched-user' }
+    );
+    assert.match(query, /WHERE LOWER\(TRIM\(email\)\) = \?/);
+    assert.deepEqual(parameters, ['owner@example.com']);
+  } finally {
+    authModule.findUserForGoogleLogin = mockedFindUserForGoogleLogin;
+    pool.execute = originalPoolExecute;
+  }
+});
 
 test('signs in an existing admin with a verified matching Google email', async () => {
   resetState();
@@ -85,6 +118,7 @@ test('does not create or sign in accounts without a matching Google email', asyn
 
   assert.equal(res.statusCode, 401);
   assert.equal(res.body.token, undefined);
+  assert.equal(state.createUserCalls, 0);
 });
 
 test('rejects Google sign-in for non-admin accounts', async () => {

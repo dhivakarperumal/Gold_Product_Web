@@ -21,6 +21,12 @@ for an existing admin or superadmin account whose email matches the verified
 Google email; it does not create accounts or link by phone number. Keep the
 normal password login available as a fallback.
 
+In Google Cloud Console, add `http://localhost:5173` to this OAuth client's
+authorized JavaScript origins for local development, and add the deployed
+frontend origin before production use. The Vite development proxy now targets
+the local backend at `http://localhost:5000`; set `VITE_DEV_API_TARGET` in
+`Frontend/.env` only when intentionally proxying to a different backend.
+
 ## Razorpay checkout
 
 Set these backend environment variables for the Admin subscription checkout:

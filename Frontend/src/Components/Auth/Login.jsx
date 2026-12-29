@@ -66,6 +66,10 @@ function Login() {
 
   const handleLoginError = (error) => {
     console.error("Login Error:", error);
+    if (error.response?.status === 502) {
+      toast.error("Backend unavailable. Check npm run dev:backend for startup errors; MySQL access denied means fix DB settings in Backend/.env.");
+      return;
+    }
     if (["TRIAL_EXPIRED", "SUBSCRIPTION_REQUIRED"].includes(error.response?.data?.code)) {
       setExpiredTrialAccount(error.response.data.accountPlan || {});
       setSubscriptionToken(error.response.data.checkoutToken || "");
