@@ -545,7 +545,7 @@ export default function AllLoans() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1240px] border-separate border-spacing-0 text-left">
               <thead><tr className="bg-gradient-to-r from-[#064A41] to-[#087568] text-[11px] font-bold uppercase tracking-[0.08em] text-emerald-50/90">
-                {["S No", "Loan Number", "Manual Bill No", "Customer", "Principal", "Rate", "Total", "Maturity", "Status", "Actions"].map((title) => <th key={title} scope="col" className="whitespace-nowrap px-4 py-4 first:pl-5 last:pr-5">
+                {["S No", "Loan Number", "Manual Bill No", "Customer", "Principal", "Rate", "Total", "Loan Start Date", "Status", "Actions"].map((title) => <th key={title} scope="col" className="whitespace-nowrap px-4 py-4 first:pl-5 last:pr-5">
                   {title === "Principal"
                     ? <span className="inline-flex items-baseline gap-2"><span title="Principal">Pri</span><span title="Interest Amount">Inte</span></span>
                     : title === "Total"
@@ -569,8 +569,7 @@ export default function AllLoans() {
                         <td className="whitespace-nowrap px-4 py-4 text-slate-600"><span className="font-semibold text-slate-800">{rateText(loan.interest_rate)}%</span></td>
                         <td className="whitespace-nowrap px-4 py-4 font-bold tabular-nums text-slate-800" title="Remaining principal plus the full-term interest estimate">{estimatedOutstandingBalanceText(loan)}</td>
                         <td className="whitespace-nowrap px-4 py-4">
-                          <span className={isOverdueActiveLoan(loan, todayUtc) ? "font-bold text-rose-700" : "text-slate-600"}>{dateText(loan.maturity_date)}</span>
-                          {isOverdueActiveLoan(loan, todayUtc) && <span className="ml-2 inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-700">Overdue</span>}
+                          <span className="text-slate-600">{dateText(loan.loan_date)}</span>
                           {isLoanReviewDue(loan, todayUtc) && <span className="ml-2 inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800" title="15 months since loan date; authorized manual review required">Review</span>}
                         </td>
                         <td className="whitespace-nowrap px-4 py-4"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-bold ${getStatusStyle(displayStatus(loan))}`}><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current opacity-70" />{displayStatus(loan)}</span></td>
@@ -611,7 +610,7 @@ export default function AllLoans() {
                         <p className="mt-0.5 font-semibold text-slate-600">{interestAmountText(loan)}</p>
                       </div>
                       <div><dt className="text-xs font-medium text-slate-400">Outstanding Balance</dt><dd className="mt-1 font-bold text-[#064A41]">{estimatedOutstandingBalanceText(loan)}</dd><p className="mt-1 text-[10px] text-slate-400">Principal + Interest</p></div>
-                      <div><dt className="text-xs text-slate-500">Maturity</dt><dd className={`mt-1 font-semibold ${isOverdueActiveLoan(loan, todayUtc) ? "text-rose-700" : "text-slate-700"}`}>{dateText(loan.maturity_date)}{isOverdueActiveLoan(loan, todayUtc) && <span className="ml-2 text-[10px] font-bold uppercase text-rose-700">Overdue</span>}{isLoanReviewDue(loan, todayUtc) && <span className="ml-2 text-[10px] font-bold uppercase text-amber-800">Review</span>}</dd></div>
+                      <div><dt className="text-xs text-slate-500">Loan Start Date</dt><dd className="mt-1 font-semibold text-slate-700">{dateText(loan.loan_date)}{isLoanReviewDue(loan, todayUtc) && <span className="ml-2 text-[10px] font-bold uppercase text-amber-800">Review</span>}</dd></div>
                       <div><dt className="text-xs font-medium text-slate-400">Rate</dt><dd className="mt-1 font-semibold text-slate-700">{rateText(loan.interest_rate)}%</dd></div>
                     </dl>
                     <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">

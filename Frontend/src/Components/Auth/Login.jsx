@@ -161,7 +161,7 @@ function Login() {
       alternatePrompt="New gold shop?"
       alternateLabel="Register here"
       alternateTo="/register"
-      contentClassName="flex flex-col items-center justify-center"
+      contentClassName="flex flex-col items-center justify-start"
       splitLayout
       fixedHeight
       hideHeader

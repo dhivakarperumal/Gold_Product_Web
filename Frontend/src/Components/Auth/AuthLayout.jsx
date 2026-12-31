@@ -103,10 +103,10 @@ export default function AuthLayout({
               </header>
             )}
 
-            <div className={`w-full flex-1 lg:min-h-0 lg:overflow-hidden ${contentClassName}`}>{children}</div>
+            <div className={`w-full flex-1 lg:min-h-0 lg:overflow-y-auto ${contentClassName}`}>{children}</div>
 
             {!hideFooter && (
-              <footer className="flex shrink-0 items-center justify-center gap-2 pt-5 text-center text-[11px] text-stone-500">
+              <footer className="flex shrink-0 items-center justify-center gap-2 pt-3 text-center text-[11px] text-stone-500 sm:pt-5">
                 <ShieldCheck size={17} className="shrink-0 text-emerald-800" />
                 <span>Your data is safe with us</span>
                 <span className="mx-1 h-4 w-px bg-emerald-300" />
